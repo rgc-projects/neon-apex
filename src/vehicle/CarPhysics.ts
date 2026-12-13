@@ -1,8 +1,65 @@
 import * as THREE from 'three';
+import { SteeringAssistMode } from '../settings/SettingsManager';
 import { CarSpec, InputState, RacerHUDTelemetry, UpcomingCornerInfo } from '../types';
 import { SplineSample, TrackSpline } from '../track/TrackSpline';
 import { clamp, damp, lerp, signedTrackDelta, wrapDistance } from '../utils/math';
 import { CarModel } from './CarModel';
+
+interface SteeringAssistProfile {
+  straightCenterRate: number;
+  exitStraightenRate: number;
+  exitSlipKeep: number;           // 0 = instant snap straight on drift release; 0.7..0.92 = keep real tail-slide momentum
+  exitSlidePull: number;          // how much residual tail-slide keeps curving yaw until counter-steered
+  driftNeutralHold: number;
+  driftNeutralFollowScale: number;// <1 lets car hold player's current drift line when stick is neutral instead of snapping to road center
+  driftModGain: number;
+  slipCounterRate: number;
+  curbTaperStrength: number;
+  releaseDecayRate: number;       // passive slipAngle decay when no counter-steer is applied
+  counterCatchRate: number;       // crisp nose-straightening rate when player actively counter-steers!
+}
+
+const ASSIST_PROFILES: Record<SteeringAssistMode, SteeringAssistProfile> = {
+  standard: {
+    straightCenterRate: 3.8,
+    exitStraightenRate: 7.2,
+    exitSlipKeep: 0.0,
+    exitSlidePull: 0.0,
+    driftNeutralHold: 0.025,
+    driftNeutralFollowScale: 1.0,
+    driftModGain: 1.0,
+    slipCounterRate: 1.0,
+    curbTaperStrength: 1.0,
+    releaseDecayRate: 12.0,
+    counterCatchRate: 14.0,
+  },
+  sport: {
+    straightCenterRate: 1.1,
+    exitStraightenRate: 2.0,
+    exitSlipKeep: 0.72,
+    exitSlidePull: 0.42,
+    driftNeutralHold: 0.01,
+    driftNeutralFollowScale: 0.68,
+    driftModGain: 1.38,
+    slipCounterRate: 1.32,
+    curbTaperStrength: 0.55,
+    releaseDecayRate: 4.2,
+    counterCatchRate: 16.0,
+  },
+  manual: {
+    straightCenterRate: 0.0,
+    exitStraightenRate: 0.0,
+    exitSlipKeep: 0.92,
+    exitSlidePull: 0.72,
+    driftNeutralHold: 0.0,
+    driftNeutralFollowScale: 0.35,
+    driftModGain: 1.65,
+    slipCounterRate: 1.55,
+    curbTaperStrength: 0.22,
+    releaseDecayRate: 2.2,
+    counterCatchRate: 18.0,
+  },
+};
 
 export interface PhysicsEvents {
   onDriftBoost?: (tier: 1 | 2 | 3, distanceMeters: number, points: number) => void;
@@ -70,6 +127,7 @@ export class RacerPhysics {
   public allowDriftNitro = false; // Default OFF: simultaneous Nitro is disabled while drifting
   public enableStraightOverdrive = false; // Default OFF: optional 2-stage auto-overdrive & momentum lock on mega island straights
   public enableHyperNitro = false; // Default OFF: optional infinite-nitro corridors on mega island straightaways
+  public steeringAssist: SteeringAssistMode = 'standard';
   public boostPadTimer = 0;
   private boostPadCooldown = 0;
 
@@ -456,11 +514,12 @@ export class RacerPhysics {
       this.driftDistance = 0;
       this.driftCharge = 0;
       this.driftTier = 0;
-      // CRITICAL: Keep velocity vector continuous on exit — do NOT snap velocity toward sideways slip nose!
-      this.slipAngle = 0;
-      this.headingYaw = this.yawOffset;
-      this.angularVel = 0;
-      this.exitStraightenTimer = 0.55;
+      // Standard snaps cleanly straight on exit; Sport/Manual preserve tail-slide momentum for real counter-steer catch!
+      const exitAssist = ASSIST_PROFILES[this.isPlayer ? this.steeringAssist : 'standard'];
+      this.slipAngle *= exitAssist.exitSlipKeep;
+      this.headingYaw = this.yawOffset + this.slipAngle;
+      this.angularVel *= exitAssist.exitSlipKeep * 0.5;
+      this.exitStraightenTimer = exitAssist.exitStraightenRate > 0 ? 0.55 : 0;
     }
 
     // Track banking aligned with active drift direction (>0 = banked inward!)
@@ -756,21 +815,25 @@ export class RacerPhysics {
     this.headingYaw -= dTurnRight;
 
     // 7. TRUE DECOUPLED HEADING vs VELOCITY VECTOR STEERING & DRIFT PHYSICS!
+    const assist = ASSIST_PROFILES[this.isPlayer ? this.steeringAssist : 'standard'];
     if (this.isDrifting && !this.isAirborne) {
       const agility = this.spec.driftControl;
       // mod: +1 steering deeper into drift, 0 neutral hold, -1 counter-steering outward
       const mod = this.steerSmooth * this.driftDir;
 
       // (A) Real Physical Slip Angle (`headingYaw - yawOffset`):
-      // Steering IN opens a heroic 36-42° drift angle; neutral holds ~24°; counter-steering catches to ~12°!
-      const desiredSlip = this.driftDir * clamp(0.40 + mod * 0.25 + cornerSharpness * 0.10, 0.14, 0.72);
+      // Standard holds 8-42°; Sport/Manual unlock deeper side-pull & crisp counter-steer catch down toward 0°
+      const slipMin = assist.slipCounterRate > 1.2 ? 0.02 : 0.14;
+      const slipMax = assist.slipCounterRate > 1.2 ? 0.84 : 0.72;
+      const desiredSlip =
+        this.driftDir * clamp(0.40 + mod * 0.25 * assist.slipCounterRate + cornerSharpness * 0.10, slipMin, slipMax);
       this.slipAngle = damp(this.slipAngle, desiredSlip, mod < -0.1 ? 9.0 : 7.0, dt);
 
       // (B) Smooth Travel Vector Control (`yawOffset`) + Banking Centripetal Stability + Apex Curb Cushion:
       const roadTurnRate = ds > 0.001 ? dTurnRight / dt : 0;
       const sameDirCorner = roadTurnRate * this.driftDir > 0.04;
 
-      // Smooth clearance ramps near inside apex & outside guardrail (lets you hug curbs cleanly without slamming!)
+      // Smooth clearance ramps near inside apex & outside guardrail (reduced in Sport/Manual for rawer line control)
       const signedD = this.d * this.driftDir; // + = inside apex side, - = outside edge
       const innerClearance = clamp((spline.halfWidth - 2.6 - signedD) / 5.5, 0, 1);
       const outerClearance = clamp((spline.halfWidth - 2.6 + signedD) / 5.5, 0, 1);
@@ -783,27 +846,30 @@ export class RacerPhysics {
       // Desired lateral travel angle relative to road tangent (in driftDir frame)
       let rawSignedTargetYaw: number;
       if (sameDirCorner) {
-        // Inside steer (+1) -> cut smoothly to apex (+0.175 rad); Neutral (0) -> hold arc; Counter (-1) -> widen out (-0.17 rad)
-        rawSignedTargetYaw = 0.025 + mod * 0.165 * agility + bankInwardAssist + flatOutwardPush;
+        rawSignedTargetYaw =
+          assist.driftNeutralHold + mod * 0.165 * agility * assist.driftModGain + bankInwardAssist + flatOutwardPush;
       } else {
-        // Early drift initiation on straight / before bend -> responsive line setup without wall-slamming
-        rawSignedTargetYaw = 0.065 + mod * 0.135 * agility;
+        rawSignedTargetYaw =
+          assist.driftNeutralHold * 2.6 + mod * 0.135 * agility * assist.driftModGain;
       }
 
-      // Apply smooth apex / outer-edge clearance taper so holding steer hugs the curb like silk!
+      // Apply smooth apex / outer-edge clearance taper scaled by assist strength
       if (rawSignedTargetYaw > 0) {
-        rawSignedTargetYaw *= innerClearance;
+        rawSignedTargetYaw *= lerp(1.0, innerClearance, assist.curbTaperStrength);
       } else {
-        rawSignedTargetYaw *= outerClearance;
+        rawSignedTargetYaw *= lerp(1.0, outerClearance, assist.curbTaperStrength);
       }
 
-      const targetYawOffset = clamp(this.driftDir * rawSignedTargetYaw, -0.32, 0.32);
+      const maxYawLimit = 0.32 * lerp(1.0, 1.35, (assist.driftModGain - 1.0) / 0.55);
+      const targetYawOffset = clamp(this.driftDir * rawSignedTargetYaw, -maxYawLimit, maxYawLimit);
 
-      // Banking boosts arc-tracking stability so high-speed banked bowls feel glued & effortless
-      const followRate = sameDirCorner
+      // Banking boosts arc-tracking stability; in Sport/Manual neutral steering holds your drift line instead of yanking back to center
+      const baseFollow = sameDirCorner
         ? (5.2 + clamp(bankNorm, 0, 1) * 2.6) * agility
         : 4.8 * agility;
-      const counterBoost = mod < -0.15 ? 1.35 : 1.0;
+      const neutralFactor = Math.abs(mod) < 0.14 ? assist.driftNeutralFollowScale : 1.0;
+      const followRate = baseFollow * neutralFactor;
+      const counterBoost = mod < -0.15 ? 1.35 * lerp(1.0, 1.28, (assist.driftModGain - 1.0) / 0.65) : 1.0;
 
       // Apply smooth velocity vector redirection toward target arc
       this.yawOffset = damp(this.yawOffset, targetYawOffset, followRate * counterBoost, dt);
@@ -813,8 +879,6 @@ export class RacerPhysics {
       this.headingYaw = this.yawOffset + this.slipAngle;
     } else {
       // === NORMAL GRIP STEERING ===
-      // Crisp, rock-solid straight-line stability + authentic high-speed understeer on sharp bends
-      // so drifting (Space OR Brake-Tap) is genuinely faster & tighter through 90° and U-turns!
       const speedSteerScale =
         clamp(Math.abs(this.speed) / 20, 0.25, 1.0) *
         (1.0 - clamp((this.speed - 48) / 74, 0, 0.56));
@@ -824,18 +888,39 @@ export class RacerPhysics {
       const targetGripYawRate = this.steerSmooth * 1.48 * this.spec.handling * speedSteerScale * airSteerScale * revSign;
       this.angularVel = damp(this.angularVel, targetGripYawRate, 15.0, dt);
       this.yawOffset += this.angularVel * dt;
-      this.slipAngle = damp(this.slipAngle, 0, 12.0, dt);
 
-      // Mid-air stabilization, smooth post-drift exit straightening, and gentle straight-line centering
-      if (this.isAirborne) {
-        this.yawOffset = damp(this.yawOffset, 0, 2.8, dt);
-      } else if (this.exitStraightenTimer > 0 && Math.abs(rawSteer) < 0.28) {
-        this.yawOffset = damp(this.yawOffset, 0, 7.2, dt);
-      } else if (Math.abs(rawSteer) < 0.05 && this.speed > 14) {
-        this.yawOffset = damp(this.yawOffset, 0, 3.8, dt);
+      // Post-drift tail-slide momentum & counter-steer catch (Sport / Manual)!
+      if (Math.abs(this.slipAngle) > 0.005) {
+        const steerSign = rawSteer * this.slipAngle;
+        if (steerSign < -0.04) {
+          // Active counter-steer ("反打拉车头"): crisply snaps tail back into alignment!
+          const catchBoost = 0.65 + Math.min(1.0, Math.abs(rawSteer)) * 0.7;
+          this.slipAngle = damp(this.slipAngle, 0, assist.counterCatchRate * catchBoost, dt);
+        } else if (steerSign > 0.04 && assist.exitSlipKeep > 0) {
+          // Continuing to steer into the slide holds the tail out longer (power-slide!)
+          this.slipAngle = damp(this.slipAngle, 0, assist.releaseDecayRate * 0.55, dt);
+        } else {
+          // Neutral hands-off decay: tail gradually settles instead of snapping straight in 1 frame
+          this.slipAngle = damp(this.slipAngle, 0, assist.releaseDecayRate, dt);
+        }
+        // Residual tail-slide gently curves travel direction until player counter-steers straight
+        if (!this.isAirborne && assist.exitSlidePull > 0 && this.speed > 10) {
+          this.yawOffset += this.slipAngle * assist.exitSlidePull * dt;
+        }
+      } else {
+        this.slipAngle = 0;
       }
 
-      this.headingYaw = this.yawOffset;
+      // Mid-air stabilization, smooth post-drift exit straightening, and straight-line centering (scaled by Steering Assist)
+      if (this.isAirborne) {
+        this.yawOffset = damp(this.yawOffset, 0, 2.8, dt);
+      } else if (this.exitStraightenTimer > 0 && Math.abs(rawSteer) < 0.28 && assist.exitStraightenRate > 0) {
+        this.yawOffset = damp(this.yawOffset, 0, assist.exitStraightenRate, dt);
+      } else if (Math.abs(rawSteer) < 0.05 && this.speed > 14 && assist.straightCenterRate > 0) {
+        this.yawOffset = damp(this.yawOffset, 0, assist.straightCenterRate, dt);
+      }
+
+      this.headingYaw = this.yawOffset + this.slipAngle;
     }
 
     this.yawOffset = clamp(this.yawOffset, -Math.PI * 0.65, Math.PI * 0.65);

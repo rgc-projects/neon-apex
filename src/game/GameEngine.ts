@@ -272,6 +272,9 @@ export class GameEngine {
       }
       if (section === 'controls' || section === 'all') {
         this.touchControls.applySettings(s.controls, false);
+        if (this.playerRacer) {
+          this.playerRacer.steeringAssist = s.controls.steeringAssist;
+        }
         this.cameraController.setMode(s.controls.defaultCamera);
         this.hud.setCameraLabel(this.cameraController.mode);
       }
@@ -970,6 +973,7 @@ export class GameEngine {
         racer.allowDriftNitro = this.allowDriftNitro;
         racer.enableStraightOverdrive = this.enableStraightOverdrive;
         racer.enableHyperNitro = this.enableHyperNitro;
+        racer.steeringAssist = settingsManager.settings.controls.steeringAssist;
         racer.placeOnGrid(this.spline, gridIdx);
         this.racers.push(racer);
         this.playerRacer = racer;
@@ -990,6 +994,7 @@ export class GameEngine {
         racer.allowDriftNitro = this.allowDriftNitro;
         racer.enableStraightOverdrive = this.enableStraightOverdrive;
         racer.enableHyperNitro = this.enableHyperNitro;
+        racer.steeringAssist = settingsManager.settings.controls.steeringAssist;
         racer.placeOnGrid(this.spline, gridIdx);
         this.racers.push(racer);
         this.aiDrivers.set(racer.id, new AIDriver(prof));

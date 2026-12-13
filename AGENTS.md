@@ -6,11 +6,14 @@ This document is the authoritative operating manual for AI coding agents and hum
 
 ## 1. Project Identity & Architecture
 
-- **Product**: **NEON APEX** — 3D Photorealistic Arcade Racing Game (`v2.1.0`, Android `versionCode 4`).
-- **Single-Codebase, Dual-Platform Stack**:
-  - **Web**: Vite 6 + TypeScript 5.6 + Three.js `^0.170.0` (WebGL2 + EffectComposer + MSAA/SMAA + UnrealBloom) + 100% Procedural Web Audio API, deployed to **Cloudflare Workers Static Assets** (`wrangler.jsonc` → `./dist`, live domain `neon-apex.gcrdev.top`).
-  - **Android Native**: **Capacitor 7** (`capacitor.config.ts` + `android/`) wrapping `./dist` for 100% offline execution inside Android System WebView (5 bundled Draco-compressed vehicle `.glb`s + local Draco WASM decoder + procedural audio), compiled via GitHub Actions (`.github/workflows/build-android.yml`).
+- **Product**: **NEON APEX** — 3D Photorealistic Arcade Racing Game (`v2.1.13`, Android `versionCode 17`, Windows `2.1.13.0`).
+- **Single-Codebase, Triple-Platform Stack**:
+  - **Web**: Vite 6 + TypeScript 5.6 + Three.js `^0.170.0` (WebGL2 + EffectComposer + MSAA/SMAA + UnrealBloom) + 100% Procedural Web Audio API + `@rgc/game-kit`, deployed to **Cloudflare Workers Static Assets** (`neon-apex.gcrdev.top`) and synced automatically to DreamStar Studio Portal R2 (`games.gcrdev.top/play/neon-apex`) via `.github/workflows/deploy-r2.yml`.
+  - **Android Native**: **Capacitor 7** (`capacitor.config.ts` + `android/`) wrapping `./dist` for 100% offline execution inside Android System WebView (`top.gcrdev.neonapex`), compiled via GitHub Actions (`.github/workflows/build-android.yml`).
+  - **Windows Desktop Native**: Self-contained `.NET 8 WinForms + WebView2` launcher (`desktop/NeonApexDesktop.csproj` → `NEON-APEX.exe`), mapping `./www/` (`./dist` copy) to virtual host `app.neonapex.local` for zero-port 100% offline gameplay.
 - **GitHub Repository**: `https://github.com/rgc-projects/neon-apex` (production branch: `main`).
+- **TapTap Store Identity**: Developer `518531` (逐梦星空工作室), App ID `1105827` (`https://www.taptap.cn/app/1105827`).
+- **Version Sync Invariant**: Every version bump MUST stay synchronized across `package.json`, `android/app/build.gradle` (`versionCode` + `versionName`), `desktop/NeonApexDesktop.csproj`, and `CHANGELOG.md`.
 
 ---
 
@@ -22,9 +25,17 @@ neon-apex/
 ├── vite.config.ts                    # base: './', es2022 target, manualChunks: { three }, ignores android/ watch
 ├── wrangler.jsonc                    # Cloudflare Workers Static Assets (directory: ./dist, SPA fallback)
 ├── capacitor.config.ts               # Capacitor 7 config (appId: top.gcrdev.neonapex, webDir: dist, https scheme)
+├── CHANGELOG.md                      # Synchronized Web / Android / Windows / TapTap release changelog
+├── rgc.config.ts                     # @rgc/game-kit multi-target config (web / taptap 1105827 / android top.gcrdev.neonapex)
 ├── .github/workflows/
-│   └── build-android.yml             # CI: Node 22 + JDK 21 + Gradle 8.11.1 -> NEON-APEX-v2.0.0-android.apk artifact
+│   ├── build-android.yml             # CI: Node 22 + JDK 21 + Gradle 8.11.1 -> NEON-APEX-v<ver>-android.apk & .aab
+│   └── deploy-r2.yml                 # Reusable RGC Portal R2 auto-publish on push to main
+├── desktop/                          # Self-contained .NET 8 + WebView2 Windows launcher (bin/ & obj/ gitignored)
+│   ├── NeonApexDesktop.csproj        # net8.0-windows, win-x64, WebView2, AssemblyName=NEON-APEX
+│   ├── Program.cs / MainForm.cs      # Dark titlebar, virtual host app.neonapex.local -> www/, F11 fullscreen, exit hook
+│   └── app.ico                       # Multi-size desktop icon
 ├── public/
+│   ├── privacy.html                  # Standalone Chinese privacy policy page (live at /privacy.html)
 │   ├── models/                       # 5 bundled Draco-compressed GLBs (supercar, phantom-p1, katana-m4, valkyrie-aventador, eclipse-concept)
 │   ├── draco/                        # Offline Draco WASM decoder (zero runtime CDN requests)
 │   ├── manifest.json                 # PWA fullscreen manifest (start_url: "./")

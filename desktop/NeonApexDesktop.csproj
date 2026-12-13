@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>NEON-APEX</AssemblyName>
+    <RootNamespace>NeonApexDesktop</RootNamespace>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <Product>NEON APEX</Product>
+    <Company>逐梦星空工作室</Company>
+    <FileVersion>2.1.13.0</FileVersion>
+    <AssemblyVersion>2.1.13.0</AssemblyVersion>
+    <Version>2.1.13</Version>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishReadyToRun>false</PublishReadyToRun>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+  </ItemGroup>
+</Project>

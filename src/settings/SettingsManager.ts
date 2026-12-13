@@ -7,6 +7,7 @@ export type ParticleQuality = 'low' | 'medium' | 'high';
 export type DrawDistanceMode = 'near' | 'medium' | 'far';
 export type FpsCap = 30 | 60 | 90 | 120 | 0;
 export type SteerMode = 'joystick' | 'buttons' | 'tilt';
+export type SteeringAssistMode = 'standard' | 'sport' | 'manual';
 export type AIDifficulty = 'rookie' | 'pro' | 'apex';
 
 export interface GraphicsSettings {
@@ -23,6 +24,7 @@ export interface GraphicsSettings {
 
 export interface ControlSettings {
   steerMode: SteerMode;
+  steeringAssist: SteeringAssistMode;
   autoThrottle: boolean;
   steerSensitivity: number; // 0.7..1.4
   buttonScale: number;      // 0.8..1.25
@@ -155,6 +157,7 @@ export function createDefaultSettings(): GameSettings {
     graphics: buildPresetGraphics(preset, false),
     controls: {
       steerMode: 'joystick',
+      steeringAssist: 'standard',
       autoThrottle: true,
       steerSensitivity: 1.0,
       buttonScale: 1.0,

@@ -394,8 +394,14 @@ export class TouchControls {
   }
 
   private syncTiltUI(): void {
-    this.tiltBtn.textContent = this.tiltEnabled ? t('hudTiltOn') : t('hudTiltOff');
-    this.tiltBtn.classList.toggle('active-pill', this.tiltEnabled);
+    const labelKey =
+      this.steerMode === 'buttons'
+        ? 'hudSteerButtons'
+        : this.steerMode === 'tilt' && this.tiltEnabled
+          ? 'hudTiltOn'
+          : 'hudSteerJoystick';
+    this.tiltBtn.textContent = t(labelKey);
+    this.tiltBtn.classList.toggle('active-pill', this.steerMode === 'buttons' || (this.steerMode === 'tilt' && this.tiltEnabled));
     this.joystickBase.classList.toggle('tilt-active', this.tiltEnabled);
     this.tiltDriftHint.classList.toggle('hidden', !this.tiltEnabled);
   }
@@ -410,15 +416,21 @@ export class TouchControls {
   }
 
   private async toggleTiltQuickButton(): Promise<void> {
-    if (this.tiltEnabled) {
-      settingsManager.updateControls({ steerMode: 'joystick' });
+    if (this.steerMode === 'joystick') {
+      settingsManager.updateControls({ steerMode: 'buttons' });
       return;
     }
-    const ok = await this.enableTiltMode(false);
-    if (ok) {
-      this.steerMode = 'tilt';
-      settingsManager.updateControls({ steerMode: 'tilt' });
+    if (this.steerMode === 'buttons') {
+      const ok = await this.enableTiltMode(false);
+      if (ok) {
+        this.steerMode = 'tilt';
+        settingsManager.updateControls({ steerMode: 'tilt' });
+      } else {
+        settingsManager.updateControls({ steerMode: 'joystick' });
+      }
+      return;
     }
+    settingsManager.updateControls({ steerMode: 'joystick' });
   }
 
   private async enableTiltMode(silent: boolean): Promise<boolean> {
