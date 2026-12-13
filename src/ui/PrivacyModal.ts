@@ -130,6 +130,11 @@ function mountPrivacyModal(mode: 'consent' | 'viewer', onAccepted?: () => void):
   });
 
   overlay.querySelector('#btn-privacy-decline')?.addEventListener('click', () => {
+    const wv = (window as unknown as { chrome?: { webview?: { postMessage?: (m: string) => void } } }).chrome?.webview;
+    if (wv?.postMessage) {
+      wv.postMessage('exit');
+      return;
+    }
     if (nativeBridge.isNative) {
       nativeBridge.exitApp();
     } else {

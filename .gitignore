@@ -5,6 +5,10 @@ node_modules/
 dist/
 releases/
 
+# Windows .NET Desktop launcher build artifacts (keep desktop/ source & app.ico tracked)
+desktop/bin/
+desktop/obj/
+
 # Android Gradle local artifacts (keep android/ source tracked per Capacitor best practices)
 android/.gradle/
 android/local.properties
