@@ -440,6 +440,7 @@ export class GameEngine {
         this.settingsUI.open('graphics');
       },
       onOpenGarage: () => {
+        if (!import.meta.env.DEV) return;
         this.audio.unlock();
         this.garageUI.open();
       },

@@ -235,7 +235,10 @@ export class MenuUI {
     // Quick Recommendation Shortcuts
     this.quickPlayBtn?.addEventListener('click', () => this.pickQuickRace());
     this.unconqueredBtn?.addEventListener('click', () => this.pickUnconqueredRoute());
-    this.openGarageBtn?.addEventListener('click', () => this.callbacks.onOpenGarage?.());
+    if (import.meta.env.DEV) {
+      this.openGarageBtn?.classList.remove('hidden');
+      this.openGarageBtn?.addEventListener('click', () => this.callbacks.onOpenGarage?.());
+    }
 
     // Lap selection
     this.lapButtons.forEach((btn) => {
