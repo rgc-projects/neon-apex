@@ -32,6 +32,11 @@ const FORBIDDEN_PATTERNS = [
   'LabSessionSnapshot', 'ComparisonBar', 'RenderInspection', 'WireframePreview',
   'auditMounts', '__dev_dyno_flat__', 'launchLiveTestDrive', 'devlabTimescale',
   'lab-test', 'src/dev/', 'wheelMounts', 'studioTarget', 'studioLocked',
+  'ProvingGround', '__dev_apex_proving_ground__', 'CommandPalette', 'HotspotOverlay',
+  'LivePracticeHUD', 'freePracticeActive', 'customPracticeCfg', 'practiceTimeScale',
+  'launchFreePractice', 'hotSwapPracticeCar', 'teleportPlayerToT',
+  'PracticeTimers', 'PracticeTuning', 'tunedSpec', 'driftChargeMul', 'nitroCapMul',
+  'applyLivePracticeLoadout', 'applyLivePracticeSpec', 'practiceLastInput', 'practiceStartT',
 ];
 
 let totalBytes = 0;

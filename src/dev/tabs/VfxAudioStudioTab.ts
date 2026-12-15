@@ -25,6 +25,7 @@ export class VfxAudioStudioTab {
   private backfireAccum = 0;
 
   // Automated 1 -> 6 Gear Full-Throttle Pull Sweep!
+  private pendingRender?: number;
   private autoSweep = false;
   private sweepTime = 0;
   private sweepPrevGear = 1;
@@ -53,6 +54,7 @@ export class VfxAudioStudioTab {
 
   constructor(
     private readonly host: DevHostContext,
+    private readonly redraw: () => void,
     private readonly onComboPose?: (pose: VfxComboSignal['pose']) => void
   ) {}
 
@@ -140,7 +142,7 @@ export class VfxAudioStudioTab {
           car?.triggerBackfire(0.18);
           if (car) {
             car.getExhaustWorldPositions(this._exL, this._exR);
-            this._fwd.set(0, 0, -1).applyQuaternion(this.host.showcaseGroup.quaternion).normalize();
+            this._fwd.set(0, 0, -1).transformDirection(car.chassis.matrixWorld);
             const isArc = sig.vfx.backfireStyle === 'arc';
             this.host.particles.emitBackfireBurst(this._exL, this._fwd, sig.vfx.backfireHex, isArc, 11);
             this.host.particles.emitBackfireBurst(this._exR, this._fwd, sig.vfx.backfireHex, isArc, 11);
@@ -167,8 +169,9 @@ export class VfxAudioStudioTab {
 
     // 2. Live 3D Particle Emission on Showcase Turntable
     if (car && dt > 0) {
-      this._fwd.set(0, 0, -1).applyQuaternion(this.host.showcaseGroup.quaternion).normalize();
-      this._up.set(0, 1, 0).applyQuaternion(this.host.showcaseGroup.quaternion).normalize();
+      car.chassis.updateWorldMatrix(true, false);
+      this._fwd.set(0, 0, -1).transformDirection(car.chassis.matrixWorld);
+      this._up.set(0, 1, 0).transformDirection(car.chassis.matrixWorld);
 
       if (this.nitroLoop || (this.autoSweep && this.gear >= 5)) {
         car.getExhaustWorldPositions(this._exL, this._exR);
@@ -304,7 +307,7 @@ export class VfxAudioStudioTab {
       b.textContent = label;
       b.addEventListener('click', () => {
         this.applyCombo(id);
-        this.render(container);
+        this.redraw();
       });
       cGrid.appendChild(b);
     }
@@ -322,7 +325,7 @@ export class VfxAudioStudioTab {
       b.textContent = label;
       b.addEventListener('click', () => {
         onClick();
-        this.render(container);
+        this.redraw();
       });
       return b;
     };
@@ -357,7 +360,7 @@ export class VfxAudioStudioTab {
       b.textContent = `${lt('level')}${tier}`;
       b.addEventListener('click', () => {
         this.sparkTier = tier;
-        this.render(container);
+        this.redraw();
       });
       tierRow.appendChild(b);
     });
@@ -372,7 +375,7 @@ export class VfxAudioStudioTab {
       this.backfireLoop = false;
       this.speedLinesOn = false;
       this.host.particles.clear();
-      this.render(container);
+      this.redraw();
     });
     tierRow.appendChild(clrBtn);
     secVfx.appendChild(tierRow);
@@ -393,7 +396,7 @@ export class VfxAudioStudioTab {
       b.addEventListener('click', () => {
         this.smokePreviewHex = o.rgb;
         this.smokeLoop = true;
-        this.render(container);
+        this.redraw();
       });
       sDots.appendChild(b);
     }
@@ -412,13 +415,15 @@ export class VfxAudioStudioTab {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = `dlab-btn ${idx === selIdx ? 'active' : ''}`;
+      b.dataset.audioCar = c.id;
       b.textContent = c.name;
       b.addEventListener('click', () => {
         this.host.audio.unlock();
         this.ensureAnalyser();
         this.host.selectCar(idx);
         this.host.audio.setCarAudioProfile(getCarSignature(c).audio);
-        setTimeout(() => this.render(container), 25);
+        window.clearTimeout(this.pendingRender);
+        this.pendingRender = window.setTimeout(() => this.redraw(), 25);
       });
       carPills.appendChild(b);
     });
@@ -448,7 +453,7 @@ export class VfxAudioStudioTab {
       this.host.audio.setCarAudioProfile(sig.audio);
       this.host.audio.setEngineActive(this.autoSweep || this.engineLoop, false);
       if (this.autoSweep) this.host.cameraController.setMenuCameraPreset('rear34');
-      this.render(container);
+      this.redraw();
     });
 
     const engBtn = document.createElement('button');
@@ -461,14 +466,14 @@ export class VfxAudioStudioTab {
       this.engineLoop = !this.engineLoop;
       this.host.audio.setCarAudioProfile(sig.audio);
       this.host.audio.setEngineActive(this.engineLoop || this.autoSweep, false);
-      this.render(container);
+      this.redraw();
     });
     ctrlRow.append(sweepBtn, engBtn);
     secAud.appendChild(ctrlRow);
 
-    secAud.appendChild(this.makeSlider(lt('lblRpm'), this.rpmNorm, 0, 1, 0.01, (v) => (this.rpmNorm = v), (v) => `${Math.round(v * 100)}%`));
-    secAud.appendChild(this.makeSlider(lt('lblSimSpeed'), this.simSpeedKmh, 0, 460, 5, (v) => (this.simSpeedKmh = v), (v) => `${Math.round(v)} km/h`));
-    secAud.appendChild(this.makeSlider(lt('lblGear'), this.gear, 1, 6, 1, (v) => (this.gear = Math.round(v)), (v) => `G${Math.round(v)}`));
+    secAud.appendChild(this.makeSlider(lt('lblRpm'), this.rpmNorm, 0.48, 0, 1, 0.01, (v) => (this.rpmNorm = v), (v) => `${Math.round(v * 100)}%`));
+    secAud.appendChild(this.makeSlider(lt('lblSimSpeed'), this.simSpeedKmh, 210, 0, 460, 5, (v) => (this.simSpeedKmh = v), (v) => `${Math.round(v)} km/h`));
+    secAud.appendChild(this.makeSlider(lt('lblGear'), this.gear, 3, 1, 6, 1, (v) => (this.gear = Math.round(v)), (v) => `G${Math.round(v)}`));
 
     const flagRow = document.createElement('div');
     flagRow.className = 'dlab-grid-3';
@@ -558,6 +563,7 @@ export class VfxAudioStudioTab {
   private makeSlider(
     label: string,
     val: number,
+    defaultValue: number,
     min: number,
     max: number,
     step: number,
@@ -570,9 +576,11 @@ export class VfxAudioStudioTab {
     l.textContent = label;
     const inp = document.createElement('input');
     inp.type = 'range';
+    inp.dataset.default = String(defaultValue);
     inp.min = String(min);
     inp.max = String(max);
-    inp.step = String(step);
+    inp.dataset.step = String(step);
+    inp.step = String(step / 5);
     inp.value = String(val);
     const v = document.createElement('b');
     v.textContent = fmt(val);
@@ -586,6 +594,9 @@ export class VfxAudioStudioTab {
   }
 
   public dispose(): void {
+    window.clearTimeout(this.pendingRender);
+    this.backfireAccum = this.sweepTime = 0;
+    this.audDrift = this.audNitro = this.audSuperNitro = false;
     this.nitroLoop = false;
     this.smokeLoop = false;
     this.sparkLoop = false;

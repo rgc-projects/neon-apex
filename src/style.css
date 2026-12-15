@@ -5817,6 +5817,9 @@ body.garage-open #menu-overlay {
 }
 
 .garage-cam-bar {
+  box-sizing: border-box;
+  max-width: calc(100vw - 390px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  justify-content: flex-end;
   pointer-events: auto;
   position: fixed;
   right: max(18px, env(safe-area-inset-right));
@@ -5857,7 +5860,7 @@ body.garage-open #menu-overlay {
 
 /* Mobile Portrait: bottom sheet so upper 52% stays pure 3D showroom */
 @media (max-width: 760px) and (orientation: portrait) {
-  .garage-toast { top: calc(56px + env(safe-area-inset-top, 0px)); }
+  .garage-toast { top: calc(90px + env(safe-area-inset-top, 0px)); }
   .garage-overlay {
     flex-direction: column;
     justify-content: flex-end;
@@ -5873,8 +5876,9 @@ body.garage-open #menu-overlay {
     position: fixed;
     top: max(10px, env(safe-area-inset-top));
     bottom: auto;
-    left: 8px;
-    right: 8px;
+    max-width: none;
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
     justify-content: center;
     padding: 5px 6px;
     gap: 4px;
@@ -5907,8 +5911,9 @@ body.garage-open #menu-overlay {
     font-size: 10px;
   }
   .garage-cam-bar {
-    right: 10px;
-    bottom: 8px;
+    max-width: calc(100vw - 330px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    right: max(10px, env(safe-area-inset-right));
+    bottom: max(8px, env(safe-area-inset-bottom));
     padding: 5px 7px;
     gap: 4px;
   }

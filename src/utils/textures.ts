@@ -757,8 +757,7 @@ export function createHeadlightBeamTexture(): THREE.CanvasTexture {
 }
 
 /** Realistic neutral cool-twilight HDR reflection probe for automotive clearcoat (restrained so night water never washes out) */
-export function createProceduralEnvMap(renderer: THREE.WebGLRenderer): THREE.Texture {
-  const pmrem = new THREE.PMREMGenerator(renderer);
+export function createProceduralEnvMap(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   const envScene = new THREE.Scene();
   envScene.background = new THREE.Color(0x0d1526);
 
@@ -794,14 +793,174 @@ export function createProceduralEnvMap(renderer: THREE.WebGLRenderer): THREE.Tex
     envScene.add(lampBack);
   }
 
-  const rt = pmrem.fromScene(envScene, 0.045);
-  skyTex.dispose();
-  skyGradGeo.dispose();
-  groundBounceGeo.dispose();
-  groundBounceMat.dispose();
-  lampGeo.dispose();
-  softLampA.dispose();
-  softLampB.dispose();
-  pmrem.dispose();
-  return rt.texture;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const previous = renderer.getRenderTarget();
+  try {
+    return pmrem.fromScene(envScene, 0.045);
+  } finally {
+    renderer.setRenderTarget(previous);
+    skyMesh.material.dispose();
+    skyTex.dispose();
+    skyGradGeo.dispose();
+    groundBounceGeo.dispose();
+    groundBounceMat.dispose();
+    lampGeo.dispose();
+    softLampA.dispose();
+    softLampB.dispose();
+    pmrem.dispose();
+  }
+}
+
+function createSoftboxGradientTexture(coreHex: string, edgeHex: string): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 128);
+  const vGrad = ctx.createLinearGradient(0, 0, 0, 128);
+  vGrad.addColorStop(0, edgeHex);
+  vGrad.addColorStop(0.24, coreHex);
+  vGrad.addColorStop(0.76, coreHex);
+  vGrad.addColorStop(1, edgeHex);
+  ctx.fillStyle = vGrad;
+  ctx.fillRect(0, 0, 256, 128);
+
+  const hMask = ctx.createLinearGradient(0, 0, 256, 0);
+  hMask.addColorStop(0, 'rgba(0,0,0,0.92)');
+  hMask.addColorStop(0.14, 'rgba(0,0,0,0)');
+  hMask.addColorStop(0.86, 'rgba(0,0,0,0)');
+  hMask.addColorStop(1, 'rgba(0,0,0,0.92)');
+  ctx.fillStyle = hMask;
+  ctx.fillRect(0, 0, 256, 128);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export type ShowroomEnvVariant = 'bay' | 'dark' | 'light';
+
+/**
+ * Procedural AAA Automotive Showroom PMREM Environment Map (GT7 / Forza / NFS Heat inspired):
+ * - Uses smooth gradient-diffused overhead softbox ribbons + low-angle side fill lightformers
+ *   so clearcoat paint, wheel spokes, calipers, and carbon weave stay crisp and readable 360 deg.
+ * - Zero external HDRI files (0 KB APK impact).
+ */
+export function createAutomotiveStudioEnvMap(
+  renderer: THREE.WebGLRenderer,
+  variant: ShowroomEnvVariant
+): THREE.WebGLRenderTarget {
+  const envScene = new THREE.Scene();
+
+  const isLight = variant === 'light';
+  const isDark = variant === 'dark';
+
+  envScene.background = new THREE.Color(isLight ? 0xe2e8f0 : isDark ? 0x090e1a : 0x1a2436);
+
+  const domeGeo = new THREE.SphereGeometry(36, 28, 18);
+  const domeTex = isLight
+    ? createRealisticSkyTexture('#cbd5e1', '#e2e8f0', '#f8fafc', '#ffffff', false)
+    : isDark
+      ? createRealisticSkyTexture('#050811', '#0e1627', '#1a2740', '#38bdf8', false)
+      : createRealisticSkyTexture('#121a2b', '#223149', '#3b4e6d', '#c7dcf5', false);
+  const domeMat = new THREE.MeshBasicMaterial({ map: domeTex, side: THREE.BackSide });
+  envScene.add(new THREE.Mesh(domeGeo, domeMat));
+
+  // Studio floor bounce so lower rocker panels, wheels, and diffusers never crush to black
+  const floorGeo = new THREE.CircleGeometry(34, 32);
+  floorGeo.rotateX(-Math.PI / 2);
+  const floorMat = new THREE.MeshBasicMaterial({
+    color: isLight ? 0xcbd5e1 : isDark ? 0x101827 : 0x243044,
+  });
+  const floor = new THREE.Mesh(floorGeo, floorMat);
+  floor.position.y = -4.5;
+  envScene.add(floor);
+
+  const softWhiteTex = createSoftboxGradientTexture('#ffffff', isLight ? '#dbe5f0' : '#182235');
+  const softCoolTex = createSoftboxGradientTexture('#dff3ff', isDark ? '#0b1322' : '#1e2c44');
+  const softWarmTex = createSoftboxGradientTexture('#fff3e0', isDark ? '#0e1320' : '#252a38');
+
+  const overheadMat = new THREE.MeshBasicMaterial({
+    map: softWhiteTex,
+    color: new THREE.Color(0xffffff).multiplyScalar(isLight ? 2.2 : isDark ? 2.55 : 2.35),
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+  const sideCoolMat = new THREE.MeshBasicMaterial({
+    map: softCoolTex,
+    color: new THREE.Color(0xe6f4ff).multiplyScalar(isLight ? 1.55 : isDark ? 1.6 : 1.95),
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+  const sideWarmMat = new THREE.MeshBasicMaterial({
+    map: softWarmTex,
+    color: new THREE.Color(0xfff4e6).multiplyScalar(isLight ? 1.55 : isDark ? 1.45 : 1.85),
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+
+  // Overhead 3-strip automotive softbox array (casts sweeping highlights along hood, roof & fenders)
+  const topStripGeo = new THREE.PlaneGeometry(4.4, 20);
+  topStripGeo.rotateX(Math.PI / 2);
+  for (const xPos of [-6.8, 0, 6.8]) {
+    const strip = new THREE.Mesh(topStripGeo, overheadMat);
+    strip.position.set(xPos, 12.5, 0);
+    strip.rotation.z = xPos === 0 ? 0 : xPos < 0 ? 0.24 : -0.24;
+    envScene.add(strip);
+  }
+
+  // Wide low-angle side studio light walls (illuminates car doors, intakes, wheel spokes & calipers!)
+  const sideWallGeo = new THREE.PlaneGeometry(22, 5.2);
+  const leftWall = new THREE.Mesh(sideWallGeo, sideWarmMat);
+  leftWall.position.set(-15, 3.0, 0);
+  leftWall.rotation.y = Math.PI / 2;
+  const rightWall = new THREE.Mesh(sideWallGeo, sideCoolMat);
+  rightWall.position.set(15, 3.0, 0);
+  rightWall.rotation.y = -Math.PI / 2;
+  envScene.add(leftWall, rightWall);
+
+  // Front & rear architectural rim lightformers (sculpts bumpers, rear diffuser & black carbon spoilers)
+  const endWallGeo = new THREE.PlaneGeometry(16, 4.2);
+  const frontPanel = new THREE.Mesh(endWallGeo, overheadMat);
+  frontPanel.position.set(0, 5.2, -16);
+  const rearPanel = new THREE.Mesh(endWallGeo, sideCoolMat);
+  rearPanel.position.set(0, 4.6, 16);
+  rearPanel.rotation.y = Math.PI;
+  envScene.add(frontPanel, rearPanel);
+
+  // Subtle dark negative-fill flags on Light studio so white/silver body lines stay sharply sculpted
+  let negFlagGeo: THREE.PlaneGeometry | null = null;
+  let negFlagMat: THREE.MeshBasicMaterial | null = null;
+  if (isLight) {
+    negFlagGeo = new THREE.PlaneGeometry(18, 3.2);
+    negFlagMat = new THREE.MeshBasicMaterial({ color: 0x334155, side: THREE.DoubleSide });
+    const flagL = new THREE.Mesh(negFlagGeo, negFlagMat);
+    flagL.position.set(-14, 8.6, 0);
+    flagL.rotation.y = Math.PI / 2;
+    const flagR = new THREE.Mesh(negFlagGeo, negFlagMat);
+    flagR.position.set(14, 8.6, 0);
+    flagR.rotation.y = -Math.PI / 2;
+    envScene.add(flagL, flagR);
+  }
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const previous = renderer.getRenderTarget();
+  try {
+    return pmrem.fromScene(envScene, 0.032);
+  } finally {
+    renderer.setRenderTarget(previous);
+    domeTex.dispose();
+    domeGeo.dispose();
+    domeMat.dispose();
+    floorGeo.dispose();
+    floorMat.dispose();
+    softWhiteTex.dispose();
+    softCoolTex.dispose();
+    softWarmTex.dispose();
+    overheadMat.dispose();
+    sideCoolMat.dispose();
+    sideWarmMat.dispose();
+    topStripGeo.dispose();
+    sideWallGeo.dispose();
+    endWallGeo.dispose();
+    negFlagGeo?.dispose();
+    negFlagMat?.dispose();
+    pmrem.dispose();
+  }
 }

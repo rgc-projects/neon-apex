@@ -26,9 +26,13 @@ export class ComparisonBar {
       bar.appendChild(b);
     };
     const restore = (key: Slot, matchA = false) => {
-      this.freeze();
-      this.session.restore(this.slots[key]!, false, matchA ? this.slots.A : undefined);
-      this.active = key;
+      const resume = this.freeze();
+      try {
+        this.session.restore(this.slots[key]!, false, matchA ? this.slots.A : undefined);
+        this.active = key;
+      } finally {
+        resume();
+      }
       this.refresh();
     };
     for (const key of ['A', 'B'] as const) {
@@ -58,11 +62,14 @@ export class ComparisonBar {
         }
         downloadJson(`${stamp}.json`, { slots: this.slots, images });
       } finally {
-        this.session.restore(original);
-        this.host.cameraController.restoreOrbit(original.camera.orbit);
-        this.host.cameraController.studioLocked = original.camera.locked;
-        this.host.cameraController.studioFov = original.camera.fovOverride;
-        resume();
+        try {
+          this.session.restore(original);
+          this.host.cameraController.restoreOrbit(original.camera.orbit);
+          this.host.cameraController.studioLocked = original.camera.locked;
+          this.host.cameraController.studioFov = original.camera.fovOverride;
+        } finally {
+          resume();
+        }
         this.refresh();
       }
     }, incomplete);

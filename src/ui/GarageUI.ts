@@ -11,6 +11,7 @@ import {
   SPOILER_OPTIONS,
   UNDERGLOW_COLOR_OPTIONS,
 } from '../progression/VehicleVisualLoadout';
+import { ShowroomBackdropMode } from '../vfx/ShowroomStage';
 
 export type GarageCameraPreset = 'front34' | 'rear34' | 'side' | 'low';
 type GarageTab = 'paint' | 'spoiler' | 'wheels' | 'fx';
@@ -23,6 +24,8 @@ export interface GarageCallbacks {
   onToggleAutoRotate: () => boolean;
   isAutoRotate: () => boolean;
   onRevPreview: () => void;
+  getBackdrop: () => ShowroomBackdropMode;
+  onBackdropChange: (mode: ShowroomBackdropMode) => void;
   onOpenChange: (open: boolean) => void;
 }
 
@@ -362,6 +365,26 @@ export class GarageUI {
     revBtn.textContent = t('garageRevEngine');
     revBtn.addEventListener('click', () => this.callbacks.onRevPreview());
     this.camBarEl.appendChild(revBtn);
+
+    const curBg = this.callbacks.getBackdrop();
+    const bgModes: { id: ShowroomBackdropMode; label: string }[] = [
+      { id: 'bay', label: t('garageStageBay') },
+      { id: 'dark', label: t('garageStageDark') },
+      { id: 'light', label: t('garageStageLight') },
+      { id: 'track', label: t('garageStageTrack') },
+    ];
+    for (const bg of bgModes) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `garage-cam-btn ${curBg === bg.id ? 'active' : ''}`;
+      btn.dataset.garageBg = bg.id;
+      btn.textContent = bg.label;
+      btn.addEventListener('click', () => {
+        this.callbacks.onBackdropChange(bg.id);
+        this.renderCameraBar();
+      });
+      this.camBarEl.appendChild(btn);
+    }
   }
 
   private makeSection(title: string): HTMLElement {

@@ -40,7 +40,7 @@ export class SceneLightTab {
   private minimapPoints: { x: number; y: number; t: number }[] = [];
 
   public mood = '';
-  constructor(private readonly host: DevHostContext, private readonly changeTrack: (index: number) => void) {
+  constructor(private readonly host: DevHostContext, private readonly redraw: () => void, private readonly changeTrack: (index: number) => void) {
     this.syncFromCurrentScene();
   }
 
@@ -153,7 +153,7 @@ export class SceneLightTab {
         this.changeTrack(idx);
         this.mood = '';
         this.syncFromCurrentScene();
-        this.render(container);
+        this.redraw();
       });
       trGrid.appendChild(b);
     });
@@ -185,7 +185,7 @@ export class SceneLightTab {
       }
       this.trackT = bestT;
       this.host.teleportShowcaseT(bestT);
-      this.render(container);
+      this.redraw();
     });
     secTp.appendChild(mapCanvas);
 
@@ -194,7 +194,7 @@ export class SceneLightTab {
     secTp.appendChild(
       this.makeSlider(
         lt('lblTrackT'),
-        this.trackT,
+        this.trackT, 0,
         0,
         0.99,
         0.01,
@@ -230,7 +230,7 @@ export class SceneLightTab {
         this.host.dirKeyLight.color.setHex(m.keyColor);
         this.host.hemiLight.intensity = m.hemi;
         this.host.hemiLight.color.setHex(m.hemiColor);
-        this.render(container);
+        this.redraw();
       });
       moodGrid.appendChild(b);
     }
@@ -254,7 +254,7 @@ export class SceneLightTab {
       b.textContent = label;
       b.addEventListener('click', () => {
         this.applyGraphicsOverride(p, defBloom);
-        this.render(container);
+        this.redraw();
       });
       qRow.appendChild(b);
     }
@@ -274,35 +274,35 @@ export class SceneLightTab {
       b.textContent = label;
       b.addEventListener('click', () => {
         this.applyGraphicsOverride(this.tempPreset, bm);
-        this.render(container);
+        this.redraw();
       });
       bRow.appendChild(b);
     }
     secLit.appendChild(bRow);
 
     secLit.appendChild(
-      this.makeSlider(lt('lblExposure'), this.exposure, 0.6, 1.8, 0.02, (v) => {
+      this.makeSlider(lt('lblExposure'), this.exposure, 1.24, 0.6, 1.8, 0.02, (v) => {
         this.exposure = v;
         this.dirtyLights = true;
         this.host.renderer.toneMappingExposure = v;
       }, (v) => v.toFixed(2))
     );
     secLit.appendChild(
-      this.makeSlider(lt('lblEnvIntensity'), this.envIntensity, 0.2, 2.2, 0.05, (v) => {
+      this.makeSlider(lt('lblEnvIntensity'), this.envIntensity, 1, 0.2, 2.2, 0.05, (v) => {
         this.envIntensity = v;
         this.dirtyLights = true;
         this.host.scene.environmentIntensity = v;
       }, (v) => v.toFixed(2))
     );
     secLit.appendChild(
-      this.makeSlider(lt('lblKeyLight'), this.keyIntensity, 0.4, 3.6, 0.05, (v) => {
+      this.makeSlider(lt('lblKeyLight'), this.keyIntensity, 2.05, 0.4, 3.6, 0.05, (v) => {
         this.keyIntensity = v;
         this.dirtyLights = true;
         this.host.dirKeyLight.intensity = v;
       }, (v) => v.toFixed(2))
     );
     secLit.appendChild(
-      this.makeSlider(lt('lblHemiLight'), this.hemiIntensity, 0.4, 2.6, 0.05, (v) => {
+      this.makeSlider(lt('lblHemiLight'), this.hemiIntensity, 1.48, 0.4, 2.6, 0.05, (v) => {
         this.hemiIntensity = v;
         this.dirtyLights = true;
         this.host.hemiLight.intensity = v;
@@ -315,7 +315,7 @@ export class SceneLightTab {
     restoreBtn.textContent = lt('btnRestoreScene');
     restoreBtn.addEventListener('click', () => {
       this.restoreDefaults();
-      this.render(container);
+      this.redraw();
     });
     secLit.appendChild(restoreBtn);
     container.appendChild(secLit);
@@ -352,6 +352,7 @@ export class SceneLightTab {
   private makeSlider(
     label: string,
     val: number,
+    defaultValue: number,
     min: number,
     max: number,
     step: number,
@@ -364,9 +365,11 @@ export class SceneLightTab {
     l.textContent = label;
     const inp = document.createElement('input');
     inp.type = 'range';
+    inp.dataset.default = String(defaultValue);
     inp.min = String(min);
     inp.max = String(max);
-    inp.step = String(step);
+    inp.dataset.step = String(step);
+    inp.step = String(step / 5);
     inp.value = String(val);
     const v = document.createElement('b');
     v.textContent = fmt(val);

@@ -8,17 +8,7 @@ import { RacerPhysics } from '../../vehicle/CarPhysics';
 import { lt } from '../LabI18n';
 import { DevHostContext } from '../LabTypes';
 
-type KitPresetId = 'stock' | 'top-speed' | 'grip' | 'drift';
-
-interface TuningMulState {
-  cruiseMul: number;
-  accelMul: number;
-  handlingMul: number;
-  driftControlMul: number;
-  driftChargeMul: number;
-  nitroPowerMul: number;
-  nitroCapMul: number;
-}
+import { KIT_PRESETS, KitPresetId, tunedSpec, TuningMulState, TUNING_SLIDERS } from '../PracticeTuning';
 
 interface DynoCurveResult {
   label: string;
@@ -35,45 +25,6 @@ interface DynoCurveResult {
   yaw250msDeg: number;
   yaw: number[];
 }
-
-const KIT_PRESETS: Record<KitPresetId, TuningMulState> = {
-  stock: {
-    cruiseMul: 1.0,
-    accelMul: 1.0,
-    handlingMul: 1.0,
-    driftControlMul: 1.0,
-    driftChargeMul: 1.0,
-    nitroPowerMul: 1.0,
-    nitroCapMul: 1.0,
-  },
-  'top-speed': {
-    cruiseMul: 1.03,
-    accelMul: 0.94,
-    handlingMul: 0.96,
-    driftControlMul: 1.0,
-    driftChargeMul: 1.0,
-    nitroPowerMul: 1.0,
-    nitroCapMul: 1.0,
-  },
-  grip: {
-    cruiseMul: 0.975,
-    accelMul: 1.0,
-    handlingMul: 1.08,
-    driftControlMul: 1.0,
-    driftChargeMul: 1.0,
-    nitroPowerMul: 1.0,
-    nitroCapMul: 1.0,
-  },
-  drift: {
-    cruiseMul: 0.985,
-    accelMul: 0.98,
-    handlingMul: 0.95,
-    driftControlMul: 1.12,
-    driftChargeMul: 1.0,
-    nitroPowerMul: 1.0,
-    nitroCapMul: 1.0,
-  },
-};
 
 let cachedFlatSpline: TrackSpline | null = null;
 function getFlatDynoSpline(): TrackSpline {
@@ -272,20 +223,13 @@ export class PhysicsDynoTab {
 
   constructor(
     private readonly host: DevHostContext,
-    private readonly onStartLiveDrive: (patch: Partial<CarSpec>, summaryLabel: string) => void
+    private readonly redraw: () => void,
+    private readonly onStartLiveDrive: (mul: TuningMulState, summaryLabel: string) => void,
+    private readonly onStartProvingGround?: (mul: TuningMulState, useArena: boolean) => void
   ) {}
 
-  private buildPatchedSpec(base: CarSpec): CarSpec {
-    return {
-      ...base,
-      cruiseMaxSpeed: base.maxSpeed * this.mul.cruiseMul,
-      acceleration: base.acceleration * this.mul.accelMul,
-      handling: base.handling * this.mul.handlingMul,
-      driftControl: base.driftControl * this.mul.driftControlMul,
-      driftChargeRate: base.driftChargeRate * this.mul.driftChargeMul,
-      nitroPower: base.nitroPower * this.mul.nitroPowerMul,
-      nitroCapacity: base.nitroCapacity * this.mul.nitroCapMul,
-    };
+  public getMultipliers(): TuningMulState {
+    return { ...this.mul };
   }
 
   private runCompare(): void {
@@ -294,7 +238,7 @@ export class PhysicsDynoTab {
     this.mode = 'compare';
     this.stockResult = runHeadlessDyno(base, lt('kitStock'), '#94a3b8');
     this.tunedResult = runHeadlessDyno(
-      this.buildPatchedSpec(base),
+      tunedSpec(base, this.mul),
       lt('tuned'),
       '#00f2ff'
     );
@@ -304,7 +248,7 @@ export class PhysicsDynoTab {
     this.mode = '5car';
     const colors = ['#f43f5e', '#38bdf8', '#facc15', '#c084fc', '#34d399'];
     this.fiveCarResults = CAR_SPECS.map((c, idx) =>
-      runHeadlessDyno(this.buildPatchedSpec(c), c.name, colors[idx % colors.length])
+      runHeadlessDyno(tunedSpec(c, this.mul), c.name, colors[idx % colors.length])
     );
   }
 
@@ -334,7 +278,7 @@ export class PhysicsDynoTab {
         this.kit = id;
         this.mul = { ...KIT_PRESETS[id] };
         this.runCompare();
-        this.render(container);
+        this.redraw();
       });
       kitGrid.appendChild(b);
     }
@@ -343,18 +287,9 @@ export class PhysicsDynoTab {
 
     // 2. 7 Live Physics Multipliers
     const secSl = this.makeSection(lt('secPhysSliders'));
-    const sliders: [string, keyof TuningMulState, number, number][] = [
-      [lt('lblCruiseMul'), 'cruiseMul', 0.85, 1.15],
-      [lt('lblAccelMul'), 'accelMul', 0.8, 1.25],
-      [lt('lblHandleMul'), 'handlingMul', 0.8, 1.25],
-      [lt('lblDriftCtrl'), 'driftControlMul', 0.8, 1.3],
-      [lt('lblDriftCharge'), 'driftChargeMul', 0.75, 1.4],
-      [lt('lblNitroPow'), 'nitroPowerMul', 0.8, 1.3],
-      [lt('lblNitroCap'), 'nitroCapMul', 0.75, 1.4],
-    ];
-    for (const [lbl, key, min, max] of sliders) {
+    for (const [label, key, min, max] of TUNING_SLIDERS) {
       secSl.appendChild(
-        this.makeSlider(lbl, this.mul[key], min, max, 0.005, (v) => {
+        this.makeSlider(lt(label), this.mul[key], min, max, 0.005, (v) => {
           this.mul[key] = v;
         })
       );
@@ -371,7 +306,7 @@ export class PhysicsDynoTab {
     b1.textContent = lt('btnRunDyno');
     b1.addEventListener('click', () => {
       this.runCompare();
-      this.render(container);
+      this.redraw();
     });
     const b2 = document.createElement('button');
     b2.type = 'button';
@@ -379,7 +314,7 @@ export class PhysicsDynoTab {
     b2.textContent = lt('btnRun5Car');
     b2.addEventListener('click', () => {
       this.run5CarShootout();
-      this.render(container);
+      this.redraw();
     });
     runRow.append(b1, b2);
     secDyno.appendChild(runRow);
@@ -431,16 +366,34 @@ export class PhysicsDynoTab {
     baseline.textContent = lt('baseline');
     secDyno.appendChild(baseline);
 
-    // 4. One-Click Live Test Drive with GG Telemetry HUD!
+    // 4. Proving Ground Free-Drive & Live Test Drive Launchers
+    if (this.onStartProvingGround) {
+      const pgBtn = document.createElement('button');
+      pgBtn.type = 'button';
+      pgBtn.className = 'dlab-btn primary-cta';
+      pgBtn.textContent = lt('pgLaunchArena');
+      pgBtn.addEventListener('click', () => {
+        this.onStartProvingGround?.(this.getMultipliers(), true);
+      });
+      secDyno.appendChild(pgBtn);
+
+      const freeTrackBtn = document.createElement('button');
+      freeTrackBtn.type = 'button';
+      freeTrackBtn.className = 'dlab-btn';
+      freeTrackBtn.textContent = lt('pgLaunchCurrentFree');
+      freeTrackBtn.addEventListener('click', () => {
+        this.onStartProvingGround?.(this.getMultipliers(), false);
+      });
+      secDyno.appendChild(freeTrackBtn);
+    }
+
     const driveBtn = document.createElement('button');
     driveBtn.type = 'button';
-    driveBtn.className = 'dlab-btn accent';
-    driveBtn.style.padding = '9px 10px';
+    driveBtn.className = 'dlab-btn';
     driveBtn.textContent = lt('btnDriveLive');
     driveBtn.addEventListener('click', () => {
-      const patched = this.buildPatchedSpec(base);
       const label = `${base.name} · ${kits.find(([id]) => id === this.kit)?.[1]} · ${lt('lblCruiseMul')} ${Math.round(this.mul.cruiseMul * 100)}%`;
-      this.onStartLiveDrive(patched, label);
+      this.onStartLiveDrive(this.getMultipliers(), label);
     });
     secDyno.appendChild(driveBtn);
     container.appendChild(secDyno);
@@ -536,9 +489,11 @@ export class PhysicsDynoTab {
     l.textContent = label;
     const inp = document.createElement('input');
     inp.type = 'range';
+    inp.dataset.default = '1';
     inp.min = String(min);
     inp.max = String(max);
-    inp.step = String(step);
+    inp.dataset.step = String(step);
+    inp.step = String(step / 5);
     inp.value = String(val);
     const v = document.createElement('b');
     v.textContent = `×${val.toFixed(3)}`;

@@ -443,6 +443,10 @@ const ZH = {
   garageCamLow: '低趴视角',
   garageAutoSpin: '⟳ 自转',
   garageRevEngine: '🔥 轰油门',
+  garageStageBay: '🔧 工坊',
+  garageStageDark: '🎬 暗棚',
+  garageStageLight: '☀️ 白棚',
+  garageStageTrack: '🌃 赛道',
 } as const;
 
 export type I18nKey = keyof typeof ZH;
@@ -886,6 +890,10 @@ const EN: Record<I18nKey, string> = {
   garageCamLow: 'LOW STANCE',
   garageAutoSpin: '⟳ SPIN',
   garageRevEngine: '🔥 REV',
+  garageStageBay: '🔧 BAY',
+  garageStageDark: '🎬 DARK',
+  garageStageLight: '☀️ LIGHT',
+  garageStageTrack: '🌃 TRACK',
 };
 
 const CAR_EN_DESC: Record<string, { subtitle: string; desc: string }> = {

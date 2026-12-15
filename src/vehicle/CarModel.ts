@@ -1150,7 +1150,10 @@ export class CarModel {
     this.chassis.add(this.nitroFlameGroup);
 
     this.nitroPointLight.position.set(0, 0.55, z + 0.7);
-    this.nitroPointLight.visible = false;
+    // Keep PointLight permanently visible (intensity = 0 when idle) so Three.js NEVER mutates
+    // NUM_POINT_LIGHTS and triggers a synchronous full-scene PBR shader recompile mid-race!
+    this.nitroPointLight.visible = true;
+    this.nitroPointLight.intensity = 0;
     if (this.isPlayer && !isMobileDevice()) {
       this.chassis.add(this.nitroPointLight);
     }
@@ -1286,12 +1289,10 @@ export class CarModel {
         this.flameCones[i].scale.set(radScale, radScale, lenScale);
       }
 
-      this.nitroPointLight.visible = true;
       this.nitroPointLight.color.setHex(outerHex);
       this.nitroPointLight.intensity = 2.4 * effectiveBoost * flicker;
     } else {
       this.nitroFlameGroup.visible = false;
-      this.nitroPointLight.visible = false;
       this.nitroPointLight.intensity = 0;
     }
   }

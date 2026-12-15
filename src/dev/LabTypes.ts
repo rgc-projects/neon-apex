@@ -1,18 +1,28 @@
 import * as THREE from 'three';
 import { AudioEngine } from '../audio/AudioEngine';
 import { CameraController } from '../camera/CameraController';
-import { GraphicsSettings } from '../settings/SettingsManager';
+import { GraphicsSettings, SteeringAssistMode } from '../settings/SettingsManager';
 import { TrackSpline } from '../track/TrackSpline';
-import { CarSpec, GameState, RaceRouteDef } from '../types';
+import type { VehicleVisualLoadout } from '../progression/VehicleVisualLoadout';
+import type { TuningMulState } from './PracticeTuning';
+import { GameState, InputState, RaceRouteDef, TrackConfig } from '../types';
 import { CarModel } from '../vehicle/CarModel';
 import { RacerPhysics } from '../vehicle/CarPhysics';
 import { ParticleSystem } from '../vfx/ParticleSystem';
+import { ShowroomStage } from '../vfx/ShowroomStage';
 import { SpeedLinesOverlay } from '../vfx/SpeedLinesOverlay';
 
 export interface LabMemorySnapshot {
   geometries: number;
   textures: number;
   programs: number;
+}
+
+export interface FreePracticeOptions {
+  customTrack?: TrackConfig;
+  trackIndex?: number;
+  startT?: number;
+  multipliers: TuningMulState;
 }
 
 export interface DevHostContext {
@@ -26,6 +36,7 @@ export interface DevHostContext {
   closeGarage: () => void;
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
+  showroomStage: ShowroomStage;
   cameraController: CameraController;
   audio: AudioEngine;
   particles: ParticleSystem;
@@ -37,6 +48,7 @@ export interface DevHostContext {
   showcaseOrigin: THREE.Vector3;
   getState: () => GameState;
   getPreview: () => CarModel | null;
+  getRacerCount: () => number;
   getPlayerRacer: () => RacerPhysics | null;
   getSpline: () => TrackSpline | null;
   getTrackWorldGroups: () => {
@@ -56,6 +68,17 @@ export interface DevHostContext {
   applyTempGraphics: (override: GraphicsSettings) => void;
   restoreGraphics: () => void;
   getBaseExposure: () => number;
-  launchLiveTestDrive: (specPatch: Partial<CarSpec>) => void;
+  launchLiveTestDrive: (multipliers: TuningMulState) => void;
+  launchFreePractice: (options: FreePracticeOptions) => void;
+  teleportPlayerToT: (tNorm: number, initialSpeedKmh?: number) => void;
+  hotSwapPracticeCar: (carIndex: number, multipliers: TuningMulState, loadout: VehicleVisualLoadout) => void;
+  applyLivePracticeSpec: (multipliers: TuningMulState) => void;
+  applyLivePracticeLoadout: (loadout: VehicleVisualLoadout) => void;
+  setPracticeTimeScale: (scale: number) => void;
+  getPracticeTimeScale: () => number;
+  refillPracticeNitro: () => void;
+  getPracticeSteeringAssist: () => SteeringAssistMode;
+  setPracticeSteeringAssist: (mode: SteeringAssistMode) => void;
+  getLastPlayerInput: () => InputState;
   returnToShowcase: () => void;
 }

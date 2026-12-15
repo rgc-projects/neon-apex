@@ -7,7 +7,7 @@ const server = await createServer({
 });
 try {
   const selected = process.argv.slice(2);
-  for (const test of selected.length ? selected : ['records_v3', 'ghost_migration', 'customization_dispose', 'glb_mounts', 'dyno']) {
+  for (const test of selected.length ? selected : ['records_v3', 'ghost_migration', 'customization_dispose', 'glb_mounts', 'dyno', 'proving_ground', 'showroom']) {
     await server.ssrLoadModule(`/scripts/test_${test}.ts`);
   }
 } finally {

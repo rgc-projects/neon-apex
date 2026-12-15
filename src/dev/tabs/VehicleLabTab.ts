@@ -29,7 +29,7 @@ export class VehicleLabTab {
   private draftCarId = '';
   private statusToast: '' | 'error' | 'partialSave' | 'msgSavedLoadout' = '';
 
-  constructor(private readonly host: DevHostContext) {}
+  constructor(private readonly host: DevHostContext, private readonly redraw: () => void) {}
 
   public snapshot() {
     const car = this.host.getPreview()!;
@@ -183,7 +183,7 @@ export class VehicleLabTab {
         this.draftLoadout = null;
         this.statusToast = '';
         this.host.selectCar(idx);
-        this.render(container);
+        this.redraw();
       });
       carGrid.appendChild(card);
     });
@@ -203,7 +203,7 @@ export class VehicleLabTab {
         draft.spoiler = sp.id as SpoilerId;
         this.applyDraftToCar();
         this.host.cameraController.setMenuCameraPreset('rear34');
-        this.render(container);
+        this.redraw();
       });
       spRow.appendChild(btn);
     }
@@ -225,7 +225,7 @@ export class VehicleLabTab {
       btn.addEventListener('click', () => {
         draft.packId = pack.id;
         this.applyDraftToCar();
-        this.render(container);
+        this.redraw();
       });
       packGrid.appendChild(btn);
     }
@@ -241,7 +241,7 @@ export class VehicleLabTab {
       btn.addEventListener('click', () => {
         draft.finish = fin.id as PaintFinish;
         this.applyDraftToCar();
-        this.render(container);
+        this.redraw();
       });
       finGrid.appendChild(btn);
     }
@@ -255,7 +255,7 @@ export class VehicleLabTab {
         draft.underglowRgb = rgb;
         this.applyDraftToCar();
         if (rgb !== null) this.host.cameraController.setMenuCameraPreset('low');
-        this.render(container);
+        this.redraw();
       })
     );
     secCol.appendChild(
@@ -263,7 +263,7 @@ export class VehicleLabTab {
         draft.rimRgb = rgb;
         this.applyDraftToCar();
         this.host.cameraController.setMenuCameraPreset('side');
-        this.render(container);
+        this.redraw();
       })
     );
     secCol.appendChild(
@@ -271,7 +271,7 @@ export class VehicleLabTab {
         draft.caliperRgb = rgb;
         this.applyDraftToCar();
         this.host.cameraController.setMenuCameraPreset('side');
-        this.render(container);
+        this.redraw();
       })
     );
     secCol.appendChild(
@@ -280,7 +280,7 @@ export class VehicleLabTab {
         this.applyDraftToCar();
         this.host.getPreview()?.triggerBackfire(0.5);
         this.host.cameraController.setMenuCameraPreset('rear34');
-        this.render(container);
+        this.redraw();
       })
     );
 
@@ -290,12 +290,13 @@ export class VehicleLabTab {
     saveBtn.type = 'button';
     saveBtn.className = 'dlab-btn accent';
     saveBtn.textContent = lt('btnSaveLoadout');
+    saveBtn.dataset.save = 'true';
     saveBtn.addEventListener('click', () => {
       const locked = !cosmeticManager.isUnlocked(draft.packId);
       const ok = cosmeticManager.updateLoadout(spec.id, locked
         ? { ...draft, packId: cosmeticManager.getEquippedId(spec.id) } : draft);
       this.statusToast = !ok ? 'error' : locked ? 'partialSave' : 'msgSavedLoadout';
-      this.render(container);
+      this.redraw();
     });
     const resetBtn = document.createElement('button');
     resetBtn.type = 'button';
@@ -305,7 +306,7 @@ export class VehicleLabTab {
       this.draftLoadout = cosmeticManager.getLoadout(spec.id);
       this.applyDraftToCar();
       this.statusToast = '';
-      this.render(container);
+      this.redraw();
     });
     saveRow.append(saveBtn, resetBtn);
     secCol.appendChild(saveRow);
@@ -336,18 +337,18 @@ export class VehicleLabTab {
       b.textContent = label;
       b.addEventListener('click', () => {
         this.setActionPreset(id);
-        this.render(container);
+        this.redraw();
       });
       actGrid.appendChild(b);
     }
     secPose.appendChild(actGrid);
 
-    secPose.appendChild(this.makeSlider(lt('lblWheelSpeed'), this.wheelSpeedKmh, 0, 440, 5, (v) => (this.wheelSpeedKmh = v), (v) => `${Math.round(v)} km/h`));
-    secPose.appendChild(this.makeSlider(lt('lblSteerAngle'), this.steerNorm, -1, 1, 0.05, (v) => (this.steerNorm = v), (v) => `${Math.round(v * 100)}%`));
-    secPose.appendChild(this.makeSlider(lt('lblSlipAngle'), this.slipDeg, -35, 35, 1, (v) => (this.slipDeg = v), (v) => `${Math.round(v)}°`));
-    secPose.appendChild(this.makeSlider(lt('lblBodyRoll'), this.bodyRollDeg, -6, 6, 0.2, (v) => (this.bodyRollDeg = v), (v) => `${v.toFixed(1)}°`));
-    secPose.appendChild(this.makeSlider(lt('lblBodyPitch'), this.bodyPitchDeg, -6, 6, 0.2, (v) => (this.bodyPitchDeg = v), (v) => `${v.toFixed(1)}°`));
-    secPose.appendChild(this.makeSlider(lt('lblSuspY'), this.suspY, -0.06, 0.35, 0.01, (v) => (this.suspY = v), (v) => `${v.toFixed(2)}m`));
+    secPose.appendChild(this.makeSlider(lt('lblWheelSpeed'), this.wheelSpeedKmh, 40, 0, 440, 5, (v) => (this.wheelSpeedKmh = v), (v) => `${Math.round(v)} km/h`));
+    secPose.appendChild(this.makeSlider(lt('lblSteerAngle'), this.steerNorm, 0, -1, 1, 0.05, (v) => (this.steerNorm = v), (v) => `${Math.round(v * 100)}%`));
+    secPose.appendChild(this.makeSlider(lt('lblSlipAngle'), this.slipDeg, 0, -35, 35, 1, (v) => (this.slipDeg = v), (v) => `${Math.round(v)}°`));
+    secPose.appendChild(this.makeSlider(lt('lblBodyRoll'), this.bodyRollDeg, 0, -6, 6, 0.2, (v) => (this.bodyRollDeg = v), (v) => `${v.toFixed(1)}°`));
+    secPose.appendChild(this.makeSlider(lt('lblBodyPitch'), this.bodyPitchDeg, 0, -6, 6, 0.2, (v) => (this.bodyPitchDeg = v), (v) => `${v.toFixed(1)}°`));
+    secPose.appendChild(this.makeSlider(lt('lblSuspY'), this.suspY, 0, -0.06, 0.35, 0.01, (v) => (this.suspY = v), (v) => `${v.toFixed(2)}m`));
     container.appendChild(secPose);
   }
 
@@ -404,6 +405,7 @@ export class VehicleLabTab {
   private makeSlider(
     label: string,
     val: number,
+    defaultValue: number,
     min: number,
     max: number,
     step: number,
@@ -416,9 +418,11 @@ export class VehicleLabTab {
     l.textContent = label;
     const inp = document.createElement('input');
     inp.type = 'range';
+    inp.dataset.default = String(defaultValue);
     inp.min = String(min);
     inp.max = String(max);
-    inp.step = String(step);
+    inp.dataset.step = String(step);
+    inp.step = String(step / 5);
     inp.value = String(val);
     const v = document.createElement('b');
     v.textContent = fmt(val);

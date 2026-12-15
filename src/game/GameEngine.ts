@@ -24,7 +24,7 @@ import {
   RaceProgressTracker,
 } from '../race/RaceProgress';
 import { buildForwardCircuitRoute, getRouteById, getTrackConfigById } from '../race/RaceRoute';
-import { GameState, InputState, RaceResults, RaceRouteDef, RacerStanding, RaceSessionPolicy } from '../types';
+import { GameState, InputState, RaceResults, RaceRouteDef, RacerStanding, RaceSessionPolicy, TrackConfig } from '../types';
 import { TrackSpline } from '../track/TrackSpline';
 import { createTrackVariant } from '../track/TrackVariant';
 import { buildTrackMesh, TrackBuildResult } from '../track/TrackBuilder';
@@ -33,6 +33,7 @@ import { DestructibleProps } from '../vfx/DestructibleProps';
 import { ParticleSystem } from '../vfx/ParticleSystem';
 import { SkidMarkSystem } from '../vfx/SkidMarkSystem';
 import { SpeedLinesOverlay } from '../vfx/SpeedLinesOverlay';
+import { ShowroomBackdropMode, ShowroomStage } from '../vfx/ShowroomStage';
 import { CarModel } from '../vehicle/CarModel';
 import { supercarAssets } from '../vehicle/SupercarLoader';
 import { PhysicsEvents, RacerPhysics, resolveMultiCarInteractions } from '../vehicle/CarPhysics';
@@ -66,6 +67,11 @@ export class GameEngine {
   declare private labFrame?: (dt: number, now: number) => void;
   declare private previewGraphics?: GraphicsSettings;
   declare private testSpec?: (typeof CAR_SPECS)[number];
+  declare private freePracticeActive?: boolean;
+  declare private customPracticeCfg?: TrackConfig;
+  declare private practiceStartT?: number;
+  declare private practiceTimeScale?: number;
+  declare private practiceLastInput?: InputState;
   private readonly renderer: THREE.WebGLRenderer;
   private composer: EffectComposer | null = null;
   private renderTarget: THREE.WebGLRenderTarget | null = null;
@@ -133,6 +139,10 @@ export class GameEngine {
 
   // Menu Showroom Objects
   private readonly showcaseGroup = new THREE.Group();
+  private readonly studioPointLights: THREE.PointLight[] = [];
+  private trackEnv: THREE.WebGLRenderTarget;
+  private readonly showroomStage: ShowroomStage;
+  private garageBackdropPref: ShowroomBackdropMode = 'bay';
   private showcaseCar: CarModel | null = null;
   private showcaseOrigin = new THREE.Vector3();
   private showcaseRingMesh: THREE.Mesh | null = null;
@@ -197,12 +207,21 @@ export class GameEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = this.baseExposure;
 
-    // Production WebGL context loss & automatic GPU recovery
+    // Release the old context's disposal listeners before Three rebuilds its GL caches.
+    let lostMode: ShowroomBackdropMode = 'track';
+    let lostExposure = this.baseExposure;
     canvas.addEventListener(
       'webglcontextlost',
       (e) => {
         e.preventDefault();
         this.contextLost = true;
+        lostMode = this.showroomStage.getMode();
+        lostExposure = this.renderer.toneMappingExposure;
+        this.showroomStage.invalidateEnvCache();
+        this.scene.environment = null;
+        this.trackEnv.dispose();
+        this.disposePipeline();
+        this.releaseSceneBuffers();
         this.keys.clear();
         this.touchControls?.resetAllInputs();
         this.audio.suspend();
@@ -216,10 +235,13 @@ export class GameEngine {
     canvas.addEventListener(
       'webglcontextrestored',
       () => {
+        this.trackEnv = createProceduralEnvMap(this.renderer);
+        this.scene.environment = this.trackEnv.texture;
+        this.applyGraphicsSettings((import.meta.env.DEV ? this.previewGraphics : undefined) ?? settingsManager.settings.graphics, true);
+        this.showroomStage.setMode(lostMode);
+        if (this.showroomStage.getMode() === lostMode) this.renderer.toneMappingExposure = lostExposure;
         this.contextLost = false;
         this.webglLostEl?.classList.add('hidden');
-        this.scene.environment = createProceduralEnvMap(this.renderer);
-        this.applyGraphicsSettings(settingsManager.settings.graphics, true);
         this.precompileScene();
         this.lastTime = performance.now();
         this.audio.resumeIfAllowed();
@@ -233,7 +255,8 @@ export class GameEngine {
     this.cameraController = new CameraController(initW / Math.max(initH, 1));
 
     // Procedural Realistic Twilight + Streetlamp HDR Reflection Probe
-    this.scene.environment = createProceduralEnvMap(this.renderer);
+    this.trackEnv = createProceduralEnvMap(this.renderer);
+    this.scene.environment = this.trackEnv.texture;
     this.scene.environmentIntensity = 1.0;
 
     // Three-Point Photorealistic Atmospheric Lighting (adapted per track theme in loadTrack)
@@ -246,6 +269,21 @@ export class GameEngine {
 
     this.scene.add(this.particles.group, this.skidMarks.mesh, this.showcaseGroup);
     this.buildShowcasePedestal();
+    this.showroomStage = new ShowroomStage({
+      renderer: this.renderer,
+      scene: this.scene,
+      hemiLight: this.hemiLight,
+      dirKeyLight: this.dirKeyLight,
+      dirRimLight: this.dirRimLight,
+      studioPointLights: this.studioPointLights,
+      showcaseGroup: this.showcaseGroup,
+      getTrackWorldGroups: () => ({
+        track: this.trackBuild?.group ?? null,
+        scenery: this.sceneryBuild?.group ?? null,
+        destructibles: this.destructibles?.group ?? null,
+      }),
+      getBaseExposure: () => this.baseExposure,
+    });
 
     // Begin decoding all locally bundled vehicle GLBs offline on startup
     supercarAssets.preloadAll(CAR_SPECS.map((c) => c.modelFile));
@@ -450,11 +488,21 @@ export class GameEngine {
         this.showcaseRevTimer = 0.48;
         this.showcaseCar?.triggerBackfire(0.38);
       },
+      getBackdrop: () => this.showroomStage.getMode(),
+      onBackdropChange: (mode) => {
+        this.garageBackdropPref = mode;
+        if (this.garageUI.isOpen()) {
+          this.showroomStage.setMode(mode);
+        }
+      },
       onOpenChange: (open) => {
         this.cameraController.setGarageFocus(open);
         this.frameGarage(open);
-        if (open && this.showcaseCar) {
-          this.showcaseCar.root.rotation.y = 0;
+        if (open) {
+          this.showroomStage.setMode(this.garageBackdropPref);
+          if (this.showcaseCar) this.showcaseCar.root.rotation.y = 0;
+        } else if (!(import.meta.env.DEV && document.body.classList.contains('devlab-open'))) {
+          this.showroomStage.setMode('track');
         }
       },
     });
@@ -595,7 +643,7 @@ export class GameEngine {
 
     // Strict zero-byte production stripping: DEV-only F9 Studio Lab 2.0 dynamically imported inside guard
     if (import.meta.env.DEV) {
-      void import('../dev/DevApexLab').then(({ mountDevApexLab }) =>
+      void import('../dev/DevApexLab').then(({ mountDevApexLab, tunedSpec }) =>
         mountDevApexLab({
           closeGarage: () => this.garageUI.close(),
           onFrame: fn => { this.labFrame = fn; },
@@ -610,7 +658,9 @@ export class GameEngine {
           getRoute: () => ({ route: this.selectedRoute, laps: this.selectedLaps }),
           restoreRoute: (route, laps) => {
             if (this.state !== 'MENU') return;
-            const changed = route.id !== this.selectedRoute.id;
+            const hadCustom = Boolean(this.customPracticeCfg);
+            this.customPracticeCfg = undefined;
+            const changed = hadCustom || route.id !== this.selectedRoute.id;
             this.selectedRoute = route;
             this.selectedLaps = laps;
             this.selectedTrackIndex = TRACK_CONFIGS.findIndex(c => c.id === route.trackId);
@@ -619,6 +669,7 @@ export class GameEngine {
           },
           renderer: this.renderer,
           scene: this.scene,
+          showroomStage: this.showroomStage,
           cameraController: this.cameraController,
           audio: this.audio,
           particles: this.particles,
@@ -630,6 +681,7 @@ export class GameEngine {
           showcaseOrigin: this.showcaseOrigin,
           getState: () => this.state,
           getPreview: () => (this.state === 'MENU' ? this.showcaseCar : null),
+          getRacerCount: () => this.racers.length,
           getPlayerRacer: () => this.playerRacer,
           getSpline: () => this.spline ?? null,
           getTrackWorldGroups: () => ({
@@ -688,14 +740,98 @@ export class GameEngine {
             this.applyGraphicsSettings(settingsManager.settings.graphics, false);
           },
           getBaseExposure: () => this.baseExposure,
-          launchLiveTestDrive: (specPatch) => {
+          launchLiveTestDrive: (mul) => {
             if (this.state !== 'MENU') return;
             this.audio.unlock();
-            this.testSpec = { ...CAR_SPECS[this.selectedCarIndex], ...specPatch };
+            this.freePracticeActive = false;
+            this.practiceTimeScale = 1;
+            this.testSpec = tunedSpec(CAR_SPECS[this.selectedCarIndex], mul);
             this.startRace({ mode: 'lab-test', recordEligible: false, progressionEligible: false, ghostWriteEligible: false });
             // Instant 0-countdown launch with non-persistent experimental physics multipliers
             this.countdownTimer = 0.05;
           },
+          launchFreePractice: (options) => {
+            if (this.state !== 'MENU' && !(this.freePracticeActive && this.state === 'RACING')) return;
+            this.audio.unlock();
+            this.freePracticeActive = true;
+            this.practiceTimeScale = 1;
+            this.practiceStartT = clamp(options.startT ?? 0.03, 0.005, 0.99);
+            if (options.customTrack) {
+              this.customPracticeCfg = options.customTrack;
+              this.selectedRoute = buildForwardCircuitRoute(options.customTrack);
+              this.loadRoute(this.selectedRoute);
+            } else if (typeof options.trackIndex === 'number' && TRACK_CONFIGS[options.trackIndex]) {
+              this.customPracticeCfg = undefined;
+              this.selectedTrackIndex = options.trackIndex;
+              this.loadTrack(options.trackIndex);
+            } else {
+              this.customPracticeCfg = undefined;
+            }
+            const baseSpec = CAR_SPECS[this.selectedCarIndex];
+            this.testSpec = tunedSpec(baseSpec, options.multipliers);
+            this.startRace({ mode: 'lab-test', recordEligible: false, progressionEligible: false, ghostWriteEligible: false });
+          },
+          teleportPlayerToT: (tNorm, initialSpeedKmh = 0) => {
+            if (!this.freePracticeActive || !this.playerRacer || !this.spline) return;
+            const s = clamp(tNorm, 0, 0.995) * this.spline.totalLength;
+            this.practiceStartT = clamp(tNorm, 0, 0.995);
+            this.playerRacer.placeAtDistance(this.spline, s, 0);
+            this.playerRacer.speed = Math.max(0, initialSpeedKmh / 3.6);
+            this.playerRacer.poseRevision = (this.playerRacer.poseRevision ?? 0) + 1;
+            this.particles.clear();
+            this.skidMarks.clear();
+            this.cameraController.resetSnap();
+            this.cameraController.updateRace(0.016, this.playerRacer, false);
+          },
+          hotSwapPracticeCar: (carIndex, mul, loadout) => {
+            if (!this.freePracticeActive || !this.playerRacer || !this.spline) return;
+            const baseSpec = CAR_SPECS[carIndex];
+            if (!baseSpec) return;
+            const racer = this.playerRacer;
+            const nextSpec = tunedSpec(baseSpec, mul);
+            const pack = cosmeticManager.getPackById(loadout.packId);
+            const nextModel = new CarModel(nextSpec, undefined, undefined, true);
+            nextModel.applyVisualLoadout(loadout, pack);
+            nextModel.setLowQualityMode(settingsManager.settings.graphics.qualityPreset === 'low');
+            this.scene.add(nextModel.root);
+
+            // Keep the physics instance, including private brake, yaw, ramp and boost integrators.
+            const oldModel = racer.model;
+            Object.assign(racer, { spec: nextSpec, model: nextModel, colorHex: nextSpec.neonHex });
+            this.selectedCarIndex = carIndex;
+            this.testSpec = nextSpec;
+            racer.poseRevision = (racer.poseRevision ?? 0) + 1;
+            racer.syncWorldTransform(this.spline, 0, false);
+            this.scene.remove(oldModel.root);
+            oldModel.dispose();
+            this.particles.clear();
+            this.skidMarks.clear();
+            this.precompileScene();
+            this.audio.setCarAudioProfile(getCarSignature(nextSpec).audio);
+          },
+          applyLivePracticeSpec: (mul) => {
+            if (!this.freePracticeActive || !this.playerRacer) return;
+            const base = CAR_SPECS[this.selectedCarIndex];
+            Object.assign(this.playerRacer.spec, tunedSpec(base, mul));
+          },
+          applyLivePracticeLoadout: (loadout) => {
+            if (!this.freePracticeActive || !this.playerRacer) return;
+            const pack = cosmeticManager.getPackById(loadout.packId);
+            this.playerRacer.model.applyVisualLoadout(loadout, pack);
+            this.playerRacer.model.setLowQualityMode(settingsManager.settings.graphics.qualityPreset === 'low');
+          },
+          setPracticeTimeScale: (scale) => {
+            this.practiceTimeScale = clamp(scale, 0, 2);
+          },
+          getPracticeTimeScale: () => this.practiceTimeScale ?? 1,
+          refillPracticeNitro: () => {
+            if (this.playerRacer) this.playerRacer.nitro = 100;
+          },
+          getPracticeSteeringAssist: () => this.playerRacer?.steeringAssist ?? settingsManager.settings.controls.steeringAssist,
+          setPracticeSteeringAssist: (mode) => {
+            if (this.playerRacer) this.playerRacer.steeringAssist = mode;
+          },
+          getLastPlayerInput: () => this.practiceLastInput ?? { throttle: false, brake: false, left: false, right: false, drift: false, nitro: false },
           returnToShowcase: () => {
             this.enterMenu();
           },
@@ -804,13 +940,50 @@ export class GameEngine {
     this.renderer.toneMappingExposure = this.baseExposure * userBrightness;
   }
 
+  private disposePipeline(): void {
+    if (this.composer) {
+      for (const pass of this.composer.passes) {
+        const disposablePass = pass as { dispose?: () => void };
+        disposablePass.dispose?.();
+      }
+      this.composer.dispose();
+      this.composer = null;
+    }
+    if (this.renderTarget) {
+      this.renderTarget.dispose();
+      this.renderTarget = null;
+    }
+    this.bloomPass = null;
+    this.smaaPass = null;
+  }
+
+  private releaseSceneBuffers(): void {
+    // dispose() detaches stale GL handles, retaining CPU arrays and images for re-upload.
+    const resources = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture>();
+    this.scene.traverse(obj => {
+      if (obj instanceof THREE.InstancedMesh) obj.dispose();
+      if (!(obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.Points || obj instanceof THREE.Sprite)) return;
+      resources.add(obj.geometry);
+      for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+        if (resources.has(mat)) continue;
+        resources.add(mat);
+        for (const value of Object.values(mat)) {
+          if (value instanceof THREE.Texture) resources.add(value);
+        }
+      }
+    });
+    for (const resource of resources) resource.dispose();
+  }
+
   private applyGraphicsSettings(g: GraphicsSettings, forceRebuild: boolean): void {
     const w = Math.max(1, Math.round(window.visualViewport?.width ?? window.innerWidth));
     const h = Math.max(1, Math.round(window.visualViewport?.height ?? window.innerHeight));
     const dpr = this.computeEffectiveDpr(g.resolutionScale);
     const mobile = isMobileDevice();
 
-    this.syncExposure();
+    if (this.showroomStage.getMode() === 'track' && !(import.meta.env.DEV && document.body.classList.contains('devlab-open'))) {
+      this.syncExposure();
+    }
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h);
     this.cameraController.setAspect(w / Math.max(h, 1));
@@ -833,20 +1006,7 @@ export class GameEngine {
       this.lastPipelineKey = pipelineKey;
       this.useDirectRender = useDirect;
 
-      if (this.composer) {
-        for (const pass of this.composer.passes) {
-          const disposablePass = pass as { dispose?: () => void };
-          disposablePass.dispose?.();
-        }
-        this.composer.dispose();
-        this.composer = null;
-      }
-      if (this.renderTarget) {
-        this.renderTarget.dispose();
-        this.renderTarget = null;
-      }
-      this.bloomPass = null;
-      this.smaaPass = null;
+      this.disposePipeline();
 
       if (!useDirect) {
         const maxSamples = this.renderer.capabilities.maxSamples || 0;
@@ -915,10 +1075,33 @@ export class GameEngine {
 
   private precompileScene(): void {
     if (this.contextLost) return;
+    // Temporarily reveal hidden VFX layers (particles, trails, skidmarks, exhaust flames)
+    // without touching Light visibility so first throttle/nitro/drift never stalls on shader compile.
+    const hiddenToRestore: THREE.Object3D[] = [];
+    const revealHidden = (root: THREE.Object3D | null | undefined): void => {
+      if (!root) return;
+      root.traverse((obj) => {
+        if (obj instanceof THREE.Light) return;
+        if (obj.name.toLowerCase().includes('shadow_plane')) return;
+        if (!obj.visible) {
+          hiddenToRestore.push(obj);
+          obj.visible = true;
+        }
+      });
+    };
+    revealHidden(this.particles.group);
+    revealHidden(this.skidMarks.mesh);
+    if (this.playerRacer) {
+      revealHidden(this.playerRacer.model.root);
+    }
     try {
       this.renderer.compile(this.scene, this.cameraController.camera);
     } catch {
       // Ignore compile failures on restricted drivers
+    } finally {
+      for (let i = 0; i < hiddenToRestore.length; i++) {
+        hiddenToRestore[i].visible = false;
+      }
     }
   }
 
@@ -966,10 +1149,11 @@ export class GameEngine {
     this.showcaseRingMesh = new THREE.Mesh(ringGeo, ringMat);
     this.showcaseRingMesh.position.y = 0.255;
 
-    const studioKey = new THREE.PointLight(0xfff4e6, 4.2, 20, 1.4);
+    const studioKey = new THREE.PointLight(0xfff4e6, 2.2, 20, 1.4);
     studioKey.position.set(2.4, 5.2, 2.8);
-    const studioRim = new THREE.PointLight(0xbfdbfe, 2.8, 18, 1.5);
+    const studioRim = new THREE.PointLight(0xbfdbfe, 1.8, 18, 1.5);
     studioRim.position.set(-3.2, 3.4, -3.5);
+    this.studioPointLights.push(studioKey, studioRim);
 
     this.showcaseGroup.add(disc, bevel, this.showcaseRingMesh, studioKey, studioRim);
   }
@@ -1034,7 +1218,10 @@ export class GameEngine {
       this.destructibles.dispose();
     }
 
-    const baseCfg = getTrackConfigById(route.trackId);
+    const baseCfg =
+      import.meta.env.DEV && this.customPracticeCfg && route.trackId === this.customPracticeCfg.id
+        ? this.customPracticeCfg
+        : getTrackConfigById(route.trackId);
     const cfg = createTrackVariant(baseCfg, route.direction);
     this.spline = new TrackSpline(cfg);
     this.scene.background = new THREE.Color(cfg.fogColor);
@@ -1201,7 +1388,13 @@ export class GameEngine {
 
   private enterMenu(): void {
     this.session = OFFICIAL;
-    if (import.meta.env.DEV) this.testSpec = undefined;
+    if (import.meta.env.DEV) {
+      this.testSpec = undefined;
+      this.freePracticeActive = false;
+      this.practiceTimeScale = 1;
+      this.practiceStartT = undefined;
+      this.practiceLastInput = undefined;
+    }
     this.state = 'MENU';
     document.body.classList.remove('in-race');
     this.clearRacers();
@@ -1228,6 +1421,7 @@ export class GameEngine {
   private startRace(policy: Readonly<RaceSessionPolicy> = OFFICIAL): void {
     this.session = policy;
     this.garageUI.close();
+    this.showroomStage.setMode('track');
     document.body.classList.add('in-race');
     this.clearRacers();
     this.particles.clear();
@@ -1236,8 +1430,9 @@ export class GameEngine {
     this.showcaseGroup.visible = false;
 
     const route = this.selectedRoute;
+    const isDevFreePractice = import.meta.env.DEV && this.freePracticeActive === true;
     const isSoloSector = route.kind === 'sector';
-    const raceLaps = isSoloSector ? 1 : this.selectedLaps || route.defaultLaps;
+    const raceLaps = isDevFreePractice ? 99 : isSoloSector ? 1 : this.selectedLaps || route.defaultLaps;
     const playerSpec = (import.meta.env.DEV ? this.testSpec : undefined) ?? CAR_SPECS[this.selectedCarIndex];
     cosmeticManager.setActiveCarId(playerSpec.id);
     const playerLoadout = cosmeticManager.getLoadout(playerSpec.id);
@@ -1246,7 +1441,32 @@ export class GameEngine {
     this.audio.setCarAudioProfile(getCarSignature(playerSpec).audio);
     this.overrunPopCooldown = 0;
 
-    if (isSoloSector) {
+    if (import.meta.env.DEV && isDevFreePractice) {
+      const model = new CarModel(playerSpec, undefined, undefined, true);
+      model.applyVisualLoadout(playerLoadout, cosmetic);
+      model.setLowQualityMode(isLowPreset);
+      this.scene.add(model.root);
+      const racer = new RacerPhysics({
+        id: 'player',
+        name: 'PLAYER',
+        spec: playerSpec,
+        model,
+        isPlayer: true,
+        colorHex: playerSpec.neonHex,
+        totalLaps: 99,
+      });
+      racer.allowDriftNitro = this.allowDriftNitro;
+      racer.enableStraightOverdrive = this.enableStraightOverdrive;
+      racer.enableHyperNitro = this.enableHyperNitro;
+      racer.steeringAssist = settingsManager.settings.controls.steeringAssist;
+      racer.speedAssist = Boolean(settingsManager.settings.controls.speedAssist);
+      racer.disableLapFinish = true;
+      const startS = clamp(this.practiceStartT ?? 0.03, 0, 0.995) * this.spline.totalLength;
+      racer.placeAtDistance(this.spline, startS, 0);
+      this.racers.push(racer);
+      this.playerRacer = racer;
+      this.sectorProgress = null;
+    } else if (isSoloSector) {
       // Solo Sector Time Trial / License Test on closed parent spline (no AI clutter)
       const model = new CarModel(playerSpec, undefined, undefined, true);
       model.applyVisualLoadout(playerLoadout, cosmetic);
@@ -1339,8 +1559,8 @@ export class GameEngine {
       });
     }
 
-    this.state = 'COUNTDOWN';
-    this.countdownTimer = 3.2;
+    this.state = isDevFreePractice ? 'RACING' : 'COUNTDOWN';
+    this.countdownTimer = isDevFreePractice ? 0 : 3.2;
     this.lastCountdownStage = -1;
     this.startRevRpm = 0.16;
     this.finishSlowMoTimer = 0;
@@ -1353,7 +1573,7 @@ export class GameEngine {
       this.scene.add(this.ghostVisual.root);
     }
     this.ghostVisual.root.visible = false;
-    const ghostEligible = isSoloSector || this.spline.totalLength <= 6500;
+    const ghostEligible = !isDevFreePractice && (isSoloSector || this.spline.totalLength <= 6500);
     const token = ++this.ghostLoadToken;
     if (ghostEligible) {
       const ghostKey: GhostRecordKey = {
@@ -1396,9 +1616,10 @@ export class GameEngine {
     this.resultsUI.setVisible(false);
     this.pauseOverlay.classList.add('hidden');
     this.hud.setVisible(true);
+    this.hud.showCountdown(null);
     this.hud.setCameraLabel(this.cameraController.mode);
     this.cameraController.resetSnap();
-    this.audio.setEngineActive(true, true);
+    this.audio.setEngineActive(true, !isDevFreePractice);
     this.precompileScene();
   }
 
@@ -1514,6 +1735,8 @@ export class GameEngine {
     ]);
 
     window.addEventListener('keydown', (e) => {
+      if (e.target instanceof HTMLTextAreaElement ||
+          (e.target instanceof HTMLInputElement && e.target.type !== 'range' && e.target.type !== 'color')) return;
       this.audio.unlock();
       if (gameCodes.has(e.code)) {
         e.preventDefault();
@@ -1680,6 +1903,7 @@ export class GameEngine {
   }
 
   private onResize = (): void => {
+    if (this.contextLost) return;
     this.applyGraphicsSettings((import.meta.env.DEV ? this.previewGraphics : undefined) ?? settingsManager.settings.graphics, false);
     if (this.garageUI?.isOpen()) this.frameGarage(true);
     this.hud.updateRotateHint();
@@ -1687,6 +1911,7 @@ export class GameEngine {
 
   private loop = (now: number): void => {
     this.animFrameId = requestAnimationFrame(this.loop);
+    if (this.contextLost) return;
 
     const g = settingsManager.settings.graphics;
     if (g.fpsCap > 0) {
@@ -1713,7 +1938,12 @@ export class GameEngine {
       return;
     }
 
-    const simDt = this.state === 'FINISH_SLOWMO' ? rawDt * 0.28 : rawDt;
+    const simDt =
+      this.state === 'FINISH_SLOWMO'
+        ? rawDt * 0.28
+        : import.meta.env.DEV && this.freePracticeActive && this.state === 'RACING'
+          ? rawDt * (this.practiceTimeScale ?? 1)
+          : rawDt;
     const worldDt = import.meta.env.DEV && this.state === 'MENU' && document.body.classList.contains('devlab-open')
       ? simDt * Number(document.body.dataset.devlabTimescale ?? '1') : simDt;
     this.elapsed += worldDt;
@@ -1865,6 +2095,15 @@ export class GameEngine {
   private updateRacingState(simDt: number, rawDt: number): void {
     const player = this.playerRacer!;
     const playerInput = this.pollPlayerInput();
+    if (import.meta.env.DEV && this.freePracticeActive) {
+      this.practiceLastInput = playerInput;
+      if (simDt <= 0) {
+        this.cameraController.updateRace(rawDt, player, false);
+        const tel = player.getTelemetry(this.racers.length);
+        this.hud.update(tel, this.racers, this.spline);
+        return;
+      }
+    }
 
     const playerEvents: PhysicsEvents = {
       onDriftBoost: (tier, distMeters, points) => {
@@ -2406,6 +2645,14 @@ export class GameEngine {
   public dispose(): void {
     cancelAnimationFrame(this.animFrameId);
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('orientationchange', this.onResize);
+    window.visualViewport?.removeEventListener('resize', this.onResize);
+    screen.orientation?.removeEventListener?.('change', this.onResize);
+    document.removeEventListener('fullscreenchange', this.onResize);
+    document.removeEventListener('webkitfullscreenchange', this.onResize);
+    this.showroomStage.dispose();
+    this.scene.environment = null;
+    this.trackEnv.dispose();
     this.clearRacers();
     if (this.showcaseCar) {
       this.showcaseGroup.remove(this.showcaseCar.root);
@@ -2418,14 +2665,7 @@ export class GameEngine {
     this.ghostVisual?.dispose();
     this.particles.dispose();
     this.skidMarks.dispose();
-    if (this.composer) {
-      for (const pass of this.composer.passes) {
-        const disposablePass = pass as { dispose?: () => void };
-        disposablePass.dispose?.();
-      }
-      this.composer.dispose();
-    }
-    this.renderTarget?.dispose();
+    this.disposePipeline();
     this.audio.dispose();
     this.renderer.dispose();
   }

@@ -63,20 +63,23 @@ export class LabSession {
     else h.applyTempGraphics(s.graphics);
     this.stage.setMode(s.backdrop);
     h.setTime(s.time);
-    h.renderer.toneMappingExposure = s.exposure;
-    h.scene.environmentIntensity = s.environment;
-    if (s.background) h.scene.background = new THREE.Color().fromArray(s.background);
-    h.scene.fog = !s.fog ? null : s.fog.density == null
-      ? new THREE.Fog(0, s.fog.near, s.fog.far) : new THREE.FogExp2(0, s.fog.density);
-    if (s.fog) h.scene.fog!.color.fromArray(s.fog.color);
-    [h.hemiLight, h.dirKeyLight, h.dirRimLight].forEach((light, i) => {
-      light.position.fromArray(s.lights[i].position);
-      light.color.fromArray(s.lights[i].color);
-      light.intensity = s.lights[i].intensity;
-    });
-    h.hemiLight.groundColor.fromArray(s.ground);
-    Object.values(h.getTrackWorldGroups()).forEach((g, i) => { if (g) g.visible = s.visible[i]; });
-    this.lighting.mood = s.mood;
+    // If the probe/enclosure failed, keep the track fallback visible and lit.
+    if (this.stage.getMode() === s.backdrop) {
+      h.renderer.toneMappingExposure = s.exposure;
+      h.scene.environmentIntensity = s.environment;
+      if (s.background) h.scene.background = new THREE.Color().fromArray(s.background);
+      h.scene.fog = !s.fog ? null : s.fog.density == null
+        ? new THREE.Fog(0, s.fog.near, s.fog.far) : new THREE.FogExp2(0, s.fog.density);
+      if (s.fog) h.scene.fog!.color.fromArray(s.fog.color);
+      [h.hemiLight, h.dirKeyLight, h.dirRimLight].forEach((light, i) => {
+        light.position.fromArray(s.lights[i].position);
+        light.color.fromArray(s.lights[i].color);
+        light.intensity = s.lights[i].intensity;
+      });
+      h.hemiLight.groundColor.fromArray(s.ground);
+      Object.values(h.getTrackWorldGroups()).forEach((g, i) => { if (g) g.visible = s.visible[i]; });
+      this.lighting.mood = s.mood;
+    } else this.lighting.mood = '';
     this.lighting.trackT = s.trackT;
     this.lighting.syncFromCurrentScene();
     // Only an explicit player save may supersede the loadout captured on entry.

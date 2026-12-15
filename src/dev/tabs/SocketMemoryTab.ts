@@ -35,6 +35,7 @@ export class SocketMemoryTab {
 
   constructor(
     private readonly host: DevHostContext,
+    private readonly redraw: () => void,
     restoreDraft: () => void,
     private readonly onHeaderSync?: () => void
   ) {
@@ -151,7 +152,7 @@ export class SocketMemoryTab {
     }
 
     const prof = car.inspection.profile;
-    this.inspection.render(container, () => this.dispose(), () => this.render(container));
+    this.inspection.render(container, () => this.dispose(), () => this.redraw());
     const stats = this.countMeshStats(car);
 
     // 1. 3D Socket Gizmos, Collision Envelope & Wireframe
@@ -165,7 +166,7 @@ export class SocketMemoryTab {
     gBtn.textContent = this.gizmoEnabled ? lt('btnGizmoToggleOn') : lt('btnGizmoToggleOff');
     gBtn.addEventListener('click', () => {
       this.toggleGizmos();
-      this.render(container);
+      this.redraw();
     });
 
     const bBtn = document.createElement('button');
@@ -174,7 +175,7 @@ export class SocketMemoryTab {
     bBtn.textContent = this.bboxEnabled ? lt('btnBboxToggleOn') : lt('btnBboxToggleOff');
     bBtn.addEventListener('click', () => {
       this.toggleBbox();
-      this.render(container);
+      this.redraw();
     });
 
     const wBtn = document.createElement('button');
@@ -184,7 +185,7 @@ export class SocketMemoryTab {
     wBtn.addEventListener('click', () => {
       this.wireframeEnabled = !this.wireframeEnabled;
       this.setWireframe(car, this.wireframeEnabled);
-      this.render(container);
+      this.redraw();
     });
 
     gRow.append(gBtn, bBtn, wBtn);
@@ -214,19 +215,19 @@ export class SocketMemoryTab {
 
     // 3. Spoiler Offset Nudger + Export
     const secN = this.makeSection(lt('secSpoilerNudge'));
-    secN.appendChild(this.makeSlider('ΔX', this.offsetX, -0.5, 0.5, 0.01, (v) => {
+    secN.appendChild(this.makeSlider('ΔX', this.offsetX, 0, -0.5, 0.5, 0.01, (v) => {
       this.offsetX = v;
       this.applyOffset(car);
     }));
-    secN.appendChild(this.makeSlider('ΔY', this.offsetY, -0.5, 0.5, 0.01, (v) => {
+    secN.appendChild(this.makeSlider('ΔY', this.offsetY, 0, -0.5, 0.5, 0.01, (v) => {
       this.offsetY = v;
       this.applyOffset(car);
     }));
-    secN.appendChild(this.makeSlider('ΔZ', this.offsetZ, -0.6, 0.6, 0.01, (v) => {
+    secN.appendChild(this.makeSlider('ΔZ', this.offsetZ, 0, -0.6, 0.6, 0.01, (v) => {
       this.offsetZ = v;
       this.applyOffset(car);
     }));
-    secN.appendChild(this.makeSlider(lt('scale'), this.offsetScale, 0.7, 1.35, 0.01, (v) => {
+    secN.appendChild(this.makeSlider(lt('scale'), this.offsetScale, 1, 0.7, 1.35, 0.01, (v) => {
       this.offsetScale = v;
       this.applyOffset(car);
     }));
@@ -266,7 +267,7 @@ export class SocketMemoryTab {
     rstBtn.addEventListener('click', () => {
       this.resetOffset();
       this.applyOffset(car);
-      this.render(container);
+      this.redraw();
     });
     expRow.append(copyBtn, rstBtn);
     secN.appendChild(expRow);
@@ -391,6 +392,7 @@ export class SocketMemoryTab {
   private makeSlider(
     label: string,
     val: number,
+    defaultValue: number,
     min: number,
     max: number,
     step: number,
@@ -402,9 +404,11 @@ export class SocketMemoryTab {
     l.textContent = label;
     const inp = document.createElement('input');
     inp.type = 'range';
+    inp.dataset.default = String(defaultValue);
     inp.min = String(min);
     inp.max = String(max);
-    inp.step = String(step);
+    inp.dataset.step = String(step);
+    inp.step = String(step / 5);
     inp.value = String(val);
     const v = document.createElement('b');
     v.textContent = val.toFixed(2);
