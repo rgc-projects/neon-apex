@@ -5478,6 +5478,30 @@ body.native-app .glass-hud {
   background: linear-gradient(135deg, rgba(0, 242, 255, 0.28), rgba(168, 85, 247, 0.3));
 }
 
+#menu-overlay[inert] {
+  display: none !important;
+  transition: none !important;
+  pointer-events: none !important;
+}
+
+.garage-toast {
+  position: absolute;
+  z-index: 5;
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 85%;
+  padding: 10px 16px;
+  background: #071427;
+  border: 1px solid #00f2ff;
+  border-radius: 6px;
+  color: #e5fcff;
+  font-size: 13px;
+  text-align: center;
+  pointer-events: none;
+}
+
 body.garage-open #menu-overlay {
   opacity: 0;
   pointer-events: none;
@@ -5833,10 +5857,11 @@ body.garage-open #menu-overlay {
 
 /* Mobile Portrait: bottom sheet so upper 52% stays pure 3D showroom */
 @media (max-width: 760px) and (orientation: portrait) {
+  .garage-toast { top: calc(56px + env(safe-area-inset-top, 0px)); }
   .garage-overlay {
     flex-direction: column;
     justify-content: flex-end;
-    padding: 8px;
+    padding: 8px max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
   }
   .garage-drawer {
     width: 100%;

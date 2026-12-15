@@ -5,6 +5,14 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ---
 
+## v2.4.0 (2026-12-15) · Android 20 · Windows 2.4.0.0
+
+- 测试会话与正式成绩、熟练度、涂装解锁和幽灵写入隔离；重开继承资格，结算标明非正式成绩。
+- 修复旧纪录部分迁移、跨局检查点混写、幽灵身份校验与时钟回拨淘汰；终点姿态在冲线帧冻结。
+- 修正五车轮组挂载、前轮转向与轮圈、卡钳改色；车库支持双指缩放及独立存档反馈。
+- 仅开发态：实验室恢复原路线与展台，新增同机位 A/B 导出、真实模型与渲染预算巡检；修正频谱、测功、遥测及线框检查。
+- 新增五车离线 Draco 验证、释放事件回归和三个发布目标的模块与符号剥离门禁。
+
 ## [2.3.0] — 2026-12-15 *(Local Commit — Ready for Playtest & Release)*
 
 - **Android**: `versionCode = 19`, `versionName = "2.3.0"`

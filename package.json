@@ -1,10 +1,12 @@
 {
   "name": "neon-apex",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "NEON APEX — 3D Arcade Racing Game (Web, Android Capacitor 7 & Windows Desktop WebView2)",
   "private": true,
   "type": "module",
   "scripts": {
+    "check:strip": "node scripts/check_dev_stripping.mjs",
+    "test:v240": "tsc --noEmit && node scripts/run-tests.mjs && npm run check:strip",
     "dev": "rgc dev --target web",
     "build": "tsc --noEmit && rgc build --target web",
     "build:taptap": "tsc --noEmit && rgc build --target taptap",

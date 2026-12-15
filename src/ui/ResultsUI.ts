@@ -45,8 +45,8 @@ export class ResultsUI {
     this.setVisible(true);
   }
 
-  public markGhostSaved(): void {
-    if (!this.lastResults || !this.root.classList.contains('active')) return;
+  public markGhostSaved(runId: string): void {
+    if (!runId || this.lastResults?.runId !== runId || !this.root.classList.contains('active')) return;
     if (this.lastResults.ghostSaved) return;
     this.lastResults = { ...this.lastResults, ghostSaved: true };
     this.render(this.lastResults);
@@ -85,7 +85,10 @@ export class ResultsUI {
     }
 
     if (this.recordBannerEl) {
-      if (res.isNewBestLap) {
+      if (res.unofficial) {
+        this.recordBannerEl.textContent = t('resUnofficial');
+        this.recordBannerEl.classList.remove('hidden');
+      } else if (res.isNewBestLap) {
         this.recordBannerEl.textContent = t('resNewBestLap');
         this.recordBannerEl.classList.remove('hidden');
       } else if (res.isNewBestRace) {

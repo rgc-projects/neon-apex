@@ -18,6 +18,7 @@ export class StudioStage {
   private savedKey = { color: 0xffffff, intensity: 2.0 };
   private savedRim = { color: 0xffffff, intensity: 0.7 };
   private savedCaptured = false;
+  private savedVisibility: boolean[] = [];
 
   constructor(private readonly host: DevHostContext) {}
 
@@ -36,9 +37,9 @@ export class StudioStage {
 
     const groups = this.host.getTrackWorldGroups();
     const isStudio = next !== 'track';
-    if (groups.track) groups.track.visible = !isStudio;
-    if (groups.scenery) groups.scenery.visible = !isStudio;
-    if (groups.destructibles) groups.destructibles.visible = !isStudio;
+    Object.values(groups).forEach((group, i) => {
+      if (group) group.visible = !isStudio && this.savedVisibility[i];
+    });
 
     if (!isStudio) {
       this.restoreWorldState();
@@ -111,6 +112,7 @@ export class StudioStage {
   }
 
   private captureWorldState(): void {
+    this.savedVisibility = Object.values(this.host.getTrackWorldGroups()).map(g => !!g?.visible);
     this.savedBg = this.host.scene.background;
     this.savedFog = this.host.scene.fog;
     this.savedHemi = {
@@ -153,20 +155,12 @@ export class StudioStage {
   }
 
   public captureCleanSnapshot(filename = 'neon-apex-studio-shot.png'): void {
-    // Render one fresh frame directly to drawingBuffer and export PNG
-    this.host.renderer.render(this.host.scene, this.host.cameraController.camera);
+    this.host.renderFrame();
     const canvas = this.host.renderer.domElement;
-    try {
-      const url = canvas.toDataURL('image/png');
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-    } catch {
-      // Ignore if canvas is tainted
-    }
+    const a = document.createElement('a');
+    a.href = canvas.toDataURL('image/png');
+    a.download = filename;
+    a.click();
   }
 
   public dispose(): void {

@@ -58,6 +58,7 @@ export interface CarSpec {
   modelFile: string;
   // Gameplay Physics Parameters
   maxSpeed: number;        // m/s (1 m/s = 3.6 km/h, e.g. 96 m/s = 345 km/h base, 430+ with nitro)
+  cruiseMaxSpeed?: number;
   acceleration: number;    // m/s^2
   handling: number;        // steering responsiveness
   driftControl: number;    // cornering agility & stability during drift
@@ -222,7 +223,16 @@ export interface RacerStanding {
   totalProgress: number;
 }
 
+export interface RaceSessionPolicy {
+  mode: 'official' | 'lab-test';
+  recordEligible: boolean;
+  progressionEligible: boolean;
+  ghostWriteEligible: boolean;
+}
+
 export interface RaceResults {
+  runId?: string;
+  unofficial: boolean;
   trackId: string;
   routeId?: string;
   routeName?: string;

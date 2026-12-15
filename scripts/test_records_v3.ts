@@ -1,4 +1,9 @@
 import assert from 'node:assert/strict';
+import { GameEngine } from '../src/game/GameEngine';
+import { ResultsUI } from '../src/ui/ResultsUI';
+import { masteryManager } from '../src/progression/MasteryManager';
+import { cosmeticManager } from '../src/progression/CosmeticManager';
+import { recordsManager } from '../src/records/RecordsManager';
 import {
   computeAssistMask,
   CURRENT_RULESET,
@@ -49,6 +54,7 @@ class MemoryStorage implements StorageLike {
     laps: 3,
     rank: 2,
     totalTime: 103.0,
+    checkpointTimes: [12, 34],
     bestLapTime: 31.0,
     topSpeedKmh: 358,
     carId: 'drift-k',
@@ -73,6 +79,8 @@ class MemoryStorage implements StorageLike {
   })!;
 
   assert.equal(rec.overall.bestRace?.timeSec, 100.0);
+  assert.equal(rec.overall.bestRace?.runId, r1.runId);
+  assert.deepEqual(rec.overall.bestRace?.checkpointTimes, []);
   assert.equal(rec.overall.bestRace?.carId, 'apex-v12', 'bestRace carId must NOT be overwritten by faster lap!');
   assert.equal(rec.overall.bestRace?.tuningId, 'stock');
   assert.equal(rec.overall.bestLap?.timeSec, 31.0);
@@ -186,6 +194,60 @@ class MemoryStorage implements StorageLike {
   assert.equal(v2Migrated.stock.bestRace?.timeSec, 68.5);
   // Multi-run v2 entry cannot prove car attribution per snapshot -> marked 'legacy' rather than forged
   assert.equal(v2Migrated.overall.bestRace?.carId, 'legacy');
+  const partial = mgr.getStoreSnapshot();
+  partial.migratedFromV1 = false;
+  for (const [key, entry] of Object.entries(partial.entries)) {
+    if (entry.trackId === 'hyperion-bay') delete partial.entries[key];
+  }
+  mem.setItem(STORAGE_KEY_V3, JSON.stringify(partial));
+  const restored = new RecordsManagerImpl(mem);
+  assert.equal(restored.getTrackRecord('hyperion-bay', 3)?.bestRaceTime, 125.6);
+  assert.ok(restored.getStoreSnapshot().migratedFromV1);
+}
+
+// Exercise the actual settlement and restart methods without creating a WebGL context.
+{
+  const record = recordsManager.submitRouteResult;
+  const progression = masteryManager.recordRun;
+  const unlock = cosmeticManager.syncFromRecords;
+  const writes: string[] = [];
+  const player = { spec: { id: 'apex-v12' }, rank: 1, totalLaps: 1, finishTime: 55 };
+  const engine = Object.assign(Object.create(GameEngine.prototype), {
+    selectedRoute: { id: 'test', kind: 'circuit', mode: 'race' }, playerRacer: player, racers: [player],
+    spline: { totalLength: 1000 }, hud: { setVisible() {} }, audio: { setEngineActive() {} },
+    ghostRecorder: { buildRecordingV2() { writes.push('ghost'); return null; } },
+    resultsUI: { show(res) { engine.result = res; } }, startRace(policy) { engine.restarted = policy; },
+  });
+  try {
+    recordsManager.submitRouteResult = () => { writes.push('record'); return { runId: 'current', isNewBestRaceOverall: true }; };
+    masteryManager.recordRun = () => { writes.push('mastery'); return { info: {} }; };
+    cosmeticManager.syncFromRecords = () => { writes.push('unlock'); return []; };
+    for (const [mode, recordEligible, progressionEligible, ghostWriteEligible, expected] of [
+      ['lab-test', false, false, false, []], ['lab-test', true, true, true, []],
+      ['official', false, false, true, []], ['official', true, false, false, ['record']],
+      ['official', true, true, true, ['record', 'mastery', 'ghost', 'unlock']],
+    ]) {
+      engine.session = { mode, recordEligible, progressionEligible, ghostWriteEligible };
+      engine.restartRace();
+      assert.equal(engine.restarted, engine.session);
+      writes.length = 0;
+      engine.showResults([player]);
+      assert.deepEqual(writes, expected);
+      assert.equal(engine.result.unofficial, mode !== 'official' || !recordEligible);
+    }
+    const ui = Object.assign(Object.create(ResultsUI.prototype), {
+      lastResults: engine.result, root: { classList: { contains: () => true } }, render() {},
+    });
+    ui.markGhostSaved('previous');
+    assert.equal(ui.lastResults.ghostSaved, false);
+    ui.markGhostSaved('current');
+    assert.equal(ui.lastResults.ghostSaved, true);
+    console.log('[PASS] GameEngine: policy matrix, restart, result badge and stale ghost callback');
+  } finally {
+    recordsManager.submitRouteResult = record;
+    masteryManager.recordRun = progression;
+    cosmeticManager.syncFromRecords = unlock;
+  }
 }
 
 console.log('[PASS] Records v3 snapshot separation, dual views & lossless v1/v2->v3 migration verified');

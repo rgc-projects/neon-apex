@@ -14,7 +14,7 @@ import {
   saveGhostRecordingV2,
   STORE_NAME_V2,
 } from '../src/race/GhostSystem';
-import { CURRENT_RULESET, StorageLike } from '../src/records/RecordsManager';
+import { CURRENT_RULESET, makeRecordKey, StorageLike } from '../src/records/RecordsManager';
 
 class MemoryStorage implements StorageLike {
   public data = new Map<string, string>();
@@ -49,7 +49,7 @@ function createMockIdbFactory(seedLegacy?: Array<Record<string, unknown>>) {
           },
           createObjectStore: (n: string) => {
             if (!stores.has(n)) stores.set(n, new Map());
-            return {};
+            return { indexNames: { contains: () => false }, createIndex() {} };
           },
           transaction: (storeName: string) => {
             const map = stores.get(storeName)!;
@@ -70,10 +70,23 @@ function createMockIdbFactory(seedLegacy?: Array<Record<string, unknown>>) {
                       : val.routeId;
                   map.set(keyToStr(k), val);
                 },
-                getAll: () => {
+                index: () => ({ openKeyCursor() {
+                  const rows = [...map.entries()].sort(([, a], [, b]) => a.updatedAt - b.updatedAt);
+                  const request = {};
+                  const advance = () => {
+                    const [key] = rows.shift()!;
+                    const pk = key.split('|');
+                    pk[4] = Number(pk[4]);
+                    request.result = { primaryKey: pk, continue: advance };
+                    request.onsuccess();
+                  };
+                  queueMicrotask(advance);
+                  return request;
+                } }),
+                count: () => {
                   const r: Record<string, unknown> = {};
                   queueMicrotask(() => {
-                    r.result = Array.from(map.values());
+                    r.result = map.size;
                     (r.onsuccess as (() => void) | undefined)?.();
                     queueMicrotask(() => (tx.oncomplete as (() => void) | undefined)?.());
                   });
@@ -89,7 +102,7 @@ function createMockIdbFactory(seedLegacy?: Array<Record<string, unknown>>) {
           close: () => {},
         };
         req.result = db;
-        (req.onupgradeneeded as (() => void) | undefined)?.();
+        if (!stores.has(STORE_NAME_V2)) (req.onupgradeneeded as (() => void) | undefined)?.();
         (req.onsuccess as (() => void) | undefined)?.();
       });
       return req;
@@ -143,12 +156,14 @@ async function run() {
 
   // 1. Legacy v1 fallback matches ONLY when time matches within 50ms
   const wrongLegacy = await loadGhostRecordingV2(key1Lap, {
+    expectedRunId: `legacy_race_${makeRecordKey(key1Lap)}`,
     legacyExpectedTimeSec: 34.0,
     idbFactory: factory,
   });
   assert.equal(wrongLegacy, null, 'Mismatched lap count legacy ghost must NOT play');
 
   const okLegacy = await loadGhostRecordingV2(key3Lap, {
+    expectedRunId: `legacy_race_${makeRecordKey(key3Lap)}`,
     legacyExpectedTimeSec: 98.41,
     idbFactory: factory,
   });
@@ -181,6 +196,9 @@ async function run() {
   assert.equal(loaded1L?.totalTime, 34.2);
   const mismatchRun = await loadGhostRecordingV2(key1Lap, { expectedRunId: 'run-OTHER', idbFactory: factory });
   assert.equal(mismatchRun, null, 'Mismatched runId must be rejected');
+  for (const expectedRunId of [undefined, null, 'new-run', `legacy_race_${makeRecordKey(key3Lap)}`]) {
+    assert.equal(await loadGhostRecordingV2(key1Lap, { expectedRunId, legacyExpectedTimeSec: 98.4, idbFactory: factory }), null);
+  }
 
   const loaded3Over = await loadGhostRecordingV2(key3Lap, { expectedRunId: 'run-3L-over', idbFactory: factory });
   const loaded3Stock = await loadGhostRecordingV2(key3Stock, { expectedRunId: 'run-3L-stock', idbFactory: factory });
@@ -202,13 +220,24 @@ async function run() {
         totalTime: 50 + i,
         carId: 'apex-v12',
         tuningId: 'stock',
-        updatedAt: 3000 + i,
+        updatedAt: i >= 17 ? 100 - i : 3000 + i,
         packed,
       },
       factory
     );
   }
   assert.equal(stores.get(STORE_NAME_V2)!.size, MAX_STORED_GHOSTS, 'Must enforce 20-ghost cap');
+  assert.ok(await loadGhostRecordingV2({ ...key1Lap, trackId: 't-23', routeId: 't-23:forward' }, { expectedRunId: 'r-23', idbFactory: factory }));
+  const recorder = new GhostRecorder();
+  const pos = new THREE.Vector3(), q = new THREE.Quaternion();
+  recorder.capture(0, pos, q);
+  recorder.capture(1.001, pos, q);
+  recorder.freeze(1, pos.setX(100), q);
+  recorder.capture(3.75, pos.setX(177), q, true);
+  recorder.freeze(3.75, pos, q);
+  const finish = recorder.buildRecordingV2(key1Lap, { runId: 'finish', totalTime: 1, carId: 'apex-v12' })!;
+  assert.equal(finish.packed.length, 16);
+  assert.deepEqual(finish.packed.slice(-8, -6), [1, 100]);
 
   // 4. Verify CosmeticStoreV2 migration from v1
   const mem = new MemoryStorage();
@@ -224,8 +253,13 @@ async function run() {
   cm.updateLoadout('drift-k', { spoiler: 'gt-carbon', underglowRgb: 0xff2a9d });
   assert.equal(cm.getLoadout('drift-k').spoiler, 'gt-carbon');
   assert.equal(cm.getLoadout('apex-v12').spoiler, 'stock', 'Per-car loadouts must stay isolated');
+  mem.setItem = () => { throw new Error('quota'); };
+  assert.equal(cm.resetLoadout('drift-k'), false);
+  assert.equal(cm.updateLoadout('drift-k', { spoiler: 'aero-fin' }), false);
+  assert.equal(cm.equip('stock', 'drift-k'), false);
+  assert.equal(cm.getLoadout('drift-k').spoiler, 'gt-carbon');
 
   console.log('[PASS] Ghost v2 composite key / runId / LRU + CosmeticStoreV2 migration verified');
 }
 
-void run();
+await run();

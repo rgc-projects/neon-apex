@@ -3,7 +3,7 @@ import { CAR_SPECS } from '../../config/cars';
 import { getCarSignature } from '../../config/carSignatures';
 import { i18n } from '../../i18n/i18n';
 import { SMOKE_COLOR_OPTIONS } from '../../progression/VehicleVisualLoadout';
-import { lt } from '../LabI18n';
+import { LabI18nKey, lt } from '../LabI18n';
 import { DevHostContext } from '../LabTypes';
 
 export interface VfxComboSignal {
@@ -37,13 +37,12 @@ export class VfxAudioStudioTab {
   private audDrift = false;
   private audNitro = false;
   private audSuperNitro = false;
-  private lastSfxLabel = '';
+  private lastSfxLabel: LabI18nKey | null = null;
 
   // Live Real Web Audio AnalyserNode + Spectrum Canvas
   private analyser: AnalyserNode | null = null;
   private fftData: Uint8Array<ArrayBuffer> | null = null;
   private spectrumCanvas: HTMLCanvasElement | null = null;
-  private vuPulse = 0;
 
   private readonly _exL = new THREE.Vector3();
   private readonly _exR = new THREE.Vector3();
@@ -63,8 +62,12 @@ export class VfxAudioStudioTab {
 
   private ensureAnalyser(): void {
     if (this.analyser) return;
-    const node = this.host.audio.getMasterAnalyser();
-    if (node) {
+    const bus = this.host.audio.monitorBus;
+    if (bus) {
+      const node = bus.context.createAnalyser();
+      node.fftSize = 256;
+      node.smoothingTimeConstant = 0.78;
+      bus.connect(node);
       this.analyser = node;
       this.fftData = new Uint8Array(new ArrayBuffer(node.frequencyBinCount));
     }
@@ -112,7 +115,6 @@ export class VfxAudioStudioTab {
       this.onComboPose?.('brake');
       this.host.cameraController.setMenuCameraPreset('rear34');
     }
-    this.vuPulse = 0.9;
   }
 
   public tick(dt: number): void {
@@ -143,7 +145,6 @@ export class VfxAudioStudioTab {
             this.host.particles.emitBackfireBurst(this._exL, this._fwd, sig.vfx.backfireHex, isArc, 11);
             this.host.particles.emitBackfireBurst(this._exR, this._fwd, sig.vfx.backfireHex, isArc, 11);
           }
-          this.vuPulse = 1.0;
         }
         this.sweepPrevGear = g;
       } else {
@@ -160,7 +161,6 @@ export class VfxAudioStudioTab {
           this.backfireAccum = 0;
           this.host.audio.playOverrunPop();
           car?.triggerBackfire(0.11);
-          this.vuPulse = 0.82;
         }
       }
     }
@@ -202,7 +202,6 @@ export class VfxAudioStudioTab {
           this.host.particles.emitBackfireBurst(this._exL, this._fwd, sig.vfx.backfireHex, isArc, 10);
           this.host.particles.emitBackfireBurst(this._exR, this._fwd, sig.vfx.backfireHex, isArc, 10);
           if (this.engineLoop) this.host.audio.playOverrunPop();
-          this.vuPulse = 0.85;
         }
       }
     }
@@ -232,7 +231,6 @@ export class VfxAudioStudioTab {
     }
 
     // 5. Real-Time Web Audio FFT Spectrum Canvas
-    this.vuPulse = Math.max(0, this.vuPulse - dt * 2.5);
     this.drawSpectrum();
   }
 
@@ -255,18 +253,17 @@ export class VfxAudioStudioTab {
       this.analyser.getByteFrequencyData(this.fftData);
     }
 
-    const now = performance.now() * 0.008;
+    const data = this.fftData;
+    if (!data || !data.some(v => v > 0) || this.analyser?.context.state !== 'running') {
+      ctx.fillStyle = '#bae6fd';
+      ctx.font = '600 18px sans-serif';
+      ctx.fillText(lt('silent'), 12, H / 2);
+      return;
+    }
     for (let i = 0; i < bars; i++) {
-      let norm = 0;
-      if (this.fftData && this.fftData.length > i * 2) {
-        norm = this.fftData[i * 2] / 255;
-      }
-      // Subtle visual fallback pulse when audio is unlocked silently
-      if (norm < 0.04 && (this.engineLoop || this.autoSweep || this.vuPulse > 0.05)) {
-        const wave = Math.abs(Math.sin(now + i * 0.45));
-        norm = Math.min(1, wave * (this.rpmNorm * 0.65 + this.vuPulse * 0.5) * (1 - i / (bars * 1.4)));
-      }
-      const bh = Math.max(4, norm * (H - 12));
+      const j = i * 4;
+      const norm = Math.max(data[j], data[j + 1], data[j + 2], data[j + 3]) / 255;
+      const bh = norm * (H - 12);
       const x = gap + i * (bw + gap);
       const y = H - 4 - bh;
       const hue = 195 - norm * 165;
@@ -278,7 +275,7 @@ export class VfxAudioStudioTab {
     ctx.fillStyle = '#bae6fd';
     ctx.font = '700 18px ui-monospace, Consolas, monospace';
     ctx.fillText(
-      `G${this.gear} · ${Math.round(this.rpmNorm * 100)}% RPM · ${Math.round(this.simSpeedKmh)} km/h`,
+      `G${this.gear} · ${Math.round(this.rpmNorm * 100)}% ${lt('lblRpm')} · ${Math.round(this.simSpeedKmh)} km/h`,
       12,
       24
     );
@@ -347,7 +344,6 @@ export class VfxAudioStudioTab {
       this.host.audio.unlock();
       this.ensureAnalyser();
       this.host.audio.playCollision(0.85);
-      this.vuPulse = 0.95;
     });
     vfxGrid.appendChild(burstBtn);
     secVfx.appendChild(vfxGrid);
@@ -358,7 +354,7 @@ export class VfxAudioStudioTab {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = `dlab-btn ${this.sparkTier === tier ? 'active' : ''}`;
-      b.textContent = `Lv.${tier}`;
+      b.textContent = `${lt('level')}${tier}`;
       b.addEventListener('click', () => {
         this.sparkTier = tier;
         this.render(container);
@@ -407,7 +403,7 @@ export class VfxAudioStudioTab {
 
     // 3. Wwise-Style 5-Car Audio Bench + Real-Time FFT Spectrum + Auto 1->6 Sweep!
     const secAud = this.makeSection(
-      `${lt('secAudioDeck')} · ${spec.name} (${sig.audio.isElectric ? 'EV' : 'ICE'})`
+      `${lt('secAudioDeck')} · ${spec.name} (${lt(sig.audio.isElectric ? 'ev' : 'ice')})`
     );
 
     const carPills = document.createElement('div');
@@ -492,60 +488,60 @@ export class VfxAudioStudioTab {
     const board = document.createElement('div');
     board.className = 'dlab-grid-2';
 
-    const fire = (label: string, fn: () => void) => {
+    const last = document.createElement('div');
+    last.className = 'dlab-info';
+    const updateHistory = () => {
+      last.hidden = !this.lastSfxLabel;
+      if (this.lastSfxLabel) last.textContent = `${lt('lastSfx')}: ${lt(this.lastSfxLabel)}`;
+    };
+    const fire = (label: LabI18nKey, fn: () => void) => {
       this.host.audio.unlock();
       this.ensureAnalyser();
       this.host.audio.setCarAudioProfile(sig.audio);
       fn();
-      this.vuPulse = 0.92;
       this.lastSfxLabel = label;
+      updateHistory();
     };
 
-    const items: [string, string, () => void][] = [
-      ['🔥 轰油门回火', '🔥 Rev + Flame', () => {
+    const items: [LabI18nKey, () => void][] = [
+      ['sfxRev', () => {
         this.host.audio.playGarageRevPreview(sig.audio);
         this.host.getPreview()?.triggerBackfire(0.45);
       }],
-      ['⚙ 换挡脉冲', '⚙ Gear Shift', () => {
+      ['sfxGear', () => {
         this.host.audio.playGearShift();
         this.host.getPreview()?.triggerBackfire(0.16);
       }],
-      ['💥 松油放炮', '💥 Overrun Pop', () => {
+      ['sfxPop', () => {
         this.host.audio.playOverrunPop();
         this.host.getPreview()?.triggerBackfire(0.14);
       }],
-      ['🚀 常规氮气', '🚀 Nitro Start', () => {
+      ['sfxNitro', () => {
         this.host.audio.playNitroStart(false);
         this.host.getPreview()?.triggerBackfire(0.45);
       }],
-      ['⚡ 超级氮气', '⚡ Super Nitro', () => {
+      ['sfxSuper', () => {
         this.host.audio.playNitroStart(true);
         this.host.getPreview()?.triggerBackfire(0.65);
       }],
-      ['🟢 漂移喷射', '🟢 Drift Boost', () => this.host.audio.playDriftBoost(this.sparkTier)],
-      ['⚡ 加速带冲刺', '⚡ Boost Pad', () => this.host.audio.playBoostPad()],
-      ['🚧 撞飞锥桶', '🚧 Cone Smash', () => this.host.audio.playConeSmash()],
-      ['💢 车辆碰撞', '💢 Collision', () => this.host.audio.playCollision(0.8)],
-      ['⏱ 检查点领先', '⏱ CP Faster', () => this.host.audio.playCheckpointChime(true)],
-      ['🔔 倒计时发车', '🔔 Countdown Go', () => this.host.audio.playCountdownBeep(true)],
-      ['🏆 夺冠冲线', '🏆 Finish Win', () => this.host.audio.playFinishFanfare(true)],
+      ['sfxDrift', () => this.host.audio.playDriftBoost(this.sparkTier)],
+      ['sfxPad', () => this.host.audio.playBoostPad()],
+      ['sfxCone', () => this.host.audio.playConeSmash()],
+      ['sfxHit', () => this.host.audio.playCollision(0.8)],
+      ['sfxCp', () => this.host.audio.playCheckpointChime(true)],
+      ['sfxGo', () => this.host.audio.playCountdownBeep(true)],
+      ['sfxWin', () => this.host.audio.playFinishFanfare(true)],
     ];
-    for (const [zh, en, fn] of items) {
-      const label = i18n.isZh ? zh : en;
+    for (const [key, fn] of items) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'dlab-btn';
-      b.textContent = label;
-      b.addEventListener('click', () => fire(label, fn));
+      b.textContent = lt(key);
+      b.addEventListener('click', () => fire(key, fn));
       board.appendChild(b);
     }
-    secBoard.appendChild(board);
-    if (this.lastSfxLabel) {
-      const last = document.createElement('div');
-      last.className = 'dlab-info';
-      last.textContent = `${i18n.isZh ? '最近触发' : 'Last SFX'}: ${this.lastSfxLabel}`;
-      secBoard.appendChild(last);
-    }
+    updateHistory();
+    secBoard.append(board, last);
     container.appendChild(secBoard);
   }
 
@@ -604,11 +600,13 @@ export class VfxAudioStudioTab {
     this.host.audio.setEngineActive(false, false);
     if (this.analyser) {
       try {
+        this.host.audio.monitorBus?.disconnect(this.analyser);
         this.analyser.disconnect();
       } catch {
         // Ignore
       }
       this.analyser = null;
+      this.fftData = null;
     }
     this.spectrumCanvas = null;
   }

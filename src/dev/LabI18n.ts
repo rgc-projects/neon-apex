@@ -1,6 +1,20 @@
 import { i18n } from '../i18n/i18n';
 
 const LAB_ZH = {
+  dynoFlat: '测功平直道', socketsOnly: '仅在主菜单展台状态下可检视挂点。', scale: '缩放',
+  paint: '主车漆', rim: '轮毂', caliper: '卡钳', carbon: '碳纤', turnSignal: '转向灯', brakeLight: '尾灯', glass: '车窗',
+  glow: '底盘灯', rimColor: '轮毂色', brakeColor: '卡钳色', flameColor: '尾焰色', picker: '自由取色',
+  cyber: '🌃 赛博夜', sunset: '🌅 黄金日落', noon: '☀️ 正午烈日', aurora: '🌌 极光冰蓝', rain: '🌧 暗雨高反', studio: '💡 影棚高光',
+  lastSfx: '最近触发', sfxRev: '🔥 轰油门回火', sfxGear: '⚙ 换挡脉冲', sfxPop: '💥 松油放炮',
+  sfxNitro: '🚀 常规氮气', sfxSuper: '⚡ 超级氮气', sfxDrift: '🟢 漂移喷射', sfxPad: '⚡ 加速带冲刺',
+  sfxCone: '🚧 撞飞锥桶', sfxHit: '💢 车辆碰撞', sfxCp: '⏱ 检查点领先', sfxGo: '🔔 倒计时发车', sfxWin: '🏆 夺冠冲线',
+  replace: '替换', augment: '增装', 'active-dual': '主动双翼', partialSave: '涂装包尚未解锁，已保存其余项',
+  speed: '车速', slip: '侧滑', lat: '横向', lon: '纵向', fps: '帧率', calls: '绘制', geo: '几何', tex: '纹理',
+  timeScale: '时间倍率', backdrop: '棚景', save: '存', recall: '切', notReady: '模型尚未就绪',
+  audit: '实车资产与渲染预算', single: '单车体检', fleet: '五车巡检', copy: '复制报告',
+  checking: '正在实测', failed: '检查未通过', pass: '通过', fail: '未通过',
+  mounts: '轮组 · 轮圈 · 卡钳', clean: '模板无污染', tris: '三角形', mesh: '网格',
+  full: '满改', released: '释放事件', dataError: '无法复制，请导出文件',
   fabLabel: '🧪 赛博实验室',
   fabBadge: 'F9 · 2.0',
   studioTitle: 'NEON APEX 实机实验室 2.0',
@@ -14,9 +28,9 @@ const LAB_ZH = {
   topGizmoOff: '📐 挂点',
   topBboxOn: '📦 碰撞盒',
   topBboxOff: '📦 碰撞盒',
-  topNoBloom: '📱 无Bloom',
+  topNoBloom: '📱 无辉光',
   topShot: '📸 截图',
-  topLang: 'EN',
+  topLang: '英语', bank: '倾角', ev: '电动', ice: '燃油', level: '等级',
   topClose: '✕ 退出',
   camFront: '前 3/4',
   camRear: '尾翼',
@@ -24,7 +38,7 @@ const LAB_ZH = {
   camLow: '低趴',
   camTop: '俯视',
   camHood: '车头',
-  lblFov: '焦距',
+  lblFov: '视场角',
   stageHint: '左键 360° 环绕/俯仰 · 滚轮缩放 · 空格冻结帧 · F9/ESC 退出',
 
   tabVehicle: '🏎 车改',
@@ -42,7 +56,7 @@ const LAB_ZH = {
   actIdle: '怠速展台',
   actBrake: '全力制动',
   actDrift: '高速漂移',
-  actOverdrive: '超频 DRS',
+  actOverdrive: '超频减阻',
   actNitro: '氮气全开',
   actAirborne: '飞坡滞空',
   lblWheelSpeed: '滚轮车速',
@@ -57,7 +71,10 @@ const LAB_ZH = {
 
   // Tab 2: Physics & Dyno
   secTuningPresets: '四套横向调校流派（零数值膨胀博弈）',
-  kitStock: '原厂 Stock',
+  kitStock: '原厂',
+  tuned: '当前调校', trap: '尾速', braking: '制动 200→0.5', turnIn: '左 / 空 / 右',
+  baseline: '直道起点 500 米，无辅助、无增压。制动前恒速 1 秒；偏航以每秒 60 米入弯、给油 0.25 秒测量。差值相对原厂。',
+  silent: '静音或无信号',
   kitTopSpeed: '极速低阻',
   kitGrip: '弯道抓地',
   kitDrift: '漂移特调',
@@ -70,10 +87,10 @@ const LAB_ZH = {
   lblNitroPow: '氮气推力',
   lblNitroCap: '氮气容量',
   secDynoChart: '60Hz 真实物理虚拟测功机（实时对比曲线）',
-  btnRunDyno: '⚡ 运行当前调校 vs 原厂测功',
+  btnRunDyno: '⚡ 当前调校与原厂对比测功',
   btnRun5Car: '⚔ 五车横向加速大横评',
   btnDriveLive: '🚗 携当前参数直通实车试驾（0倒计时 + GG遥测）',
-  liveHudBack: '🧪 返回实验室 (F9)',
+  liveHudBack: '🧪 返回实验室',
   liveHudTitle: '实时实车遥测 · 实验调校中',
 
   // Tab 3: VFX & Audio
@@ -91,12 +108,12 @@ const LAB_ZH = {
   vfxBurstImpact: '💥 碰撞火花',
   vfxClearAll: '🧹 清空',
   lblSmokeColor: '胎烟着色',
-  secAudioDeck: 'Wwise 风格 · 五车声浪与实时频谱',
+  secAudioDeck: '五车声浪与实时频谱',
   btnAutoSweep: '🏁 1→6 挡地板油自动换挡演示',
   btnStopSweep: '■ 停止自动换挡演示',
   btnEngineStart: '▶ 启动引擎持续合成',
   btnEngineStop: '■ 停止引擎持续合成',
-  lblRpm: '转速 RPM',
+  lblRpm: '转速',
   lblSimSpeed: '模拟车速',
   lblGear: '当前挡位',
   audDrift: '漂移胎啸',
@@ -140,14 +157,28 @@ const LAB_ZH = {
   qualityMed: '中画质',
   qualityHigh: '高画质',
   qualityUltra: '极致',
-  bloomOff: 'Bloom: 关',
-  bloomSoft: 'Bloom: 柔',
-  bloomCine: 'Bloom: 影院',
+  bloomOff: '辉光：关',
+  bloomSoft: '辉光：柔',
+  bloomCine: '辉光：影院',
 } as const;
 
 export type LabI18nKey = keyof typeof LAB_ZH;
 
 const LAB_EN: Record<LabI18nKey, string> = {
+  dynoFlat: 'Dyno straight', socketsOnly: 'Socket inspection available in showcase mode.', scale: 'Scale',
+  paint: 'Paint', rim: 'Rims', caliper: 'Caliper', carbon: 'Carbon', turnSignal: 'Signal', brakeLight: 'Tail', glass: 'Glass',
+  glow: 'Glow', rimColor: 'Rims', brakeColor: 'Brakes', flameColor: 'Flame', picker: 'Custom RGB',
+  cyber: '🌃 Cyber', sunset: '🌅 Sunset', noon: '☀️ Noon', aurora: '🌌 Aurora', rain: '🌧 Wet night', studio: '💡 Studio',
+  lastSfx: 'Last SFX', sfxRev: '🔥 Rev + Flame', sfxGear: '⚙ Gear Shift', sfxPop: '💥 Overrun Pop',
+  sfxNitro: '🚀 Nitro Start', sfxSuper: '⚡ Super Nitro', sfxDrift: '🟢 Drift Boost', sfxPad: '⚡ Boost Pad',
+  sfxCone: '🚧 Cone Smash', sfxHit: '💢 Collision', sfxCp: '⏱ CP Faster', sfxGo: '🔔 Countdown Go', sfxWin: '🏆 Finish Win',
+  replace: 'Replace', augment: 'Augment', 'active-dual': 'Active dual', partialSave: 'Pack locked; saved other options',
+  speed: 'Speed', slip: 'Slip', lat: 'Lat', lon: 'Long', fps: 'FPS', calls: 'DC', geo: 'Geo', tex: 'Tex',
+  timeScale: 'Time scale', backdrop: 'Backdrop', save: 'Save', recall: 'View', notReady: 'Model not ready',
+  audit: 'Asset and render budget', single: 'Inspect car', fleet: 'Inspect fleet', copy: 'Copy report',
+  checking: 'Measuring', failed: 'Inspection failed', pass: 'PASS', fail: 'FAIL',
+  mounts: 'Hubs · rims · calipers', clean: 'Template clean', tris: 'Triangles', mesh: 'Meshes',
+  full: 'Full', released: 'Dispose events', dataError: 'Copy failed. Export the file instead.',
   fabLabel: '🧪 APEX LAB',
   fabBadge: 'F9 · 2.0',
   studioTitle: 'NEON APEX STUDIO LAB 2.0',
@@ -163,7 +194,7 @@ const LAB_EN: Record<LabI18nKey, string> = {
   topBboxOff: '📦 Bounds',
   topNoBloom: '📱 NoBloom',
   topShot: '📸 Shot',
-  topLang: '中文',
+  topLang: 'Chinese', bank: 'Bank', ev: 'EV', ice: 'ICE', level: 'Lv.',
   topClose: '✕ Exit',
   camFront: 'Front 3/4',
   camRear: 'Wing',
@@ -203,6 +234,9 @@ const LAB_EN: Record<LabI18nKey, string> = {
 
   secTuningPresets: '4 Horizontal Tuning Kits (Zero Power Creep)',
   kitStock: 'Stock',
+  tuned: 'Current', trap: 'Trap speed', braking: 'Brake 200→0.5', turnIn: 'L / 0 / R',
+  baseline: 'Straight at 500 m, unassisted, no boost. Hold 200 km/h for 1 s before braking. Yaw at 60 m/s after 0.25 s on throttle. Deltas vs stock.',
+  silent: 'Silent or no signal',
   kitTopSpeed: 'Top-Speed',
   kitGrip: 'Grip',
   kitDrift: 'Drift',
@@ -218,7 +252,7 @@ const LAB_EN: Record<LabI18nKey, string> = {
   btnRunDyno: '⚡ Run Tuned vs Stock Dyno',
   btnRun5Car: '⚔ 5-Car Acceleration Shootout',
   btnDriveLive: '🚗 Drive Live on Track (0s Launch + GG Telemetry)',
-  liveHudBack: '🧪 Back to Lab (F9)',
+  liveHudBack: '🧪 Back to Lab',
   liveHudTitle: 'LIVE TELEMETRY · LAB TUNING',
 
   secComboShow: 'One-Click Multi-VFX Showcase Presets',
@@ -287,6 +321,6 @@ const LAB_EN: Record<LabI18nKey, string> = {
   bloomCine: 'Bloom: Cine',
 };
 
-export function lt(key: LabI18nKey): string {
-  return i18n.isZh ? LAB_ZH[key] : LAB_EN[key];
+export function lt(key: LabI18nKey, zh = i18n.isZh): string {
+  return zh ? LAB_ZH[key] : LAB_EN[key];
 }

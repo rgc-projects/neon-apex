@@ -17,7 +17,14 @@ export class CameraController {
   private menuOrbitVel = 0;
   private menuPitchOffset = 0;
   private menuZoomScale = 1.0;
-  private menuFovOverride: number | null = null;
+  declare studioFov?: number;
+  declare readonly studioTarget: THREE.Vector3;
+  declare studioLocked?: boolean;
+  declare readonly captureOrbit: () => {
+    angle: number; velocity: number; pitch: number; zoom: number; auto: boolean; focus: boolean;
+    targetAngle: number | null; targetPitch: number | null; targetZoom: number | null;
+  };
+  declare readonly restoreOrbit: (state: ReturnType<CameraController['captureOrbit']>) => void;
   private menuAutoRotate = true;
   private garageFocus = false;
   private targetOrbitAngle: number | null = null;
@@ -36,6 +43,26 @@ export class CameraController {
 
   constructor(aspect: number) {
     this.camera = new THREE.PerspectiveCamera(64, aspect, 0.25, 9800);
+    if (import.meta.env.DEV) {
+      this.studioTarget = new THREE.Vector3();
+      this.captureOrbit = () => ({
+        angle: this.menuOrbitAngle, velocity: this.menuOrbitVel, pitch: this.menuPitchOffset,
+        zoom: this.menuZoomScale, auto: this.menuAutoRotate, focus: this.garageFocus,
+        targetAngle: this.targetOrbitAngle, targetPitch: this.targetPitchOffset, targetZoom: this.targetZoomScale,
+      });
+      this.restoreOrbit = s => {
+        this.menuOrbitAngle = s.angle;
+        this.menuOrbitVel = s.velocity;
+        this.menuPitchOffset = s.pitch;
+        this.menuZoomScale = s.zoom;
+        this.menuAutoRotate = s.auto;
+        this.garageFocus = s.focus;
+        this.targetOrbitAngle = s.targetAngle;
+        this.targetPitchOffset = s.targetPitch;
+        this.targetZoomScale = s.targetZoom;
+        this.menuDragging = false;
+      };
+    }
   }
 
   public setAspect(aspect: number): void {
@@ -90,6 +117,7 @@ export class CameraController {
   }
 
   public orbitMenuBy(deltaRad: number, deltaPitch = 0): void {
+    if (import.meta.env.DEV) this.studioLocked = false;
     this.targetOrbitAngle = null;
     this.targetPitchOffset = null;
     this.menuOrbitAngle += deltaRad;
@@ -100,11 +128,13 @@ export class CameraController {
   }
 
   public zoomMenuBy(deltaScale: number): void {
+    if (import.meta.env.DEV) this.studioLocked = false;
     this.targetZoomScale = null;
     this.menuZoomScale = clamp(this.menuZoomScale + deltaScale, 0.68, 1.32);
   }
 
   public setMenuAutoRotate(enabled: boolean): void {
+    if (import.meta.env.DEV) this.studioLocked = false;
     this.menuAutoRotate = enabled;
   }
 
@@ -125,19 +155,8 @@ export class CameraController {
     }
   }
 
-  public setMenuFovOverride(fov: number | null): void {
-    this.menuFovOverride = fov === null ? null : clamp(fov, 26, 78);
-    if (this.menuFovOverride !== null) {
-      this.camera.fov = this.menuFovOverride;
-      this.camera.updateProjectionMatrix();
-    }
-  }
-
-  public getMenuFov(): number {
-    return this.menuFovOverride ?? this.camera.fov;
-  }
-
   public setMenuCameraPreset(preset: 'front34' | 'rear34' | 'side' | 'low' | 'top' | 'hood'): void {
+    if (import.meta.env.DEV) this.studioLocked = false;
     // Normalize current angle to nearest equivalent radian so camera takes shortest path
     const normalizeTarget = (desired: number): number => {
       const twoPi = Math.PI * 2;
@@ -175,10 +194,11 @@ export class CameraController {
   }
 
   public snapMenuShowcase(showcaseOrigin: THREE.Vector3, showcaseQuat?: THREE.Quaternion): void {
+    if (import.meta.env.DEV) this.studioLocked = false;
     this.menuOrbitVel = 0;
     const isMobLandscape = this.isMobileViewport() && this.camera.aspect >= 1.35;
     const isMobPortrait = window.innerWidth < 760 && window.innerHeight > window.innerWidth;
-    const baseDist = isMobPortrait ? 9.4 : isMobLandscape ? 6.9 : 8.4;
+    const baseDist = isMobPortrait ? (this.garageFocus ? 19.8 : 9.4) : isMobLandscape ? 6.9 : 8.4;
     const dist = baseDist * this.menuZoomScale;
     const baseY = isMobPortrait ? 2.8 : isMobLandscape ? 2.15 : 2.45;
     const relY = Math.max(
@@ -198,14 +218,16 @@ export class CameraController {
       ? isMobPortrait ? 0.1 : 0.72
       : isMobPortrait ? -0.35 : isMobLandscape ? 0.55 : 0.65;
     this.camera.lookAt(showcaseOrigin.x, showcaseOrigin.y + lookYOffset, showcaseOrigin.z);
+    if (import.meta.env.DEV) this.studioTarget.set(showcaseOrigin.x, showcaseOrigin.y + lookYOffset, showcaseOrigin.z);
 
-    const menuFov = this.menuFovOverride ?? (isMobLandscape ? 40 : 44);
+    const menuFov = (import.meta.env.DEV ? this.studioFov : undefined) ?? (isMobLandscape ? 40 : 44);
     this.currentFov = menuFov;
     this.camera.fov = menuFov;
     this.camera.updateProjectionMatrix();
   }
 
   public updateMenuShowcase(dt: number, showcaseOrigin: THREE.Vector3, showcaseQuat?: THREE.Quaternion): void {
+    if (import.meta.env.DEV && this.studioLocked) return;
     if (!this.menuDragging) {
       if (this.targetOrbitAngle !== null) {
         this.menuOrbitAngle = damp(this.menuOrbitAngle, this.targetOrbitAngle, 6.5, dt);
@@ -235,7 +257,7 @@ export class CameraController {
     }
     const isMobLandscape = this.isMobileViewport() && this.camera.aspect >= 1.35;
     const isMobPortrait = window.innerWidth < 760 && window.innerHeight > window.innerWidth;
-    const baseDist = isMobPortrait ? 9.4 : isMobLandscape ? 6.9 : 8.4;
+    const baseDist = isMobPortrait ? (this.garageFocus ? 19.8 : 9.4) : isMobLandscape ? 6.9 : 8.4;
     const dist = baseDist * this.menuZoomScale;
     const baseY = isMobPortrait ? 2.8 : isMobLandscape ? 2.15 : 2.45;
     const relY = Math.max(
@@ -256,8 +278,9 @@ export class CameraController {
       ? isMobPortrait ? 0.1 : 0.72
       : isMobPortrait ? -0.35 : isMobLandscape ? 0.55 : 0.65;
     this.camera.lookAt(showcaseOrigin.x, showcaseOrigin.y + lookYOffset, showcaseOrigin.z);
+    if (import.meta.env.DEV) this.studioTarget.set(showcaseOrigin.x, showcaseOrigin.y + lookYOffset, showcaseOrigin.z);
 
-    const menuFov = this.menuFovOverride ?? (isMobLandscape ? 40 : 44);
+    const menuFov = (import.meta.env.DEV ? this.studioFov : undefined) ?? (isMobLandscape ? 40 : 44);
     if (Math.abs(this.camera.fov - menuFov) > 0.1) {
       this.camera.fov = damp(this.camera.fov, menuFov, 6, dt);
       this.camera.updateProjectionMatrix();

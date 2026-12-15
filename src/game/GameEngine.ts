@@ -24,7 +24,7 @@ import {
   RaceProgressTracker,
 } from '../race/RaceProgress';
 import { buildForwardCircuitRoute, getRouteById, getTrackConfigById } from '../race/RaceRoute';
-import { GameState, InputState, RaceResults, RaceRouteDef, RacerStanding } from '../types';
+import { GameState, InputState, RaceResults, RaceRouteDef, RacerStanding, RaceSessionPolicy } from '../types';
 import { TrackSpline } from '../track/TrackSpline';
 import { createTrackVariant } from '../track/TrackVariant';
 import { buildTrackMesh, TrackBuildResult } from '../track/TrackBuilder';
@@ -57,7 +57,15 @@ import {
 import { clamp, damp, formatTime } from '../utils/math';
 import { createProceduralEnvMap } from '../utils/textures';
 
+const OFFICIAL: Readonly<RaceSessionPolicy> = Object.freeze({
+  mode: 'official', recordEligible: true, progressionEligible: true, ghostWriteEligible: true,
+});
+
 export class GameEngine {
+  private session: Readonly<RaceSessionPolicy> = OFFICIAL;
+  declare private labFrame?: (dt: number, now: number) => void;
+  declare private previewGraphics?: GraphicsSettings;
+  declare private testSpec?: (typeof CAR_SPECS)[number];
   private readonly renderer: THREE.WebGLRenderer;
   private composer: EffectComposer | null = null;
   private renderTarget: THREE.WebGLRenderTarget | null = null;
@@ -444,11 +452,11 @@ export class GameEngine {
       },
       onOpenChange: (open) => {
         this.cameraController.setGarageFocus(open);
+        this.frameGarage(open);
         if (open && this.showcaseCar) {
           this.showcaseCar.root.rotation.y = 0;
         }
       },
-      onNotify: (msg) => this.hud.pushCallout(msg, 'cyan'),
     });
     this.menuUI.setTouchEnabled(this.touchControls.enabled);
     this.menuUI.setFullscreen(this.touchControls.isFullscreen());
@@ -464,7 +472,7 @@ export class GameEngine {
     this.resultsUI = new ResultsUI({
       onRaceAgain: () => {
         this.audio.unlock();
-        this.startRace();
+        this.restartRace();
       },
       onNextTrack: () => {
         this.audio.unlock();
@@ -531,7 +539,7 @@ export class GameEngine {
     });
     document.getElementById('btn-pause-restart')!.addEventListener('click', () => {
       this.pauseOverlay.classList.add('hidden');
-      this.startRace();
+      this.restartRace();
     });
     document.getElementById('btn-pause-menu')!.addEventListener('click', () => {
       this.pauseOverlay.classList.add('hidden');
@@ -589,6 +597,26 @@ export class GameEngine {
     if (import.meta.env.DEV) {
       void import('../dev/DevApexLab').then(({ mountDevApexLab }) =>
         mountDevApexLab({
+          closeGarage: () => this.garageUI.close(),
+          onFrame: fn => { this.labFrame = fn; },
+          renderFrame: () => {
+            if (this.state !== 'MENU' || this.contextLost) throw new Error('Renderer unavailable');
+            this.trackBuild?.update(0, this.elapsed);
+            this.sceneryBuild?.update(0, this.elapsed, this.cameraController.camera.position);
+            this.renderScene();
+          },
+          getTime: () => this.elapsed,
+          setTime: t => { this.elapsed = t; },
+          getRoute: () => ({ route: this.selectedRoute, laps: this.selectedLaps }),
+          restoreRoute: (route, laps) => {
+            if (this.state !== 'MENU') return;
+            const changed = route.id !== this.selectedRoute.id;
+            this.selectedRoute = route;
+            this.selectedLaps = laps;
+            this.selectedTrackIndex = TRACK_CONFIGS.findIndex(c => c.id === route.trackId);
+            if (changed) this.loadRoute(route);
+            this.menuUI.selectRouteExternal(route.id, laps);
+          },
           renderer: this.renderer,
           scene: this.scene,
           cameraController: this.cameraController,
@@ -618,23 +646,28 @@ export class GameEngine {
           }),
           getSelectedCarIndex: () => this.selectedCarIndex,
           selectCar: (idx: number) => {
+            if (this.state !== 'MENU') return;
             this.selectedCarIndex = idx;
             cosmeticManager.setActiveCarId(CAR_SPECS[idx].id);
             this.menuUI.selectCarExternal(idx);
             this.rebuildShowcaseCar();
+            this.showcaseCar?.setLowQualityMode((this.previewGraphics ?? settingsManager.settings.graphics).qualityPreset === 'low');
             this.garageUI.syncExternalCarChange();
           },
           rebuildShowcase: () => this.rebuildShowcaseCar(),
           getSelectedTrackIndex: () => this.selectedTrackIndex,
           selectTrack: (trackIdx: number) => {
+            if (this.state !== 'MENU') return;
             this.selectedTrackIndex = trackIdx;
             this.loadTrack(trackIdx);
+            this.selectedLaps = this.selectedRoute.defaultLaps;
+            this.menuUI.selectRouteExternal(this.selectedRoute.id, this.selectedLaps);
             this.positionShowcaseOnTrack();
             this.cameraController.snapMenuShowcase(this.showcaseOrigin, this.showcaseGroup.quaternion);
             this.sceneryBuild?.update(0, 0, this.cameraController.camera.position);
           },
           teleportShowcaseT: (tNorm: number) => {
-            if (!this.spline) return;
+            if (this.state !== 'MENU' || !this.spline) return;
             const dist = clamp(tNorm, 0, 0.995) * this.spline.totalLength + 16;
             const f = this.spline.getFrameAtDistance(dist);
             this.showcaseOrigin.copy(f.pos).addScaledVector(f.up, 0.05);
@@ -644,18 +677,24 @@ export class GameEngine {
             this.cameraController.snapMenuShowcase(this.showcaseOrigin, this.showcaseGroup.quaternion);
             this.sceneryBuild?.update(0, 0, this.cameraController.camera.position);
           },
-          applyTempGraphics: (override) => this.applyGraphicsSettings(override, false),
-          restoreGraphics: () => this.applyGraphicsSettings(settingsManager.settings.graphics, false),
+          getGraphics: () => ({ ...(this.previewGraphics ?? settingsManager.settings.graphics) }),
+          applyTempGraphics: override => {
+            if (this.state !== 'MENU') return;
+            this.previewGraphics = { ...override };
+            this.applyGraphicsSettings(override, false);
+          },
+          restoreGraphics: () => {
+            this.previewGraphics = undefined;
+            this.applyGraphicsSettings(settingsManager.settings.graphics, false);
+          },
           getBaseExposure: () => this.baseExposure,
           launchLiveTestDrive: (specPatch) => {
+            if (this.state !== 'MENU') return;
             this.audio.unlock();
-            this.startRace();
+            this.testSpec = { ...CAR_SPECS[this.selectedCarIndex], ...specPatch };
+            this.startRace({ mode: 'lab-test', recordEligible: false, progressionEligible: false, ghostWriteEligible: false });
             // Instant 0-countdown launch with non-persistent experimental physics multipliers
             this.countdownTimer = 0.05;
-            if (this.playerRacer) {
-              const mutable = this.playerRacer as unknown as { spec: (typeof CAR_SPECS)[number] };
-              mutable.spec = { ...this.playerRacer.spec, ...specPatch };
-            }
           },
           returnToShowcase: () => {
             this.enterMenu();
@@ -1161,6 +1200,8 @@ export class GameEngine {
   }
 
   private enterMenu(): void {
+    this.session = OFFICIAL;
+    if (import.meta.env.DEV) this.testSpec = undefined;
     this.state = 'MENU';
     document.body.classList.remove('in-race');
     this.clearRacers();
@@ -1180,7 +1221,12 @@ export class GameEngine {
     this.audio.setEngineActive(false, false);
   }
 
-  private startRace(): void {
+  private restartRace(): void {
+    this.startRace(this.session);
+  }
+
+  private startRace(policy: Readonly<RaceSessionPolicy> = OFFICIAL): void {
+    this.session = policy;
     this.garageUI.close();
     document.body.classList.add('in-race');
     this.clearRacers();
@@ -1192,7 +1238,7 @@ export class GameEngine {
     const route = this.selectedRoute;
     const isSoloSector = route.kind === 'sector';
     const raceLaps = isSoloSector ? 1 : this.selectedLaps || route.defaultLaps;
-    const playerSpec = CAR_SPECS[this.selectedCarIndex];
+    const playerSpec = (import.meta.env.DEV ? this.testSpec : undefined) ?? CAR_SPECS[this.selectedCarIndex];
     cosmeticManager.setActiveCarId(playerSpec.id);
     const playerLoadout = cosmeticManager.getLoadout(playerSpec.id);
     const cosmetic = cosmeticManager.getPackById(playerLoadout.packId);
@@ -1515,45 +1561,47 @@ export class GameEngine {
   }
 
   private bindMenuShowroomDrag(canvas: HTMLCanvasElement): void {
-    let dragging = false;
-    let lastX = 0;
-    let lastY = 0;
+    const points = new Map<number, { x: number; y: number }>();
+    const detail = () => this.garageUI.isOpen() || (import.meta.env.DEV && document.body.classList.contains('devlab-open'));
+    const span = () => {
+      const [a, b] = points.values();
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    };
+    canvas.style.touchAction = 'none';
 
     canvas.addEventListener('pointerdown', (e) => {
-      if (this.state !== 'MENU') return;
-      dragging = true;
-      lastX = e.clientX;
-      lastY = e.clientY;
+      if (this.state !== 'MENU' || points.size >= (detail() ? 2 : 1)) return;
+      points.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      canvas.setPointerCapture(e.pointerId);
       this.cameraController.setMenuDragging(true);
     });
 
     window.addEventListener('pointermove', (e) => {
-      if (!dragging || this.state !== 'MENU') return;
-      const dx = e.clientX - lastX;
-      const dy = e.clientY - lastY;
-      lastX = e.clientX;
-      lastY = e.clientY;
-      const allowPitch = this.garageUI.isOpen() || (import.meta.env.DEV && document.body.classList.contains('devlab-open'));
-      const pitchDelta = allowPitch ? dy * 0.008 : 0;
-      this.cameraController.orbitMenuBy(-dx * 0.0085, pitchDelta);
+      const p = points.get(e.pointerId);
+      if (!p || this.state !== 'MENU') return;
+      const before = points.size === 2 ? span() : 0;
+      const dx = e.clientX - p.x, dy = e.clientY - p.y;
+      p.x = e.clientX;
+      p.y = e.clientY;
+      if (points.size === 2) {
+        if (detail()) this.cameraController.zoomMenuBy((before - span()) * 0.003);
+      } else this.cameraController.orbitMenuBy(-dx * 0.0085, detail() ? dy * 0.008 : 0);
     });
 
     canvas.addEventListener(
       'wheel',
       (e) => {
-        const allowZoom = this.garageUI.isOpen() || (import.meta.env.DEV && document.body.classList.contains('devlab-open'));
-        if (this.state !== 'MENU' || !allowZoom) return;
+        if (this.state !== 'MENU' || !detail()) return;
         e.preventDefault();
         this.cameraController.zoomMenuBy(Math.sign(e.deltaY) * 0.06);
       },
       { passive: false }
     );
 
-    const stop = () => {
-      if (!dragging) return;
-      dragging = false;
-      this.cameraController.setMenuDragging(false);
+    const stop = (e: PointerEvent) => {
+      if (points.delete(e.pointerId) && !points.size) this.cameraController.setMenuDragging(false);
     };
+    canvas.addEventListener('lostpointercapture', stop);
     window.addEventListener('pointerup', stop);
     window.addEventListener('pointercancel', stop);
   }
@@ -1623,8 +1671,17 @@ export class GameEngine {
     return this.input;
   }
 
+  private frameGarage(open: boolean): void {
+    const cam = this.cameraController.camera;
+    const width = window.innerWidth, height = window.innerHeight;
+    if (!open) cam.clearViewOffset();
+    else if (width < 760 && height > width) cam.setViewOffset(width, height, 0, height * 0.15, width, height);
+    else cam.setViewOffset(width, height, -Math.min(width * 0.21, height <= 540 ? 148 : 178), 0, width, height);
+  }
+
   private onResize = (): void => {
-    this.applyGraphicsSettings(settingsManager.settings.graphics, false);
+    this.applyGraphicsSettings((import.meta.env.DEV ? this.previewGraphics : undefined) ?? settingsManager.settings.graphics, false);
+    if (this.garageUI?.isOpen()) this.frameGarage(true);
     this.hud.updateRotateHint();
   };
 
@@ -1650,15 +1707,18 @@ export class GameEngine {
     this.lastTime = now;
 
     if (this.state === 'PAUSED') {
+      if (import.meta.env.DEV) this.labFrame?.(0, now);
       this.renderScene();
       this.recordFpsTick(now, performance.now() - frameStart, g.showFps);
       return;
     }
 
     const simDt = this.state === 'FINISH_SLOWMO' ? rawDt * 0.28 : rawDt;
-    this.elapsed += simDt;
+    const worldDt = import.meta.env.DEV && this.state === 'MENU' && document.body.classList.contains('devlab-open')
+      ? simDt * Number(document.body.dataset.devlabTimescale ?? '1') : simDt;
+    this.elapsed += worldDt;
 
-    this.trackBuild?.update(simDt, this.elapsed);
+    this.trackBuild?.update(worldDt, this.elapsed);
 
     if (this.state === 'MENU') {
       this.updateMenuState(rawDt);
@@ -1675,7 +1735,8 @@ export class GameEngine {
       this.speedLines.update(rawDt, 0, false, false, false, false);
     }
 
-    this.sceneryBuild?.update(simDt, this.elapsed, this.cameraController.camera.position);
+    if (import.meta.env.DEV) this.labFrame?.(simDt, now);
+    this.sceneryBuild?.update(worldDt, this.elapsed, this.cameraController.camera.position);
     this.renderScene();
     this.recordFpsTick(now, performance.now() - frameStart, g.showFps);
   };
@@ -1880,9 +1941,6 @@ export class GameEngine {
           isFinal ? 'magenta' : 'cyan'
         );
       },
-      onRaceFinish: () => {
-        this.enterFinishSlowMo();
-      },
     };
 
     // 1. Step every racer (Player + 5 AI)
@@ -1902,6 +1960,8 @@ export class GameEngine {
             ? { throttle: true, brake: false, left: false, right: false, drift: false, nitro: false }
             : playerInput;
         r.step(simDt, effectiveInput, this.spline, 1.0, this.state === 'RACING' ? playerEvents : undefined);
+        // step synchronizes the final world transform after the lap event.
+        if (r.finished && this.state === 'RACING') this.enterFinishSlowMo();
       } else {
         const ai = this.aiDrivers.get(r.id)!;
         const aiDiff = settingsManager.settings.controls.aiDifficulty ?? 'pro';
@@ -2171,6 +2231,7 @@ export class GameEngine {
     this.state = 'FINISH_SLOWMO';
     this.finishSlowMoTimer = 2.75;
     const p = this.playerRacer!;
+    this.ghostRecorder.freeze(p.finishTime ?? p.raceTime, p.worldPos, p.model.root.quaternion);
     this.audio.playFinishFanfare(p.rank === 1);
     this.hud.pushCallout(
       p.rank === 1 ? t('msgFinishWin') : t('msgFinishRank', { rank: p.rank }),
@@ -2224,7 +2285,9 @@ export class GameEngine {
     });
     const finalLaps = isSoloSector ? 1 : p.totalLaps;
 
-    const recordRes = recordsManager.submitRouteResult({
+    const policy = this.session;
+    const official = policy.mode === 'official';
+    const recordRes = official && policy.recordEligible ? recordsManager.submitRouteResult({
       trackId: route.trackId,
       routeId: route.id,
       direction: route.direction,
@@ -2241,22 +2304,22 @@ export class GameEngine {
       speedAssist: Boolean(settingsManager.settings.controls.speedAssist),
       assistMask,
       tuningId: 'stock',
-    });
+    }) : null;
 
     const distanceKm = isSoloSector
       ? (this.sectorProgress?.targetDistance ?? 3500) / 1000
       : (this.spline.totalLength * p.totalLaps) / 1000;
     const wonOrGold = isSoloSector ? medal === 'gold' || licensePassed : p.rank === 1;
-    const masteryRes = masteryManager.recordRun({
+    const masteryRes = official && policy.progressionEligible ? masteryManager.recordRun({
       carId: p.spec.id,
       distanceKm,
       driftMeters: Math.max(p.longestDriftMeters, p.completedDrifts * 60),
       wonOrGold,
-    });
+    }) : null;
 
     // Save personal best v2 ghost recordings asynchronously; show "Ghost Saved" ONLY after tx commit!
-    if ((isSoloSector || this.spline.totalLength <= 6500) && (recordRes.isNewBestRaceOverall || recordRes.isNewBestRaceStock)) {
-      this.ghostRecorder.capture(playerFinish, p.worldPos, p.model.root.quaternion, true);
+    if (recordRes && policy.ghostWriteEligible && (isSoloSector || this.spline.totalLength <= 6500) &&
+        (recordRes.isNewBestRaceOverall || recordRes.isNewBestRaceStock)) {
       const saveTasks: Promise<boolean>[] = [];
       if (recordRes.isNewBestRaceOverall) {
         const overallRec = this.ghostRecorder.buildRecordingV2(
@@ -2291,15 +2354,17 @@ export class GameEngine {
       if (saveTasks.length > 0) {
         void Promise.all(saveTasks).then((flags) => {
           if (flags.some(Boolean)) {
-            this.resultsUI.markGhostSaved();
+            this.resultsUI.markGhostSaved(recordRes.runId);
           }
         });
       }
     }
 
-    const unlockedCosmeticIds = cosmeticManager.syncFromRecords(true);
+    const unlockedCosmeticIds = official && policy.progressionEligible ? cosmeticManager.syncFromRecords(true) : [];
 
     const results: RaceResults = {
+      unofficial: !official || !policy.recordEligible,
+      runId: recordRes?.runId,
       trackId: route.trackId,
       routeId: route.id,
       routeName: i18n.isZh ? route.nameZh : route.nameEn,
@@ -2315,10 +2380,10 @@ export class GameEngine {
       totalAirTime: p.totalAirTime,
       styleScore: p.styleScore,
       standings,
-      isNewBestLap: isSoloSector ? false : recordRes.isNewBestLap,
-      isNewBestRace: recordRes.isNewBestRace,
-      previousBestLap: recordRes.previousBestLap,
-      previousBestRace: recordRes.previousBestRace,
+      isNewBestLap: !isSoloSector && recordRes?.isNewBestLap,
+      isNewBestRace: recordRes?.isNewBestRace,
+      previousBestLap: recordRes?.previousBestLap,
+      previousBestRace: recordRes?.previousBestRace,
       medal,
       targetTimes: route.targetTimes,
       licensePassed,
@@ -2328,10 +2393,10 @@ export class GameEngine {
       licenseMaxWallHits: route.licenseGoals?.maxHeavyWallHits,
       licenseTargetTimeSec: route.licenseGoals?.targetTimeSec,
       unlockedCosmeticIds,
-      masteryXpGained: masteryRes.xpGained,
-      masteryLevel: masteryRes.newLevel,
-      masteryLeveledUp: masteryRes.leveledUp,
-      masteryTitle: i18n.isZh ? masteryRes.info.titleZh : masteryRes.info.titleEn,
+      masteryXpGained: masteryRes?.xpGained,
+      masteryLevel: masteryRes?.newLevel,
+      masteryLeveledUp: masteryRes?.leveledUp,
+      masteryTitle: i18n.isZh ? masteryRes?.info.titleZh : masteryRes?.info.titleEn,
       ghostSaved: false,
     };
 

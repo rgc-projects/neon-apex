@@ -71,7 +71,7 @@ class SupercarAssetManager {
     if (unique.length === 0) return;
     // Load the primary showcase car immediately, then stagger the remaining fleet
     const [first, ...rest] = unique;
-    void this.loadModel(first).finally(() => {
+    void this.loadModel(first).catch(() => undefined).then(() => {
       for (const file of rest) {
         void this.loadModel(file).catch(() => {
           // Individual fallback handled per CarModel instance

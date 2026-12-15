@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CAR_SPECS } from '../../config/cars';
-import { i18n } from '../../i18n/i18n';
-import { SpoilerId } from '../../progression/VehicleVisualLoadout';
+import { WireframePreview } from '../MountAudit';
+import { RenderInspection } from '../RenderInspection';
 import { CarModel } from '../../vehicle/CarModel';
 import { lt } from '../LabI18n';
 import { DevHostContext } from '../LabTypes';
@@ -24,7 +24,10 @@ export class SocketMemoryTab {
   private offsetY = 0;
   private offsetZ = 0;
   private offsetScale = 1.0;
-  private stressLog = '';
+  private wire = new WireframePreview();
+  private wired: CarModel | null = null;
+  private readonly inspection: RenderInspection;
+  public get busy() { return this.inspection.busy; }
   private flashTimer = 0;
   private flashedMat: THREE.MeshStandardMaterial | null = null;
   private flashedOrigEmissive = 0;
@@ -32,8 +35,11 @@ export class SocketMemoryTab {
 
   constructor(
     private readonly host: DevHostContext,
+    restoreDraft: () => void,
     private readonly onHeaderSync?: () => void
-  ) {}
+  ) {
+    this.inspection = new RenderInspection(host, restoreDraft);
+  }
 
   public toggleGizmos(): boolean {
     this.gizmoEnabled = !this.gizmoEnabled;
@@ -56,6 +62,7 @@ export class SocketMemoryTab {
   public tick(dt: number): void {
     const car = this.host.getPreview();
     if (!car) return;
+    if (this.wired && this.wired !== car) this.setWireframe(car, false);
     if (this.gizmoEnabled && this.gizmo?.car !== car) this.rebuildGizmo(car);
     if (this.bboxEnabled && this.bbox?.car !== car) this.rebuildBbox(car);
 
@@ -79,16 +86,7 @@ export class SocketMemoryTab {
       this.flashedMat.emissiveIntensity = this.flashedOrigIntensity;
       this.flashedMat = null;
     }
-    const fieldMap: Record<MaterialSlotTag, string> = {
-      paint: 'paintMat',
-      rim: 'rimMat',
-      caliper: 'caliperMat',
-      carbon: 'carbonMat',
-      glass: 'glassMat',
-      brakeLight: 'brakeLightMat',
-      turnSignal: 'turnSignalMat',
-    };
-    const mat = (car as unknown as Record<string, unknown>)[fieldMap[slot]] as THREE.MeshStandardMaterial | undefined;
+    const mat = car.inspection.materials[slot];
     if (!mat || !mat.emissive) return;
     this.flashedMat = mat;
     this.flashedOrigEmissive = mat.emissive.getHex();
@@ -96,14 +94,15 @@ export class SocketMemoryTab {
     this.flashTimer = 1.15;
   }
 
+  public clearWireframe(): void {
+    if (this.wired) this.setWireframe(this.wired, false);
+  }
+
   private setWireframe(car: CarModel, enabled: boolean): void {
-    car.root.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh)) return;
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      for (const m of mats) {
-        if (m && 'wireframe' in m) (m as THREE.MeshStandardMaterial).wireframe = enabled;
-      }
-    });
+    this.wire.clear();
+    this.wireframeEnabled = enabled;
+    this.wired = enabled ? car : null;
+    if (enabled) this.wire.show(car);
   }
 
   private countMeshStats(car: CarModel): { meshes: number; tris: number; size: THREE.Vector3; center: THREE.Vector3 } {
@@ -116,10 +115,7 @@ export class SocketMemoryTab {
     const relMat = new THREE.Matrix4();
 
     // Measure ONLY solid car body, fixed aero, spoiler, and wheels (exclude 18m headlight beams & gizmos!)
-    const raw = car as unknown as Record<string, THREE.Object3D | undefined>;
-    const targets = [raw.bodySlot, raw.fixedAeroSlot, raw.spoilerSlot, raw.wheelContainer].filter(
-      (n): n is THREE.Object3D => Boolean(n)
-    );
+    const targets = car.inspection.solids;
 
     for (const root of targets) {
       root.traverse((o) => {
@@ -149,12 +145,13 @@ export class SocketMemoryTab {
     if (!car) {
       const n = document.createElement('div');
       n.className = 'dlab-info';
-      n.textContent = i18n.isZh ? '仅在主菜单展台状态下可检视挂点。' : 'Socket inspection available in showcase mode.';
+      n.textContent = lt('socketsOnly');
       container.appendChild(n);
       return;
     }
 
-    const prof = car.getMountProfile();
+    const prof = car.inspection.profile;
+    this.inspection.render(container, () => this.dispose(), () => this.render(container));
     const stats = this.countMeshStats(car);
 
     // 1. 3D Socket Gizmos, Collision Envelope & Wireframe
@@ -203,20 +200,12 @@ export class SocketMemoryTab {
     const secMat = this.makeSection(lt('secMatAudit'));
     const mGrid = document.createElement('div');
     mGrid.className = 'dlab-grid-4';
-    const slots: [MaterialSlotTag, string, string][] = [
-      ['paint', '主车漆', 'Paint'],
-      ['rim', '轮毂', 'Rims'],
-      ['caliper', '卡钳', 'Caliper'],
-      ['carbon', '碳纤', 'Carbon'],
-      ['turnSignal', '转向灯', 'Signal'],
-      ['brakeLight', '尾灯', 'Tail'],
-      ['glass', '车窗', 'Glass'],
-    ];
-    for (const [id, zh, en] of slots) {
+    const slots: MaterialSlotTag[] = ['paint', 'rim', 'caliper', 'carbon', 'turnSignal', 'brakeLight', 'glass'];
+    for (const id of slots) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'dlab-btn';
-      b.textContent = i18n.isZh ? zh : en;
+      b.textContent = lt(id);
       b.addEventListener('click', () => this.pulseMaterialSlot(car, id));
       mGrid.appendChild(b);
     }
@@ -237,7 +226,7 @@ export class SocketMemoryTab {
       this.offsetZ = v;
       this.applyOffset(car);
     }));
-    secN.appendChild(this.makeSlider(i18n.isZh ? '缩放' : 'Scale', this.offsetScale, 0.7, 1.35, 0.01, (v) => {
+    secN.appendChild(this.makeSlider(lt('scale'), this.offsetScale, 0.7, 1.35, 0.01, (v) => {
       this.offsetScale = v;
       this.applyOffset(car);
     }));
@@ -264,7 +253,7 @@ export class SocketMemoryTab {
           z: Number(this.offsetZ.toFixed(3)),
           scale: Number(this.offsetScale.toFixed(3)),
         },
-        wheelMounts: car.getWheelMounts(),
+        wheelMounts: car.inspection.wheelMounts,
       };
       void navigator.clipboard?.writeText(JSON.stringify(payload, null, 2));
       copyBtn.textContent = lt('btnCopied');
@@ -287,9 +276,9 @@ export class SocketMemoryTab {
     const secW = this.makeSection(lt('secWheelTable'));
     const table = document.createElement('div');
     table.className = 'dlab-table';
-    const statRow = `<div class="dlab-trow"><span>Mesh: <b>${stats.meshes}</b></span><span>Tris: <b>${(stats.tris / 1000).toFixed(1)}K</b></span><span>${stats.size.x.toFixed(2)}×${stats.size.y.toFixed(2)}×${stats.size.z.toFixed(2)}m</span></div>`;
+    const statRow = `<div class="dlab-trow"><span>${lt('mesh')}: <b>${stats.meshes}</b></span><span>${lt('tris')}: <b>${(stats.tris / 1000).toFixed(1)}K</b></span><span>${stats.size.x.toFixed(2)}×${stats.size.y.toFixed(2)}×${stats.size.z.toFixed(2)}m</span></div>`;
     const wheelRows = car
-      .getWheelMounts()
+      .inspection.wheelMounts
       .map((m) => {
         const tag = `${m.isFront ? 'F' : 'R'}${m.side < 0 ? 'L' : 'R'}`;
         return `<div class="dlab-trow"><span><b>${tag}</b></span><span>(${m.center[0].toFixed(2)}, ${m.center[1].toFixed(2)}, ${m.center[2].toFixed(2)})</span><span>R=${m.radius.toFixed(3)}m</span></div>`;
@@ -299,84 +288,10 @@ export class SocketMemoryTab {
     secW.appendChild(table);
     container.appendChild(secW);
 
-    // 5. GPU Memory Leak Stress & 15-Combo Audit
-    const secM = this.makeSection(lt('secMemStress'));
-    const stressRow = document.createElement('div');
-    stressRow.className = 'dlab-grid-3';
-
-    const btn100 = document.createElement('button');
-    btn100.type = 'button';
-    btn100.className = 'dlab-btn accent';
-    btn100.textContent = lt('btnStress100');
-    btn100.addEventListener('click', () => {
-      const orig = car.getSpoilerId();
-      car.setSpoiler('gt-carbon');
-      car.setSpoiler('aero-fin');
-      car.setSpoiler(orig);
-      const before = this.host.readMemory();
-      const seq: SpoilerId[] = ['gt-carbon', 'aero-fin', 'stock'];
-      for (let i = 0; i < 100; i++) car.setSpoiler(seq[i % seq.length]);
-      car.setSpoiler(orig);
-      const after = this.host.readMemory();
-      const dG = after.geometries - before.geometries;
-      const dT = after.textures - before.textures;
-      this.stressLog = `[100× 换翼] ΔGEO=${dG >= 0 ? `+${dG}` : dG} · ΔTEX=${dT >= 0 ? `+${dT}` : dT} · ${dG === 0 && dT === 0 ? '✅ PASS' : '⚠ CHECK'}`;
-      this.render(container);
-    });
-
-    const btn25 = document.createElement('button');
-    btn25.type = 'button';
-    btn25.className = 'dlab-btn';
-    btn25.textContent = lt('btnStressCar25');
-    btn25.addEventListener('click', () => {
-      const origIdx = this.host.getSelectedCarIndex();
-      this.host.rebuildShowcase();
-      const before = this.host.readMemory();
-      for (let i = 0; i < 25; i++) this.host.selectCar(i % CAR_SPECS.length);
-      this.host.selectCar(origIdx);
-      const after = this.host.readMemory();
-      const dG = after.geometries - before.geometries;
-      const dT = after.textures - before.textures;
-      this.stressLog = `[25× 换车] ΔGEO=${dG >= 0 ? `+${dG}` : dG} · ΔTEX=${dT >= 0 ? `+${dT}` : dT} · ${dG <= 0 && dT <= 0 ? '✅ PASS' : '⚠ CHECK'}`;
-      this.render(container);
-    });
-
-    const btn15 = document.createElement('button');
-    btn15.type = 'button';
-    btn15.className = 'dlab-btn';
-    btn15.textContent = lt('btnAuditAll15');
-    btn15.addEventListener('click', () => {
-      const origIdx = this.host.getSelectedCarIndex();
-      const before = this.host.readMemory();
-      let passed = 0;
-      const seq: SpoilerId[] = ['stock', 'gt-carbon', 'aero-fin'];
-      for (let ci = 0; ci < CAR_SPECS.length; ci++) {
-        this.host.selectCar(ci);
-        const cur = this.host.getPreview();
-        if (!cur) continue;
-        for (const sp of seq) {
-          cur.setSpoiler(sp);
-          if (cur.getSpoilerId() === sp) passed++;
-        }
-      }
-      this.host.selectCar(origIdx);
-      const after = this.host.readMemory();
-      const dG = after.geometries - before.geometries;
-      const dT = after.textures - before.textures;
-      this.stressLog = `[15 组合巡检] ${passed}/15 OK · ΔGEO=${dG >= 0 ? `+${dG}` : dG} · ΔTEX=${dT >= 0 ? `+${dT}` : dT} · ${passed === 15 && dG <= 0 && dT <= 0 ? '✅ PASS' : '⚠ CHECK'}`;
-      this.render(container);
-    });
-
-    stressRow.append(btn100, btn25, btn15);
-    const logEl = document.createElement('div');
-    logEl.className = 'dlab-info mono';
-    logEl.textContent = this.stressLog || lt('stressReady');
-    secM.append(stressRow, logEl);
-    container.appendChild(secM);
   }
 
   private applyOffset(car: CarModel): void {
-    const slot = car.getSpoilerSlot();
+    const slot = car.inspection.spoiler;
     slot.position.set(this.offsetX, this.offsetY, this.offsetZ);
     slot.scale.setScalar(this.offsetScale);
   }
@@ -393,7 +308,7 @@ export class SocketMemoryTab {
     const group = new THREE.Group();
     group.name = '__devlab_socket_gizmos__';
     const disposables: (THREE.BufferGeometry | THREE.Material)[] = [];
-    const prof = car.getMountProfile();
+    const prof = car.inspection.profile;
 
     const addMarker = (pos: [number, number, number], colorHex: number, size = 0.08): void => {
       const geo = new THREE.OctahedronGeometry(size, 0);
@@ -409,7 +324,7 @@ export class SocketMemoryTab {
     addMarker([-prof.taillights.x, prof.taillights.y, prof.taillights.z], 0xff2244, 0.075);
     addMarker([prof.taillights.x, prof.taillights.y, prof.taillights.z], 0xff2244, 0.075);
     addMarker(prof.hoodCam, 0xfacc15, 0.085);
-    for (const wm of car.getWheelMounts()) addMarker(wm.center, 0x22c55e, 0.095);
+    for (const wm of car.inspection.wheelMounts) addMarker(wm.center, 0x22c55e, 0.095);
 
     car.chassis.add(group);
     this.gizmo = { car, group, disposables };
@@ -421,13 +336,12 @@ export class SocketMemoryTab {
     group.name = '__devlab_bbox_overlay__';
     const disposables: (THREE.BufferGeometry | THREE.Material)[] = [];
 
-    // 1. Physics fixed multi-car collision envelope (2.25m wide x 1.35m tall x 4.55m long) in Magenta
-    const physBoxGeo = new THREE.BoxGeometry(2.25, 1.35, 4.55);
+    const physBoxGeo = new THREE.BoxGeometry(2.25, 1.7, 4.55);
     const physEdges = new THREE.EdgesGeometry(physBoxGeo);
     physBoxGeo.dispose();
     const physMat = new THREE.LineBasicMaterial({ color: 0xf43f5e, toneMapped: false });
     const physLine = new THREE.LineSegments(physEdges, physMat);
-    physLine.position.set(0, 0.68, 0);
+    physLine.position.set(0, 0.85, 0);
     group.add(physLine);
     disposables.push(physEdges, physMat);
 
@@ -504,6 +418,9 @@ export class SocketMemoryTab {
   }
 
   public dispose(): void {
+    this.inspection.cancel();
+    this.wire.clear();
+    this.wired = null;
     if (this.flashedMat) {
       this.flashedMat.emissive.setHex(this.flashedOrigEmissive);
       this.flashedMat.emissiveIntensity = this.flashedOrigIntensity;

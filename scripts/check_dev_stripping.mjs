@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import assert from 'node:assert/strict';
 
 const distDir = path.resolve(process.cwd(), 'dist');
-if (!fs.existsSync(distDir)) {
-  console.error('[FAIL] dist/ directory not found. Run build first.');
-  process.exit(1);
-}
 
 const FORBIDDEN_PATTERNS = [
   '__NEON_APEX_DEV_LAB_SENTINEL__',
@@ -25,6 +25,13 @@ const FORBIDDEN_PATTERNS = [
   'StudioStage',
   'devlab-open',
   'devlab-driving',
+  'getMasterAnalyser', 'setMenuFovOverride', 'getMenuFov', 'menuFovOverride',
+  'getMountProfile', 'getWheelMounts', 'getSpoilerSlot', 'getSpoilerId',
+  'monitorBus', 'studioFov', 'captureOrbit', 'restoreOrbit', '.inspection', 'setPhases',
+  'labFrame', 'previewGraphics', 'testSpec', 'poseRevision', 'cruiseMaxSpeed', 'dlab-',
+  'LabSessionSnapshot', 'ComparisonBar', 'RenderInspection', 'WireframePreview',
+  'auditMounts', '__dev_dyno_flat__', 'launchLiveTestDrive', 'devlabTimescale',
+  'lab-test', 'src/dev/', 'wheelMounts', 'studioTarget', 'studioLocked',
 ];
 
 let totalBytes = 0;
@@ -52,16 +59,30 @@ function walk(dir) {
   }
 }
 
-walk(distDir);
-
-if (violations.length > 0) {
-  console.error('[FAIL] DEV Lab leakage detected in production dist/:');
-  for (const v of violations) {
-    console.error(`  - ${v.file} matched "${v.pat}"`);
+const manifest = path.join(tmpdir(), `neon-apex-${process.pid}.json`);
+try {
+  for (const target of ['taptap', 'android', 'web']) {
+    totalBytes = jsCssBytes = 0;
+    const result = spawnSync(process.execPath, ['node_modules/@rgc/game-kit/dist/cli/index.js', 'build', '--target', target], {
+      env: { ...process.env, APEX_AUDIT_FILE: manifest }, stdio: 'inherit',
+    });
+    assert.equal(result.status, 0, `${target} build failed`);
+    const graph = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    assert.equal(graph.target, target);
+    const modules = graph.chunks.flatMap(c => c.modules);
+    assert.ok(modules.some(id => id.endsWith('/src/game/GameEngine.ts')), 'missing production graph');
+    assert.deepEqual(modules.filter(id => /\/src\/dev\//i.test(id)), []);
+    const entry = graph.chunks.find(c => c.entry && c.modules.some(id => id.endsWith('/src/main.ts')));
+    assert.ok(entry, 'missing game entry');
+    for (const chunk of graph.chunks) {
+      const data = fs.readFileSync(path.join(distDir, chunk.file));
+      assert.equal(createHash('sha256').update(data).digest('hex'), chunk.hash, chunk.file);
+    }
+    walk(distDir);
+    assert.deepEqual(violations, []);
+    const main = fs.statSync(path.join(distDir, entry.file)).size;
+    console.log(`[PASS] ${target}: ${modules.length} modules, 0 src/dev, 0 lab symbols; ${entry.file} ${main} B, dist ${totalBytes} B, text ${jsCssBytes} B`);
   }
-  process.exit(1);
+} finally {
+  if (fs.existsSync(manifest)) fs.unlinkSync(manifest);
 }
-
-const totalMiB = (totalBytes / (1024 * 1024)).toFixed(2);
-const jsCssKiB = (jsCssBytes / 1024).toFixed(1);
-console.log(`[PASS] Zero DEV Lab leakage verified across dist/ (total ${totalMiB} MiB, text assets ${jsCssKiB} KiB)`);

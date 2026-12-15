@@ -380,11 +380,11 @@ export class MenuUI {
     this.updateSelectionReadout();
   }
 
-  public selectRouteExternal(routeId: string): void {
+  public selectRouteExternal(routeId: string, laps?: number): void {
     const metaIdx = this.routeMetas.findIndex((m) => m.route.id === routeId);
     if (metaIdx < 0) return;
     this.selectedRouteIndex = metaIdx;
-    this.selectedLaps = this.routeMetas[metaIdx].route.defaultLaps;
+    this.selectedLaps = laps ?? this.routeMetas[metaIdx].route.defaultLaps;
     const targetMeta = this.routeMetas[metaIdx];
     if (!this.matchesCategory(targetMeta, this.sidebarCategory)) {
       this.sidebarCategory = this.categoryForMeta(targetMeta);
@@ -794,7 +794,10 @@ export class MenuUI {
           this.callbacks.onNotify?.(t('cosmeticLockedMsg', { hint }));
           return;
         }
-        cosmeticManager.equip(pack.id, car.id);
+        if (!cosmeticManager.equip(pack.id, car.id)) {
+          this.callbacks.onNotify?.(t('garageSaveFailed'));
+          return;
+        }
         this.callbacks.onEquipCosmetic(pack.id);
         this.callbacks.onNotify?.(t('cosmeticEquippedMsg', { name: label }));
       });

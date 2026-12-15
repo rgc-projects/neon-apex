@@ -205,8 +205,8 @@ export class CosmeticManagerImpl {
     }
   }
 
-  private save(): void {
-    if (!this.storage) return;
+  private save(): boolean {
+    if (!this.storage) return false;
     try {
       const data: CosmeticStoreV2 = {
         schemaVersion: 2,
@@ -214,13 +214,13 @@ export class CosmeticManagerImpl {
         byCar: { ...this.byCar },
       };
       this.storage.setItem(COSMETIC_STORAGE_KEY_V2, JSON.stringify(data));
+      return true;
     } catch {
-      // Ignore quota failures
+      return false;
     }
   }
 
   private emit(): void {
-    this.save();
     for (const cb of this.listeners) cb();
   }
 
@@ -257,14 +257,16 @@ export class CosmeticManagerImpl {
     }
     const merged = sanitizeLoadout({ ...current, ...patch }, this.unlocked);
     this.byCar[id] = merged;
+    if (!this.save()) {
+      this.byCar[id] = current;
+      return false;
+    }
     this.emit();
     return true;
   }
 
-  public resetLoadout(carId?: string): void {
-    const id = this.resolveCarId(carId);
-    this.byCar[id] = createDefaultLoadout('stock');
-    this.emit();
+  public resetLoadout(carId?: string): boolean {
+    return this.updateLoadout(this.resolveCarId(carId), createDefaultLoadout('stock'));
   }
 
   public getEquippedId(carId?: string): string {
@@ -284,9 +286,7 @@ export class CosmeticManagerImpl {
     if (!this.unlocked.has(packId)) return false;
     const id = this.resolveCarId(carId);
     if (this.byCar[id].packId === packId) return true;
-    this.byCar[id] = { ...this.byCar[id], packId };
-    this.emit();
-    return true;
+    return this.updateLoadout(id, { packId });
   }
 
   /**
@@ -311,10 +311,12 @@ export class CosmeticManagerImpl {
     tryUnlock('emerald-carbon', topMastery >= 2);
     tryUnlock('obsidian-rose', topMastery >= 4 || sectorGolds >= 6);
 
-    if (newlyUnlocked.length > 0 && notify) {
-      this.emit();
-    } else if (newlyUnlocked.length > 0) {
-      this.save();
+    if (newlyUnlocked.length > 0) {
+      if (!this.save()) {
+        for (const id of newlyUnlocked) this.unlocked.delete(id);
+        return [];
+      }
+      if (notify) this.emit();
     }
     return newlyUnlocked;
   }

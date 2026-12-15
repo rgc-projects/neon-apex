@@ -51,37 +51,49 @@ for (const spec of CAR_SPECS) {
     sigs.add(`${vertCount}:${size.x.toFixed(2)}:${size.y.toFixed(2)}:${size.z.toFixed(2)}`);
 
     // Verify dispose is idempotent & releases owned geometries
-    totalDisposedGeos += handle.geometryCount;
-    handle.dispose();
-    handle.dispose();
+    totalDisposedGeos += watchDisposal(handle)();
     assert.equal(handle.group.parent, null);
   }
 
   assert.equal(sigs.size, 3, `${spec.id} must have 3 visually distinct spoiler silhouettes`);
 }
 
-// 3. 100x swap stress loop across all 5 cars
-let activeHandle: ReturnType<typeof buildSpoilerPart> | null = null;
-const root = new THREE.Group();
-for (let i = 0; i < 100; i++) {
-  const spec = CAR_SPECS[i % CAR_SPECS.length];
-  const prof = getModelMountProfile(spec.modelFile);
-  const sp = SPOILERS[i % SPOILERS.length];
-  if (activeHandle) {
-    activeHandle.dispose();
-    activeHandle = null;
-  }
-  activeHandle = buildSpoilerPart(spec, prof, sp, { paintMat, secondaryPaintMat, carbonMat });
-  root.add(activeHandle.group);
-  assert.equal(root.children.length, 1, 'Previous spoiler group must detach on every swap');
+function watchDisposal(handle: ReturnType<typeof buildSpoilerPart>) {
+  const observed = new Map<THREE.BufferGeometry, number>();
+  handle.group.traverse(o => {
+    if (!(o instanceof THREE.Mesh) || observed.has(o.geometry)) return;
+    const geo = o.geometry;
+    observed.set(geo, 0);
+    geo.addEventListener('dispose', () => observed.set(geo, observed.get(geo)! + 1));
+  });
+  return () => {
+    handle.dispose();
+    handle.dispose();
+    assert.equal(observed.size, handle.geometryCount);
+    // PHANTOM stock preserves its factory GLB wing, with no owned geometry.
+    if (handle.spoilerId !== 'stock') assert.ok(observed.size > 0);
+    assert.ok([...observed.values()].every(n => n === 1));
+    return observed.size;
+  };
 }
-activeHandle?.dispose();
-assert.equal(root.children.length, 0);
+
+// 3. Every car runs a full 100 swaps.
+const root = new THREE.Group();
+for (const spec of CAR_SPECS) {
+  const prof = getModelMountProfile(spec.modelFile);
+  for (let i = 0; i < 100; i++) {
+    const handle = buildSpoilerPart(spec, prof, SPOILERS[i % 3], { paintMat, secondaryPaintMat, carbonMat });
+    root.add(handle.group);
+    assert.equal(root.children.length, 1);
+    totalDisposedGeos += watchDisposal(handle)();
+    assert.equal(root.children.length, 0);
+  }
+}
 
 paintMat.dispose();
 secondaryPaintMat.dispose();
 carbonMat.dispose();
 
 console.log(
-  `[PASS] 5 cars × 3 distinct spoilers verified + 100× swap stress test clean (${totalDisposedGeos} geos tracked & disposed)`
+  `[PASS] 5 cars × 3 spoilers + 5 × 100 swaps (${totalDisposedGeos} geometry dispose events)`
 );

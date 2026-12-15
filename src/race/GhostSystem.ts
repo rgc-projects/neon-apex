@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CURRENT_RULESET, RecordKeyParts, RecordView } from '../records/RecordsManager';
+import { CURRENT_RULESET, makeRecordKey, RecordKeyParts, RecordView } from '../records/RecordsManager';
 import { RaceMode, RulesetVersion, TrackDirection } from '../types';
 
 export interface GhostSample {
@@ -37,7 +37,7 @@ export interface GhostRecordingV2 extends GhostRecordKey {
 }
 
 export const GHOST_DB_NAME = 'neon_apex_ghosts_v1';
-export const GHOST_DB_VERSION = 2;
+export const GHOST_DB_VERSION = 3; // v2 payload, indexed by save time
 export const LEGACY_STORE_NAME = 'ghosts';
 export const STORE_NAME_V2 = 'ghosts_v2';
 export const MAX_STORED_GHOSTS = 20;
@@ -64,18 +64,6 @@ export function makeGhostCompositeKey(key: GhostRecordKey): [
   ];
 }
 
-function keysEqual(a: GhostRecordKey, b: GhostRecordKey): boolean {
-  return (
-    a.trackId === b.trackId &&
-    a.routeId === b.routeId &&
-    a.direction === b.direction &&
-    a.mode === b.mode &&
-    Math.round(a.laps) === Math.round(b.laps) &&
-    a.rulesetVersion === b.rulesetVersion &&
-    a.view === b.view
-  );
-}
-
 export function openGhostDb(idbFactory?: IDBFactory | null): Promise<IDBDatabase | null> {
   const factory = idbFactory === undefined ? (typeof indexedDB !== 'undefined' ? indexedDB : null) : idbFactory;
   if (!factory) return Promise.resolve(null);
@@ -87,11 +75,12 @@ export function openGhostDb(idbFactory?: IDBFactory | null): Promise<IDBDatabase
         if (!db.objectStoreNames.contains(LEGACY_STORE_NAME)) {
           db.createObjectStore(LEGACY_STORE_NAME, { keyPath: 'routeId' });
         }
-        if (!db.objectStoreNames.contains(STORE_NAME_V2)) {
-          db.createObjectStore(STORE_NAME_V2, {
+        const store = db.objectStoreNames.contains(STORE_NAME_V2)
+          ? req.transaction!.objectStore(STORE_NAME_V2)
+          : db.createObjectStore(STORE_NAME_V2, {
             keyPath: ['trackId', 'routeId', 'direction', 'mode', 'laps', 'rulesetVersion', 'view'],
           });
-        }
+        if (!store.indexNames.contains('updatedAt')) store.createIndex('updatedAt', 'updatedAt');
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null);
@@ -102,7 +91,7 @@ export function openGhostDb(idbFactory?: IDBFactory | null): Promise<IDBDatabase
 }
 
 /**
- * Loads a v2 ghost matching the exact composite key and optional `expectedRunId`.
+ * Loads a v2 ghost matching the exact composite key and required `expectedRunId`.
  * Falls back to legacy v1 `ghosts` ONLY if `legacyExpectedTimeSec` provably matches
  * the legacy recording's totalTime within 50ms (prevents mismatched lap/mode playback).
  */
@@ -114,6 +103,8 @@ export async function loadGhostRecordingV2(
     idbFactory?: IDBFactory | null;
   }
 ): Promise<GhostRecordingV2 | null> {
+  const runId = options?.expectedRunId;
+  if (!runId) return null;
   const db = await openGhostDb(options?.idbFactory);
   if (!db) return null;
 
@@ -128,7 +119,7 @@ export async function loadGhostRecordingV2(
           resolve(null);
           return;
         }
-        if (options?.expectedRunId && val.runId !== options.expectedRunId) {
+        if (val.runId !== runId) {
           resolve(null);
           return;
         }
@@ -147,7 +138,8 @@ export async function loadGhostRecordingV2(
 
   // Safe, provable fallback to read-only legacy v1 store
   const legacyTime = options?.legacyExpectedTimeSec;
-  if (legacyTime == null || !Number.isFinite(legacyTime) || !db.objectStoreNames.contains(LEGACY_STORE_NAME)) {
+  if (runId !== `legacy_race_${makeRecordKey(key)}` || legacyTime == null ||
+      !Number.isFinite(legacyTime) || !db.objectStoreNames.contains(LEGACY_STORE_NAME)) {
     db.close();
     return null;
   }
@@ -167,7 +159,7 @@ export async function loadGhostRecordingV2(
           resolve({
             ...key,
             laps: Math.max(1, Math.round(key.laps)),
-            runId: options?.expectedRunId ?? `legacy_ghost_${key.routeId}`,
+            runId,
             totalTime: leg.totalTime,
             carId: leg.carId || 'legacy',
             tuningId: 'stock',
@@ -209,19 +201,22 @@ export async function saveGhostRecordingV2(
       const store = tx.objectStore(STORE_NAME_V2);
       store.put(normalized);
 
-      const allReq = store.getAll();
-      allReq.onsuccess = () => {
-        const list = (allReq.result as GhostRecordingV2[]) || [];
-        if (list.length > MAX_STORED_GHOSTS) {
-          list.sort((a, b) => (a.updatedAt ?? 0) - (b.updatedAt ?? 0));
-          const excess = list.length - MAX_STORED_GHOSTS;
-          for (let i = 0; i < excess; i++) {
-            const candidate = list[i];
-            if (!keysEqual(candidate, normalized)) {
-              store.delete(makeGhostCompositeKey(candidate));
-            }
+      const count = store.count();
+      count.onsuccess = () => {
+        let excess = count.result - MAX_STORED_GHOSTS;
+        if (excess <= 0) return;
+        const savedKey = makeGhostCompositeKey(normalized);
+        const oldest = store.index('updatedAt').openKeyCursor();
+        oldest.onsuccess = () => {
+          const cursor = oldest.result;
+          if (!cursor) return tx.abort();
+          // A clock rollback can put the new PB first. Skip it without consuming the quota.
+          if ((cursor.primaryKey as IDBValidKey[]).some((v, i) => v !== savedKey[i])) {
+            store.delete(cursor.primaryKey);
+            excess--;
           }
-        }
+          if (excess > 0) cursor.continue();
+        };
       };
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => resolve(false);
@@ -263,15 +258,26 @@ export class GhostRecorder {
   private readonly packed: number[] = [];
   private nextSampleTime = 0;
   private capped = false;
+  private frozen = false;
 
   public reset(): void {
     this.packed.length = 0;
     this.nextSampleTime = 0;
     this.capped = false;
+    this.frozen = false;
+  }
+
+  public freeze(time: number, pos: THREE.Vector3, quat: THREE.Quaternion): void {
+    if (this.frozen) return;
+    // A sector finish may interpolate to just before this step's regular sample.
+    const end = Math.round(time * 1000) / 1000;
+    while (this.packed.length && this.packed[this.packed.length - 8] >= end) this.packed.length -= 8;
+    this.capture(time, pos, quat, true);
+    this.frozen = true;
   }
 
   public capture(raceTime: number, pos: THREE.Vector3, quat: THREE.Quaternion, force = false): void {
-    if (this.capped) return;
+    if (this.capped || this.frozen) return;
     if (!force && raceTime < this.nextSampleTime) return;
     if (this.packed.length / 8 >= MAX_SAMPLES_PER_RUN) {
       this.capped = true;

@@ -4,6 +4,8 @@ import { i18n } from '../i18n/i18n';
 import { CarSpec } from '../types';
 import { lt } from './LabI18n';
 import { DevHostContext } from './LabTypes';
+import { LabSession, LabSessionSnapshot } from './LabSession';
+import { ComparisonBar } from './ComparisonBar';
 import { StudioBackdropMode, StudioStage } from './StudioStage';
 import { PhysicsDynoTab } from './tabs/PhysicsDynoTab';
 import { SceneLightTab } from './tabs/SceneLightTab';
@@ -26,8 +28,9 @@ body.devlab-open #garage-overlay {
 
 #dev-apex-lab-pill {
   position: fixed;
-  left: 14px;
-  bottom: 14px;
+  left: 42%;
+  transform: translateX(-50%);
+  top: calc(12px + env(safe-area-inset-top));
   z-index: 9400;
   display: inline-flex;
   align-items: center;
@@ -43,7 +46,7 @@ body.devlab-open #garage-overlay {
   transition: transform 0.14s ease, border-color 0.14s ease;
 }
 #dev-apex-lab-pill:hover {
-  transform: translateY(-1px);
+  transform: translate(-50%, -1px);
   border-color: #7dd3fc;
   color: #ffffff;
 }
@@ -54,12 +57,16 @@ body.devlab-open #garage-overlay {
   color: #fde047;
   font: 800 10px/1 ui-monospace, Consolas, monospace;
 }
+body.in-race #dev-apex-lab-pill,
+body.garage-open #dev-apex-lab-pill,
+#dev-apex-lab-pill:disabled,
 body.devlab-open #dev-apex-lab-pill,
 body.devlab-driving #dev-apex-lab-pill {
   display: none;
 }
 
 #dev-apex-lab-panel {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   position: fixed;
   inset: 0;
   z-index: 9500;
@@ -145,6 +152,9 @@ body.devlab-driving #dev-apex-lab-pill {
 }
 .dlab-metrics b { color: #38bdf8; }
 
+.dlab-compare { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)) 91px; gap:3px; padding:6px; }
+.dlab-compare .dlab-btn { padding:6px 1px; letter-spacing:0; }
+.dlab-btn:disabled { opacity:.45; cursor:default; }
 .dlab-workspace {
   flex: 1;
   min-height: 0;
@@ -433,6 +443,28 @@ body.devlab-driving #dev-apex-lab-pill {
 .dlab-live-gg { width: 100%; height: auto; border-radius: 8px; background: #040710; border: 1px solid rgba(148,163,184,0.2); }
 .dlab-live-nums { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; font: 700 10.5px/1.2 ui-monospace, monospace; color: #cbd5e1; }
 .dlab-live-nums b { color: #34d399; }
+@media (max-width: 1320px) {
+  .dlab-stage-hint { display:none; }
+}
+@media (max-width: 759px) and (orientation: portrait) {
+  #dev-apex-lab-pill { left: 50%; top: calc(58px + env(safe-area-inset-top)); }
+  .dlab-workspace { flex-direction:column-reverse; }
+  .dlab-sidebar { height:47vh; max-width:none; width:100%; }
+  .dlab-topbar { padding:4px 6px; }
+  .dlab-brand { display:none; }
+  .dlab-top-tools { gap:3px; }
+  .dlab-stage-bar { left:5px; right:5px; bottom:4px; padding:4px; gap:3px; justify-content:center; }
+  .dlab-stage-bar .dlab-btn { padding:5px; }
+  .dlab-compare .dlab-btn { font-size:10px; }
+}
+@media (max-height: 540px) {
+  #dev-apex-lab-pill { left:38%; top:calc(6px + env(safe-area-inset-top)); padding:6px 8px; }
+  .dlab-stage-bar { left:6px; bottom:5px; }
+  .dlab-topbar { padding:4px 8px; }
+  .dlab-brand { display:none; }
+  .dlab-top-tools { gap:4px; }
+  #dev-apex-live-hud { width:165px; top:48px; }
+}
 `;
 
 let activeCleanup: (() => void) | null = null;
@@ -471,11 +503,30 @@ export function mountDevApexLab(host: DevHostContext): () => void {
 
   const studioStage = new StudioStage(host);
   const vehicleTab = new VehicleLabTab(host);
-  const socketTab = new SocketMemoryTab(host, () => syncTopBarButtons());
+  const socketTab = new SocketMemoryTab(host, () => vehicleTab.applyDraftToCar(), () => syncTopBarButtons());
   const vfxAudioTab = new VfxAudioStudioTab(host, (pose) => {
     vehicleTab.applyExternalPose(pose);
   });
-  const sceneTab = new SceneLightTab(host);
+  const sceneTab = new SceneLightTab(host, idx => {
+    const mode = studioStage.getMode();
+    studioStage.setMode('track');
+    host.selectTrack(idx);
+    studioStage.setMode(mode);
+  });
+  const session = new LabSession(host, studioStage, vehicleTab, sceneTab);
+  let entry: LabSessionSnapshot | null = null;
+  let driving: LabSessionSnapshot | null = null;
+  const comparison = new ComparisonBar(host, session, studioStage, () => renderShell(), () => {
+    socketTab.dispose();
+    vfxAudioTab.dispose();
+    const previous = timeScale;
+    timeScale = 0;
+    document.body.dataset.devlabTimescale = '0';
+    return () => {
+      timeScale = previous;
+      document.body.dataset.devlabTimescale = String(previous);
+    };
+  });
 
   let isOpen = false;
   let isLiveDriving = false;
@@ -483,8 +534,6 @@ export function mountDevApexLab(host: DevHostContext): () => void {
   let activeTab: LabTabId = 'vehicle';
   let timeScale = 1.0;
   let singleStepPending = false;
-  let rafId = 0;
-  let liveRafId = 0;
   let lastTick = performance.now();
   let metricsAccum = 0;
   let framesCount = 0;
@@ -497,11 +546,16 @@ export function mountDevApexLab(host: DevHostContext): () => void {
   const curVel = new THREE.Vector3();
   const accelVec = new THREE.Vector3();
   let prevLivePosValid = false;
+  let prevDt = 0;
+  let previousRacer: ReturnType<DevHostContext['getPlayerRacer']> = null;
+  let poseRevision: number | undefined;
   const prevLivePos = new THREE.Vector3();
   let liveGgCanvas: HTMLCanvasElement | null = null;
   let liveNumsEl: HTMLElement | null = null;
 
   const startLiveTestDrive = (patch: Partial<CarSpec>, label: string): void => {
+    if (host.getState() !== 'MENU' || !isOpen || socketTab.busy) return;
+    driving = session.capture();
     setOpen(false);
     isLiveDriving = true;
     liveDriveLabel = label;
@@ -510,25 +564,11 @@ export function mountDevApexLab(host: DevHostContext): () => void {
     host.launchLiveTestDrive(patch);
     renderLiveHud();
     liveHud.classList.remove('hidden');
-    let lastLive = performance.now();
-    const tickLive = (now: number) => {
-      if (!isLiveDriving) return;
-      const dt = Math.max(0.004, Math.min(0.05, (now - lastLive) / 1000));
-      lastLive = now;
-      if (host.getState() === 'MENU') {
-        stopLiveTestDrive(false);
-        return;
-      }
-      updateLiveGgHud(dt);
-      liveRafId = requestAnimationFrame(tickLive);
-    };
-    liveRafId = requestAnimationFrame(tickLive);
   };
 
   const stopLiveTestDrive = (reopenLab: boolean): void => {
     if (!isLiveDriving) return;
     isLiveDriving = false;
-    cancelAnimationFrame(liveRafId);
     document.body.classList.remove('devlab-driving');
     liveHud.classList.add('hidden');
     if (host.getState() !== 'MENU') {
@@ -536,7 +576,12 @@ export function mountDevApexLab(host: DevHostContext): () => void {
     }
     if (reopenLab) {
       setOpen(true);
+    } else if (entry) {
+      session.restore(entry, true);
+      vehicleTab.dispose();
+      entry = null;
     }
+    driving = null;
   };
 
   const renderLiveHud = (): void => {
@@ -556,7 +601,11 @@ export function mountDevApexLab(host: DevHostContext): () => void {
     const r = host.getPlayerRacer();
     if (!r || !liveGgCanvas || !liveNumsEl) return;
 
-    if (!prevLivePosValid) {
+    if (!prevLivePosValid || previousRacer !== r || poseRevision !== r.poseRevision || dt <= 0 ||
+        r.worldPos.distanceToSquared(prevLivePos) > Math.pow(3 + 190 * dt, 2)) {
+      poseRevision = r.poseRevision;
+      previousRacer = r;
+      prevDt = 0;
       prevLivePos.copy(r.worldPos);
       prevVel.set(0, 0, 0);
       prevLivePosValid = true;
@@ -565,8 +614,11 @@ export function mountDevApexLab(host: DevHostContext): () => void {
 
     curVel.copy(r.worldPos).sub(prevLivePos).divideScalar(dt);
     prevLivePos.copy(r.worldPos);
-    accelVec.copy(curVel).sub(prevVel).divideScalar(dt);
+    accelVec.copy(curVel).sub(prevVel).divideScalar((dt + prevDt) / 2);
     prevVel.copy(curVel);
+    const ready = prevDt > 0;
+    prevDt = dt;
+    if (!ready) return;
 
     // Project kinematic acceleration onto car local Right (Lat G) & Forward (Lon G)
     const latG = THREE.MathUtils.clamp(accelVec.dot(r.worldRight) / 9.81, -3.5, 3.5);
@@ -614,10 +666,10 @@ export function mountDevApexLab(host: DevHostContext): () => void {
 
     const slipDeg = Math.round(Math.abs((r.visualSlipAngle * 180) / Math.PI));
     liveNumsEl.innerHTML = `
-      <span>SPD <b>${Math.round(r.speed * 3.6)}</b></span>
-      <span>SLIP <b>${slipDeg}°</b></span>
-      <span>LAT <b>${latG.toFixed(2)}G</b></span>
-      <span>LON <b>${lonG.toFixed(2)}G</b></span>
+      <span>${lt('speed')} <b>${Math.round(r.speed * 3.6)}</b></span>
+      <span>${lt('slip')} <b>${slipDeg}°</b></span>
+      <span>${lt('lat')} <b>${latG.toFixed(2)}G</b></span>
+      <span>${lt('lon')} <b>${lonG.toFixed(2)}G</b></span>
     `;
   };
 
@@ -629,6 +681,8 @@ export function mountDevApexLab(host: DevHostContext): () => void {
     const h = Math.max(1, window.innerHeight);
     if (isOpen && w >= 900) {
       cam.setViewOffset(w, h, -386 * 0.5, 0, w, h);
+    } else if (isOpen && w < 760 && h > w) {
+      cam.setViewOffset(w, h, 0, h * 0.13, w, h);
     } else {
       cam.clearViewOffset();
     }
@@ -652,7 +706,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
     const mem = host.readMemory();
     const calls = host.readCalls();
     const trisK = Math.round(host.readTriangles() / 1000);
-    const curFov = Math.round(host.cameraController.getMenuFov());
+    const curFov = Math.round(host.cameraController.camera.fov);
 
     root.innerHTML = `
       <header class="dlab-topbar">
@@ -662,14 +716,14 @@ export function mountDevApexLab(host: DevHostContext): () => void {
         </div>
         <div class="dlab-top-tools">
           <div id="dlab-metrics" class="dlab-metrics">
-            <span>FPS <b>60</b></span>
-            <span>DC <b>${calls}</b></span>
+            <span>${lt('fps')} <b>—</b></span>
+            <span>${lt('calls')} <b>${calls}</b></span>
             <span>△<b>${trisK}K</b></span>
-            <span>GEO <b>${mem.geometries}</b></span>
-            <span>TEX <b>${mem.textures}</b></span>
+            <span>${lt('geo')} <b>${mem.geometries}</b></span>
+            <span>${lt('tex')} <b>${mem.textures}</b></span>
           </div>
 
-          <div class="dlab-pill-group" title="Time Scale">
+          <div class="dlab-pill-group" title="${lt('timeScale')}">
             <button data-ts="0" class="dlab-btn ${timeScale === 0 ? 'active' : ''}" type="button">⏸</button>
             <button id="dlab-step-frame" class="dlab-btn" type="button">⏭</button>
             <button data-ts="0.1" class="dlab-btn ${timeScale === 0.1 ? 'active' : ''}" type="button">0.1×</button>
@@ -678,7 +732,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
             <button data-ts="1" class="dlab-btn ${timeScale === 1 ? 'active' : ''}" type="button">1×</button>
           </div>
 
-          <div class="dlab-pill-group" title="Studio Backdrop">
+          <div class="dlab-pill-group" title="${lt('backdrop')}">
             <button data-bg="track" class="dlab-btn ${bgMode === 'track' ? 'active' : ''}" type="button">${lt('stageTrack')}</button>
             <button data-bg="dark" class="dlab-btn ${bgMode === 'dark' ? 'active' : ''}" type="button">${lt('stageDark')}</button>
             <button data-bg="light" class="dlab-btn ${bgMode === 'light' ? 'active' : ''}" type="button">${lt('stageLight')}</button>
@@ -725,6 +779,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
 
     metricsEl = root.querySelector('#dlab-metrics');
     bodyEl = root.querySelector('#dlab-body');
+    comparison.render(root.querySelector('.dlab-sidebar')!);
 
     root.querySelectorAll<HTMLButtonElement>('[data-ts]').forEach((b) => {
       b.addEventListener('click', () => {
@@ -745,6 +800,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
         const next = b.dataset.bg as StudioBackdropMode;
         if (next) {
           studioStage.setMode(next);
+          sceneTab.syncFromCurrentScene();
           renderShell();
         }
       });
@@ -779,6 +835,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
       btn.addEventListener('click', () => {
         const next = btn.dataset.tab as LabTabId;
         if (next && next !== activeTab) {
+          if (activeTab === 'socket') socketTab.clearWireframe();
           activeTab = next;
           renderShell();
         }
@@ -797,7 +854,9 @@ export function mountDevApexLab(host: DevHostContext): () => void {
     fovSlider?.addEventListener('input', () => {
       const v = Number(fovSlider.value);
       if (fovVal) fovVal.textContent = `${v}°`;
-      host.cameraController.setMenuFovOverride(v);
+      host.cameraController.studioFov = v;
+      host.cameraController.camera.fov = v;
+      host.cameraController.camera.updateProjectionMatrix();
     });
 
     renderActiveTab();
@@ -812,38 +871,52 @@ export function mountDevApexLab(host: DevHostContext): () => void {
     else sceneTab.render(bodyEl);
   };
 
-  const loop = (now: number): void => {
-    if (!isOpen) return;
-    const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTick) / 1000));
+  const loop = (rawDt: number, now: number): void => {
+    const state = host.getState();
+    if (pill.disabled !== (state !== 'MENU')) pill.disabled = state !== 'MENU';
+    if (isLiveDriving) {
+      if (state === 'MENU') stopLiveTestDrive(false);
+      else if (state === 'RACING') updateLiveGgHud(rawDt);
+      else prevLivePosValid = false;
+      return;
+    }
+    if (!isOpen || state !== 'MENU') return;
+    metricsAccum += (now - lastTick) / 1000;
     lastTick = now;
 
     const simDt = singleStepPending ? 1 / 60 : rawDt * timeScale;
     if (singleStepPending) {
       singleStepPending = false;
       host.particles.update(simDt);
+      host.setTime(host.getTime() + simDt);
     }
 
-    vfxAudioTab.tick(simDt);
-    vehicleTab.tick(simDt, vfxAudioTab.getForcedBoostIntensity());
+    if (!socketTab.busy) {
+      vfxAudioTab.tick(simDt);
+      vehicleTab.tick(simDt, vfxAudioTab.getForcedBoostIntensity());
+    }
     socketTab.tick(rawDt);
 
-    metricsAccum += rawDt;
     framesCount += 1;
     if (metricsAccum >= 0.4 && metricsEl) {
       const fps = Math.round(framesCount / metricsAccum);
       const mem = host.readMemory();
       const calls = host.readCalls();
       const trisK = Math.round(host.readTriangles() / 1000);
-      metricsEl.innerHTML = `<span>FPS <b>${fps}</b></span><span>DC <b>${calls}</b></span><span>△<b>${trisK}K</b></span><span>GEO <b>${mem.geometries}</b></span><span>TEX <b>${mem.textures}</b></span>`;
+      metricsEl.innerHTML = `<span>${lt('fps')} <b>${fps}</b></span><span>${lt('calls')} <b>${calls}</b></span><span>△<b>${trisK}K</b></span><span>${lt('geo')} <b>${mem.geometries}</b></span><span>${lt('tex')} <b>${mem.textures}</b></span>`;
       metricsAccum = 0;
       framesCount = 0;
     }
 
-    rafId = requestAnimationFrame(loop);
   };
 
   const setOpen = (open: boolean): void => {
-    if (isOpen === open) return;
+    if (isOpen === open || (open && (host.getState() !== 'MENU' || isLiveDriving || !host.getPreview()))) return;
+    if (open) {
+      host.closeGarage();
+      entry ??= session.capture();
+    }
+    document.getElementById('menu-overlay')?.toggleAttribute('inert', open);
     isOpen = open;
     root.classList.toggle('hidden', !open);
     document.body.classList.toggle('devlab-open', open);
@@ -854,28 +927,35 @@ export function mountDevApexLab(host: DevHostContext): () => void {
       document.body.dataset.devlabTimescale = '1';
       host.cameraController.setGarageFocus(true);
       host.cameraController.setMenuAutoRotate(false);
+      if (driving) session.restore(driving);
       syncStageCenterOffset();
       sceneTab.syncFromCurrentScene();
       renderShell();
       lastTick = performance.now();
       metricsAccum = 0;
       framesCount = 0;
-      rafId = requestAnimationFrame(loop);
     } else {
-      cancelAnimationFrame(rafId);
+      singleStepPending = false;
       delete document.body.dataset.devlabTimescale;
       vfxAudioTab.dispose();
       socketTab.dispose();
       studioStage.dispose();
       sceneTab.dispose();
+      if (driving) {
+        host.restoreGraphics();
+        host.cameraController.camera.clearViewOffset();
+        host.cameraController.studioFov = undefined;
+        host.cameraController.studioLocked = false;
+      } else if (entry) {
+        session.restore(entry, true);
+        entry = null;
+      }
       vehicleTab.dispose();
-      host.cameraController.setMenuFovOverride(null);
-      host.cameraController.camera.clearViewOffset();
-      host.cameraController.setGarageFocus(false);
-      host.cameraController.setMenuAutoRotate(true);
     }
   };
 
+  host.onFrame(loop);
+  pill.disabled = host.getState() !== 'MENU';
   pill.addEventListener('click', () => setOpen(true));
   renderFab();
 
@@ -891,13 +971,13 @@ export function mountDevApexLab(host: DevHostContext): () => void {
   });
 
   const onKeyDown = (e: KeyboardEvent): void => {
+    if (isOpen && e.target instanceof HTMLInputElement && e.code.startsWith('Arrow')) {
+      e.stopPropagation();
+      return;
+    }
     if (e.code === 'F9') {
       e.preventDefault();
-      if (isLiveDriving) {
-        stopLiveTestDrive(true);
-      } else {
-        setOpen(!isOpen);
-      }
+      if (!e.repeat && host.getState() === 'MENU' && !isLiveDriving) setOpen(!isOpen);
     } else if (e.code === 'Escape' && isOpen) {
       e.preventDefault();
       e.stopPropagation();
@@ -914,6 +994,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
   window.addEventListener('keydown', onKeyDown, true);
 
   const cleanup = (): void => {
+    host.onFrame();
     stopLiveTestDrive(false);
     setOpen(false);
     unsubLang();

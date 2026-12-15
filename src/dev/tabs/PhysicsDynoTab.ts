@@ -33,6 +33,7 @@ interface DynoCurveResult {
   v400m: number;
   brake200Dist: number;
   yaw250msDeg: number;
+  yaw: number[];
 }
 
 const KIT_PRESETS: Record<KitPresetId, TuningMulState> = {
@@ -84,6 +85,7 @@ function getFlatDynoSpline(): TrackSpline {
   pts.push({ x: 0, y: 0, z: 0 });
   pts.push({ x: 0, y: 0, z: -L * 0.33 });
   pts.push({ x: 0, y: 0, z: -L * 0.66 });
+  pts.push({ x: 0, y: 0, z: -L * 0.95 });
   pts.push({ x: 0, y: 0, z: -L });
   pts.push({ x: R * 0.5, y: 0, z: -L - R * 0.7 });
   pts.push({ x: R, y: 0, z: -L });
@@ -93,8 +95,8 @@ function getFlatDynoSpline(): TrackSpline {
 
   const cfg: TrackConfig = {
     id: '__dev_dyno_flat__',
-    name: 'DYNO FLAT',
-    nameZh: '测功平直道',
+    name: lt('dynoFlat', false),
+    nameZh: lt('dynoFlat', true),
     theme: 'city',
     difficulty: 'MEDIUM',
     description: '',
@@ -129,13 +131,12 @@ function makeDummyModel(): CarModel {
   } as unknown as CarModel;
 }
 
-function runHeadlessDyno(spec: CarSpec, label: string, color: string): DynoCurveResult {
+export function runHeadlessDyno(spec: CarSpec, label: string, color: string): DynoCurveResult {
   const spline = getFlatDynoSpline();
   const dt = 1 / 60;
   const zeroIn: InputState = { throttle: false, brake: false, left: false, right: false, drift: false, nitro: false };
   const gasIn: InputState = { ...zeroIn, throttle: true };
   const brakeIn: InputState = { ...zeroIn, brake: true };
-  const steerIn: InputState = { ...zeroIn, throttle: true, right: true };
 
   // 1. Acceleration Pull (0 -> 6.5s, 390 ticks @ 60Hz, no nitro, no assist)
   const r = new RacerPhysics({
@@ -149,7 +150,7 @@ function runHeadlessDyno(spec: CarSpec, label: string, color: string): DynoCurve
   });
   r.steeringAssist = 'manual';
   r.speedAssist = false;
-  r.placeAtDistance(spline, 10, 0);
+  r.placeAtDistance(spline, 500, 0);
 
   const samplesKmh: number[] = [0];
   let t100: number | null = null;
@@ -207,7 +208,11 @@ function runHeadlessDyno(spec: CarSpec, label: string, color: string): DynoCurve
   });
   rb.steeringAssist = 'manual';
   rb.speedAssist = false;
-  rb.placeAtDistance(spline, 10, 0);
+  rb.placeAtDistance(spline, 500, 0);
+  for (let i = 0; i < 60; i++) {
+    rb.speed = 200 / 3.6;
+    rb.step(dt, zeroIn, spline, 1);
+  }
   rb.speed = 200 / 3.6;
   let brakeDist = 0;
   let prevB = rb.speed;
@@ -224,23 +229,20 @@ function runHeadlessDyno(spec: CarSpec, label: string, color: string): DynoCurve
   }
 
   // 3. 0.25s Turn-In Yaw Response at 60 m/s
-  const rs = new RacerPhysics({
-    id: 'dyno-s',
-    name: 'DYNO-S',
-    spec,
-    model: makeDummyModel(),
-    isPlayer: true,
-    colorHex: color,
-    totalLaps: 1,
+  const yaw = [-1, 0, 1].map(side => {
+    const steerIn = { ...gasIn, left: side < 0, right: side > 0 };
+    const rs = new RacerPhysics({
+      id: 'dyno-s', name: 'DYNO-S', spec, model: makeDummyModel(),
+      isPlayer: true, colorHex: color, totalLaps: 1,
+    });
+    rs.steeringAssist = 'manual';
+    rs.speedAssist = false;
+    rs.placeAtDistance(spline, 500, 0);
+    rs.speed = 60;
+    for (let tick = 0; tick < 15; tick++) rs.step(dt, steerIn, spline, 1.0);
+    return rs.yawOffset * 180 / Math.PI;
   });
-  rs.steeringAssist = 'manual';
-  rs.speedAssist = false;
-  rs.placeAtDistance(spline, 10, 0);
-  rs.speed = 60;
-  for (let tick = 0; tick < 15; tick++) {
-    rs.step(dt, steerIn, spline, 1.0);
-  }
-  const yaw250msDeg = Math.abs((rs.yawOffset * 180) / Math.PI);
+  const yaw250msDeg = Math.abs(yaw[2]);
 
   return {
     label,
@@ -255,6 +257,7 @@ function runHeadlessDyno(spec: CarSpec, label: string, color: string): DynoCurve
     v400m,
     brake200Dist: brakeDist,
     yaw250msDeg,
+    yaw,
   };
 }
 
@@ -275,7 +278,7 @@ export class PhysicsDynoTab {
   private buildPatchedSpec(base: CarSpec): CarSpec {
     return {
       ...base,
-      maxSpeed: base.maxSpeed * this.mul.cruiseMul,
+      cruiseMaxSpeed: base.maxSpeed * this.mul.cruiseMul,
       acceleration: base.acceleration * this.mul.accelMul,
       handling: base.handling * this.mul.handlingMul,
       driftControl: base.driftControl * this.mul.driftControlMul,
@@ -289,10 +292,10 @@ export class PhysicsDynoTab {
     const base = CAR_SPECS[this.host.getSelectedCarIndex()] ?? CAR_SPECS[0];
     this.lastCarId = base.id;
     this.mode = 'compare';
-    this.stockResult = runHeadlessDyno(base, i18n.isZh ? '原厂 Stock' : 'Stock', '#94a3b8');
+    this.stockResult = runHeadlessDyno(base, lt('kitStock'), '#94a3b8');
     this.tunedResult = runHeadlessDyno(
       this.buildPatchedSpec(base),
-      i18n.isZh ? '当前调校' : 'Current',
+      lt('tuned'),
       '#00f2ff'
     );
   }
@@ -406,10 +409,10 @@ export class PhysicsDynoTab {
         ['0–100 km/h', `${t.t100?.toFixed(3) ?? '—'}s`, fmtDelta(t.t100, s.t100, true, 's')],
         ['0–200 km/h', `${t.t200?.toFixed(3) ?? '—'}s`, fmtDelta(t.t200, s.t200, true, 's')],
         ['0–300 km/h', `${t.t300?.toFixed(3) ?? '—'}s`, fmtDelta(t.t300, s.t300, true, 's')],
-        ['300m / 尾速', `${t.t300m?.toFixed(3) ?? '—'}s · ${t.v300m.toFixed(1)}`, fmtDelta(t.v300m, s.v300m, false, '')],
-        ['400m / 尾速', `${t.t400m?.toFixed(3) ?? '—'}s · ${t.v400m.toFixed(1)}`, fmtDelta(t.v400m, s.v400m, false, '')],
-        ['200→0 制动', `${t.brake200Dist.toFixed(2)}m`, fmtDelta(t.brake200Dist, s.brake200Dist, true, 'm')],
-        ['0.25s 转向角', `${t.yaw250msDeg.toFixed(2)}°`, fmtDelta(t.yaw250msDeg, s.yaw250msDeg, false, '°')],
+        [`300m · ${lt('trap')}`, `${t.t300m?.toFixed(3) ?? '—'}s · ${t.v300m.toFixed(1)}`, fmtDelta(t.v300m, s.v300m, false, '')],
+        [`400m · ${lt('trap')}`, `${t.t400m?.toFixed(3) ?? '—'}s · ${t.v400m.toFixed(1)}`, fmtDelta(t.v400m, s.v400m, false, '')],
+        [lt('braking'), `${t.brake200Dist.toFixed(2)}m`, fmtDelta(t.brake200Dist, s.brake200Dist, true, 'm')],
+        [lt('turnIn'), t.yaw.map(v => v.toFixed(2) + '°').join(' · '), fmtDelta(t.yaw250msDeg, s.yaw250msDeg, false, '°')],
       ];
       table.innerHTML = rows
         .map(([k, v, d]) => `<div class="dlab-trow"><span>${k}</span><span><b>${v}</b></span><span>${d}</span></div>`)
@@ -423,6 +426,10 @@ export class PhysicsDynoTab {
         .join('');
     }
     secDyno.appendChild(table);
+    const baseline = document.createElement('div');
+    baseline.className = 'dlab-info';
+    baseline.textContent = lt('baseline');
+    secDyno.appendChild(baseline);
 
     // 4. One-Click Live Test Drive with GG Telemetry HUD!
     const driveBtn = document.createElement('button');
@@ -432,7 +439,7 @@ export class PhysicsDynoTab {
     driveBtn.textContent = lt('btnDriveLive');
     driveBtn.addEventListener('click', () => {
       const patched = this.buildPatchedSpec(base);
-      const label = `${base.name} · ${this.kit.toUpperCase()} (${Math.round(this.mul.cruiseMul * 100)}% SPD / ${Math.round(this.mul.handlingMul * 100)}% HND)`;
+      const label = `${base.name} · ${kits.find(([id]) => id === this.kit)?.[1]} · ${lt('lblCruiseMul')} ${Math.round(this.mul.cruiseMul * 100)}%`;
       this.onStartLiveDrive(patched, label);
     });
     secDyno.appendChild(driveBtn);
@@ -497,9 +504,9 @@ export class PhysicsDynoTab {
       drawCurve(this.stockResult, true);
       drawCurve(this.tunedResult, false);
       ctx.fillStyle = '#94a3b8';
-      ctx.fillText(`--- ${this.stockResult.label}`, padL + 10, padT + 18);
+      ctx.fillText(`--- ${lt('kitStock')}`, padL + 10, padT + 18);
       ctx.fillStyle = '#00f2ff';
-      ctx.fillText(`─── ${this.tunedResult.label}`, padL + 180, padT + 18);
+      ctx.fillText(`─── ${lt('tuned')}`, padL + 180, padT + 18);
     } else {
       this.fiveCarResults.forEach((r) => drawCurve(r, false));
     }

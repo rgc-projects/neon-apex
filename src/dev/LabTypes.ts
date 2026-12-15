@@ -3,7 +3,7 @@ import { AudioEngine } from '../audio/AudioEngine';
 import { CameraController } from '../camera/CameraController';
 import { GraphicsSettings } from '../settings/SettingsManager';
 import { TrackSpline } from '../track/TrackSpline';
-import { CarSpec, GameState } from '../types';
+import { CarSpec, GameState, RaceRouteDef } from '../types';
 import { CarModel } from '../vehicle/CarModel';
 import { RacerPhysics } from '../vehicle/CarPhysics';
 import { ParticleSystem } from '../vfx/ParticleSystem';
@@ -16,6 +16,14 @@ export interface LabMemorySnapshot {
 }
 
 export interface DevHostContext {
+  onFrame: (callback?: (dt: number, now: number) => void) => void;
+  renderFrame: () => void;
+  getTime: () => number;
+  setTime: (time: number) => void;
+  getRoute: () => { route: RaceRouteDef; laps: number };
+  restoreRoute: (route: RaceRouteDef, laps: number) => void;
+  getGraphics: () => GraphicsSettings;
+  closeGarage: () => void;
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   cameraController: CameraController;

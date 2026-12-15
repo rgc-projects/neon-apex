@@ -254,6 +254,7 @@ export class RacerPhysics {
   }
 
   public placeOnGrid(spline: TrackSpline, gridIndex: number): void {
+    if (import.meta.env.DEV) this.poseRevision = (this.poseRevision ?? 0) + 1;
     const row = Math.floor(gridIndex / 2);
     const col = gridIndex % 2 === 0 ? -1 : 1;
     const startOffset = 16 + row * 12.0;
@@ -335,7 +336,9 @@ export class RacerPhysics {
     this.syncWorldTransform(spline, 0.016, false);
   }
 
+  declare poseRevision?: number;
   public resetToTrack(spline: TrackSpline): void {
+    if (import.meta.env.DEV) this.poseRevision = (this.poseRevision ?? 0) + 1;
     this.d = 0;
     this.h = 0.2;
     this.vy = 0;
@@ -773,7 +776,10 @@ export class RacerPhysics {
     }
 
     // Zero-Drop Momentum Lock (active only when Straightaway Overdrive switch is ON!)
-    const cruiseCap = baseMax + (this.overdriveStage === 2 ? 29.0 : this.overdriveStage === 1 ? 14.5 : 0);
+    // A cruise-only calibration must never raise pad, nitro or overdrive limits.
+    const cruiseMax = import.meta.env.DEV && this.spec.cruiseMaxSpeed != null && boostMaxAdd === 0
+      ? this.spec.cruiseMaxSpeed * paceScale : baseMax;
+    const cruiseCap = cruiseMax + (this.overdriveStage === 2 ? 29.0 : this.overdriveStage === 1 ? 14.5 : 0);
     if (!overdriveAllowed || !fullThrottleClean || hardBraking) {
       this.momentumFloor = 0;
     } else if (this.isNitroActive || this.miniBoostTimer > 0 || this.boostPadTimer > 0 || this.inHyperZone) {
@@ -786,8 +792,8 @@ export class RacerPhysics {
 
     // Real slip-angle tire scrub reduced dramatically by steep inward banking!
     let effectiveMaxSpeed = overdriveAllowed
-      ? Math.max(baseMax + boostMaxAdd, this.momentumFloor)
-      : baseMax + boostMaxAdd;
+      ? Math.max(cruiseMax + boostMaxAdd, this.momentumFloor)
+      : cruiseMax + boostMaxAdd;
     if (this.isDrifting) {
       const flatCornerCap = lerp(baseMax * 0.92, baseMax * 0.62, cornerSharpness);
       const bankedCornerCap = lerp(baseMax * 0.97, baseMax * 0.87, cornerSharpness);

@@ -5,9 +5,7 @@ import { lt } from '../LabI18n';
 import { DevHostContext } from '../LabTypes';
 
 interface LightMoodPreset {
-  id: string;
-  zh: string;
-  en: string;
+  id: 'cyber' | 'sunset' | 'noon' | 'aurora' | 'rain' | 'studio';
   exposure: number;
   env: number;
   key: number;
@@ -17,12 +15,12 @@ interface LightMoodPreset {
 }
 
 const LIGHT_MOODS: readonly LightMoodPreset[] = [
-  { id: 'cyber', zh: '🌃 赛博夜', en: '🌃 Cyber', exposure: 1.24, env: 1.0, key: 2.05, hemi: 1.48, keyColor: 0xffe0bc, hemiColor: 0xa4c6ee },
-  { id: 'sunset', zh: '🌅 黄金日落', en: '🌅 Sunset', exposure: 1.2, env: 1.1, key: 2.45, hemi: 1.55, keyColor: 0xffa85c, hemiColor: 0xffd2a6 },
-  { id: 'noon', zh: '☀️ 正午烈日', en: '☀️ Noon', exposure: 1.14, env: 1.05, key: 2.8, hemi: 1.75, keyColor: 0xfff5db, hemiColor: 0x9bd2ff },
-  { id: 'aurora', zh: '🌌 极光冰蓝', en: '🌌 Aurora', exposure: 1.28, env: 1.15, key: 2.1, hemi: 1.62, keyColor: 0xbef2ff, hemiColor: 0x67e8f9 },
-  { id: 'rain', zh: '🌧 暗雨高反', en: '🌧 WetNight', exposure: 1.32, env: 1.75, key: 1.55, hemi: 1.18, keyColor: 0x93c5fd, hemiColor: 0x38bdf8 },
-  { id: 'studio', zh: '💡 影棚高光', en: '💡 Studio', exposure: 1.18, env: 1.45, key: 2.6, hemi: 1.85, keyColor: 0xffffff, hemiColor: 0xe2e8f0 },
+  { id: 'cyber', exposure: 1.24, env: 1.0, key: 2.05, hemi: 1.48, keyColor: 0xffe0bc, hemiColor: 0xa4c6ee },
+  { id: 'sunset', exposure: 1.2, env: 1.1, key: 2.45, hemi: 1.55, keyColor: 0xffa85c, hemiColor: 0xffd2a6 },
+  { id: 'noon', exposure: 1.14, env: 1.05, key: 2.8, hemi: 1.75, keyColor: 0xfff5db, hemiColor: 0x9bd2ff },
+  { id: 'aurora', exposure: 1.28, env: 1.15, key: 2.1, hemi: 1.62, keyColor: 0xbef2ff, hemiColor: 0x67e8f9 },
+  { id: 'rain', exposure: 1.32, env: 1.75, key: 1.55, hemi: 1.18, keyColor: 0x93c5fd, hemiColor: 0x38bdf8 },
+  { id: 'studio', exposure: 1.18, env: 1.45, key: 2.6, hemi: 1.85, keyColor: 0xffffff, hemiColor: 0xe2e8f0 },
 ];
 
 /**
@@ -30,7 +28,7 @@ const LIGHT_MOODS: readonly LightMoodPreset[] = [
  * Mobile No-Bloom Simulator & Real-Time Lighting Inspector.
  */
 export class SceneLightTab {
-  private trackT = 0.0;
+  public trackT = 0.0;
   private tempPreset: QualityPreset = settingsManager.settings.graphics.qualityPreset;
   private tempBloom: BloomMode = settingsManager.settings.graphics.bloom;
   private exposure = 1.24;
@@ -41,13 +39,14 @@ export class SceneLightTab {
   private dirtyLights = false;
   private minimapPoints: { x: number; y: number; t: number }[] = [];
 
-  constructor(private readonly host: DevHostContext) {
+  public mood = '';
+  constructor(private readonly host: DevHostContext, private readonly changeTrack: (index: number) => void) {
     this.syncFromCurrentScene();
   }
 
   public syncFromCurrentScene(): void {
-    this.tempPreset = settingsManager.settings.graphics.qualityPreset;
-    this.tempBloom = settingsManager.settings.graphics.bloom;
+    this.tempPreset = this.host.getGraphics().qualityPreset;
+    this.tempBloom = this.host.getGraphics().bloom;
     this.exposure = this.host.renderer.toneMappingExposure;
     this.envIntensity = this.host.scene.environmentIntensity;
     this.keyIntensity = this.host.dirKeyLight.intensity;
@@ -59,13 +58,9 @@ export class SceneLightTab {
   }
 
   public toggleNoBloomSim(): boolean {
-    this.tempBloom = this.tempBloom === 'off' ? settingsManager.settings.graphics.bloom || 'soft' : 'off';
-    if (this.tempBloom === 'off') {
-      this.applyGraphicsOverride('medium', 'off');
-    } else {
-      this.host.restoreGraphics();
-      this.dirtyGraphics = false;
-    }
+    const preferred = settingsManager.settings.graphics.bloom;
+    this.applyGraphicsOverride(this.tempPreset, this.tempBloom === 'off'
+      ? (preferred === 'off' ? 'soft' : preferred) : 'off');
     return this.tempBloom === 'off';
   }
 
@@ -79,6 +74,7 @@ export class SceneLightTab {
     base.antiAliasing = preset === 'low' ? 'off' : preset === 'ultra' ? 'msaa4_smaa' : 'smaa';
     base.particles = preset === 'low' ? 'low' : preset === 'medium' ? 'medium' : 'high';
     this.host.applyTempGraphics(base);
+    this.host.renderer.toneMappingExposure = this.exposure;
   }
 
   private drawMinimap(canvas: HTMLCanvasElement): void {
@@ -133,7 +129,7 @@ export class SceneLightTab {
     ctx.fillStyle = '#94a3b8';
     ctx.font = '700 18px ui-monospace, Consolas, monospace';
     ctx.fillText(
-      `t=${Math.round(this.trackT * 100)}% · Y=${f.pos.y.toFixed(1)}m · Bank=${bankDeg}° · W=${spline.config.roadWidth}m`,
+      `t=${Math.round(this.trackT * 100)}% · Y=${f.pos.y.toFixed(1)}m · ${lt('bank')}=${bankDeg}° · W=${spline.config.roadWidth}m`,
       14,
       H - 10
     );
@@ -154,7 +150,8 @@ export class SceneLightTab {
       b.textContent = i18n.isZh ? tr.nameZh : tr.name;
       b.addEventListener('click', () => {
         this.trackT = 0;
-        this.host.selectTrack(idx);
+        this.changeTrack(idx);
+        this.mood = '';
         this.syncFromCurrentScene();
         this.render(container);
       });
@@ -219,9 +216,10 @@ export class SceneLightTab {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'dlab-btn';
-      b.textContent = i18n.isZh ? m.zh : m.en;
+      b.textContent = lt(m.id);
       b.addEventListener('click', () => {
         this.dirtyLights = true;
+        this.mood = m.id;
         this.exposure = m.exposure;
         this.envIntensity = m.env;
         this.keyIntensity = m.key;
@@ -331,7 +329,7 @@ export class SceneLightTab {
     if (this.dirtyLights) {
       this.host.renderer.toneMappingExposure = this.host.getBaseExposure();
       this.host.scene.environmentIntensity = 1.0;
-      this.host.selectTrack(this.host.getSelectedTrackIndex());
+      this.changeTrack(this.host.getSelectedTrackIndex());
       this.dirtyLights = false;
     }
     if (this.trackT !== 0) {
@@ -382,6 +380,8 @@ export class SceneLightTab {
   }
 
   public dispose(): void {
-    this.restoreDefaults();
+    this.trackT = 0;
+    this.dirtyGraphics = this.dirtyLights = false;
+    this.mood = '';
   }
 }

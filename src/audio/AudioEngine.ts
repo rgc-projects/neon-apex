@@ -118,14 +118,7 @@ export class AudioEngine {
     }
   }
 
-  public getMasterAnalyser(): AnalyserNode | null {
-    if (!this.initialized || !this.ctx || !this.masterGain) return null;
-    const analyser = this.ctx.createAnalyser();
-    analyser.fftSize = 256;
-    analyser.smoothingTimeConstant = 0.78;
-    this.masterGain.connect(analyser);
-    return analyser;
-  }
+  declare monitorBus?: GainNode;
 
   public unlock(): void {
     if (this.initialized) {
@@ -151,6 +144,7 @@ export class AudioEngine {
     comp.connect(ctx.destination);
 
     this.masterGain = ctx.createGain();
+    if (import.meta.env.DEV) this.monitorBus = this.masterGain;
     this.masterGain.gain.value = this.muted ? 0 : this.masterVol * 0.96;
     this.masterGain.connect(comp);
 

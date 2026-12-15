@@ -1,5 +1,5 @@
 import { CAR_SPECS } from '../../config/cars';
-import { i18n } from '../../i18n/i18n';
+import { i18n, t } from '../../i18n/i18n';
 import { COSMETIC_PACKS, cosmeticManager } from '../../progression/CosmeticManager';
 import {
   CALIPER_COLOR_OPTIONS,
@@ -27,9 +27,39 @@ export class VehicleLabTab {
   private suspY = 0;
   private draftLoadout: VehicleVisualLoadout | null = null;
   private draftCarId = '';
-  private statusToast = '';
+  private statusToast: '' | 'error' | 'partialSave' | 'msgSavedLoadout' = '';
 
   constructor(private readonly host: DevHostContext) {}
+
+  public snapshot() {
+    const car = this.host.getPreview()!;
+    return {
+      loadout: { ...this.ensureDraft() }, action: this.action, wheelSpeedKmh: this.wheelSpeedKmh,
+      steerNorm: this.steerNorm, slipDeg: this.slipDeg, bodyRollDeg: this.bodyRollDeg,
+      bodyPitchDeg: this.bodyPitchDeg, suspY: this.suspY, phases: car.inspection.phases(),
+      rotation: car.root.rotation.y, offset: car.inspection.spoiler.position.toArray(),
+      scale: car.inspection.spoiler.scale.x,
+    };
+  }
+
+  public restore(s: ReturnType<VehicleLabTab['snapshot']>): void {
+    const car = this.host.getPreview()!;
+    this.draftCarId = car.spec.id;
+    this.draftLoadout = { ...s.loadout };
+    this.action = s.action;
+    this.wheelSpeedKmh = s.wheelSpeedKmh;
+    this.steerNorm = s.steerNorm;
+    this.slipDeg = s.slipDeg;
+    this.bodyRollDeg = s.bodyRollDeg;
+    this.bodyPitchDeg = s.bodyPitchDeg;
+    this.suspY = s.suspY;
+    this.applyDraftToCar();
+    car.inspection.setPhases(s.phases);
+    car.root.rotation.y = s.rotation;
+    car.inspection.spoiler.position.fromArray(s.offset);
+    car.inspection.spoiler.scale.setScalar(s.scale);
+    this.tick(0);
+  }
 
   private ensureDraft(): VehicleVisualLoadout {
     const spec = CAR_SPECS[this.host.getSelectedCarIndex()] ?? CAR_SPECS[0];
@@ -40,7 +70,7 @@ export class VehicleLabTab {
     return this.draftLoadout;
   }
 
-  private applyDraftToCar(): void {
+  public applyDraftToCar(): void {
     const car = this.host.getPreview();
     if (!car) return;
     const draft = this.ensureDraft();
@@ -129,7 +159,7 @@ export class VehicleLabTab {
     const spec = CAR_SPECS[selIdx] ?? CAR_SPECS[0];
     const draft = this.ensureDraft();
     const car = this.host.getPreview();
-    const strategy = car?.getMountProfile().wingStrategy ?? 'replace';
+    const strategy = car?.inspection.profile.wingStrategy ?? 'replace';
 
     container.innerHTML = '';
 
@@ -153,7 +183,7 @@ export class VehicleLabTab {
         this.draftLoadout = null;
         this.statusToast = '';
         this.host.selectCar(idx);
-        setTimeout(() => this.render(container), 25);
+        this.render(container);
       });
       carGrid.appendChild(card);
     });
@@ -161,7 +191,7 @@ export class VehicleLabTab {
     container.appendChild(secCar);
 
     // 2. 3D Spoiler Hot-Swap
-    const secSpoiler = this.makeSection(`${lt('secSpoiler')} · [${strategy}]`);
+    const secSpoiler = this.makeSection(`${lt('secSpoiler')} · ${lt(strategy)}`);
     const spRow = document.createElement('div');
     spRow.className = 'dlab-grid-3';
     for (const sp of SPOILER_OPTIONS) {
@@ -221,7 +251,7 @@ export class VehicleLabTab {
     // 4. Underglow / Rims / Calipers / Flame Swatch Strips
     const secCol = this.makeSection(lt('secColors'));
     secCol.appendChild(
-      this.makeSwatchStrip(i18n.isZh ? '底盘灯' : 'Glow', UNDERGLOW_COLOR_OPTIONS, draft.underglowRgb, (rgb) => {
+      this.makeSwatchStrip(lt('glow'), UNDERGLOW_COLOR_OPTIONS, draft.underglowRgb, (rgb) => {
         draft.underglowRgb = rgb;
         this.applyDraftToCar();
         if (rgb !== null) this.host.cameraController.setMenuCameraPreset('low');
@@ -229,7 +259,7 @@ export class VehicleLabTab {
       })
     );
     secCol.appendChild(
-      this.makeSwatchStrip(i18n.isZh ? '轮毂色' : 'Rims', RIM_COLOR_OPTIONS, draft.rimRgb, (rgb) => {
+      this.makeSwatchStrip(lt('rimColor'), RIM_COLOR_OPTIONS, draft.rimRgb, (rgb) => {
         draft.rimRgb = rgb;
         this.applyDraftToCar();
         this.host.cameraController.setMenuCameraPreset('side');
@@ -237,7 +267,7 @@ export class VehicleLabTab {
       })
     );
     secCol.appendChild(
-      this.makeSwatchStrip(i18n.isZh ? '卡钳色' : 'Brakes', CALIPER_COLOR_OPTIONS, draft.caliperRgb, (rgb) => {
+      this.makeSwatchStrip(lt('brakeColor'), CALIPER_COLOR_OPTIONS, draft.caliperRgb, (rgb) => {
         draft.caliperRgb = rgb;
         this.applyDraftToCar();
         this.host.cameraController.setMenuCameraPreset('side');
@@ -245,7 +275,7 @@ export class VehicleLabTab {
       })
     );
     secCol.appendChild(
-      this.makeSwatchStrip(i18n.isZh ? '尾焰色' : 'Flame', FLAME_COLOR_OPTIONS, draft.flameRgb, (rgb) => {
+      this.makeSwatchStrip(lt('flameColor'), FLAME_COLOR_OPTIONS, draft.flameRgb, (rgb) => {
         draft.flameRgb = rgb;
         this.applyDraftToCar();
         this.host.getPreview()?.triggerBackfire(0.5);
@@ -261,13 +291,10 @@ export class VehicleLabTab {
     saveBtn.className = 'dlab-btn accent';
     saveBtn.textContent = lt('btnSaveLoadout');
     saveBtn.addEventListener('click', () => {
-      const ok = cosmeticManager.updateLoadout(spec.id, { ...draft });
-      this.statusToast = ok
-        ? lt('msgSavedLoadout')
-        : (i18n.isZh ? '涂装包尚未解锁，已保存其余项' : 'Pack locked; saved other options');
-      if (!ok) {
-        cosmeticManager.updateLoadout(spec.id, { ...draft, packId: cosmeticManager.getEquippedId(spec.id) });
-      }
+      const locked = !cosmeticManager.isUnlocked(draft.packId);
+      const ok = cosmeticManager.updateLoadout(spec.id, locked
+        ? { ...draft, packId: cosmeticManager.getEquippedId(spec.id) } : draft);
+      this.statusToast = !ok ? 'error' : locked ? 'partialSave' : 'msgSavedLoadout';
       this.render(container);
     });
     const resetBtn = document.createElement('button');
@@ -285,7 +312,7 @@ export class VehicleLabTab {
     if (this.statusToast) {
       const msg = document.createElement('div');
       msg.className = 'dlab-info';
-      msg.textContent = this.statusToast;
+      msg.textContent = this.statusToast === 'error' ? t('garageSaveFailed') : lt(this.statusToast);
       secCol.appendChild(msg);
     }
     container.appendChild(secCol);
@@ -363,7 +390,7 @@ export class VehicleLabTab {
     const picker = document.createElement('input');
     picker.type = 'color';
     picker.className = 'dlab-color-picker';
-    picker.title = i18n.isZh ? '自由取色' : 'Custom RGB';
+    picker.title = lt('picker');
     picker.value = current !== null ? `#${current.toString(16).padStart(6, '0')}` : '#00f2ff';
     picker.addEventListener('input', () => {
       const parsed = parseInt(picker.value.replace('#', ''), 16);
@@ -405,11 +432,9 @@ export class VehicleLabTab {
   }
 
   public dispose(): void {
-    this.action = 'idle';
+    this.setActionPreset('idle');
     this.draftLoadout = null;
     this.draftCarId = '';
     this.statusToast = '';
-    // Re-apply persisted player loadout so sandbox previews never leak out of lab
-    this.host.rebuildShowcase();
   }
 }

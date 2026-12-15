@@ -38,7 +38,7 @@ export class CarModel {
   private frontLeftPivot: THREE.Object3D | null = null;
   private frontRightPivot: THREE.Object3D | null = null;
   private wheelSpinNodes: THREE.Object3D[] = [];
-  private wheelMounts: WheelMountDescriptor[] = [];
+  declare private readonly wheelMounts: WheelMountDescriptor[];
   private steeringWheelNode: THREE.Object3D | null = null;
   private rearWingBlade: THREE.Object3D | null = null;
   private rearWingFlap: THREE.Object3D | null = null;
@@ -223,9 +223,17 @@ export class CarModel {
     this.spoilerSlot.add(handle.group);
   }
 
-  public getSpoilerId(): SpoilerId {
-    return this.activeSpoilerId;
-  }
+  declare readonly inspection: Readonly<{
+    wheelMounts: readonly WheelMountDescriptor[];
+    wheels: THREE.Group;
+    spoiler: THREE.Group;
+    solids: readonly THREE.Group[];
+    profile: ModelMountProfile;
+    materials: Readonly<Record<'paint' | 'rim' | 'caliper' | 'carbon' | 'glass' | 'brakeLight' | 'turnSignal' | 'disc' | 'tire', THREE.MeshStandardMaterial>>;
+    spoilerId: () => SpoilerId;
+    phases: () => number[];
+    setPhases: (values: number[]) => void;
+  }>;
 
   public getCustomSmokeHex(): number | null {
     return this.customSmokeHex;
@@ -233,18 +241,6 @@ export class CarModel {
 
   public getCustomFlameHex(): number | null {
     return this.customFlameHex;
-  }
-
-  public getMountProfile(): ModelMountProfile {
-    return this.profile;
-  }
-
-  public getWheelMounts(): readonly WheelMountDescriptor[] {
-    return this.wheelMounts;
-  }
-
-  public getSpoilerSlot(): THREE.Group {
-    return this.spoilerSlot;
   }
 
   /** Briefly flashes exhaust flame cones (synced with upshift / overrun pop / garage rev blip) */
@@ -519,6 +515,27 @@ export class CarModel {
     this.nitroPointLight = new THREE.PointLight(0xff9a3c, 0, 15, 1.6);
     this.buildNitroThrusters();
 
+    if (import.meta.env.DEV) {
+      this.wheelMounts = [];
+      this.inspection = {
+        wheelMounts: this.wheelMounts, wheels: this.wheelContainer, spoiler: this.spoilerSlot,
+        solids: [this.bodySlot, this.fixedAeroSlot, this.spoilerSlot, this.wheelContainer],
+        profile: this.profile, spoilerId: () => this.activeSpoilerId,
+        materials: { paint: this.paintMat, rim: this.rimMat, caliper: this.caliperMat,
+          carbon: this.carbonMat, glass: this.glassMat, brakeLight: this.brakeLightMat,
+          turnSignal: this.turnSignalMat, disc: this.brakeDiscMat, tire: this.tireMat },
+        phases: () => [this.flamePhase, this.underglowPhase, this.brakeHeat, this.backfireTimer,
+          this.rearWingBlade?.rotation.x ?? 0, this.rearWingFlap?.rotation.x ?? 0,
+          ...this.wheelSpinNodes.map(w => w.rotation.x)],
+        setPhases: values => {
+          [this.flamePhase, this.underglowPhase, this.brakeHeat, this.backfireTimer] = values;
+          if (this.rearWingBlade) this.rearWingBlade.rotation.x = values[4];
+          if (this.rearWingFlap) this.rearWingFlap.rotation.x = values[5];
+          this.wheelSpinNodes.forEach((w, i) => { w.rotation.x = values[6 + i] ?? 0; });
+        },
+      };
+    }
+
     // Mount dedicated supercar GLB immediately if cached, else mount fallback & swap cleanly
     const cached = supercarAssets.getCachedSync(spec.modelFile);
     if (cached) {
@@ -605,7 +622,7 @@ export class CarModel {
     }
     this.wheelContainer.clear();
     this.wheelSpinNodes = [];
-    this.wheelMounts = [];
+    if (import.meta.env.DEV) this.wheelMounts.length = 0;
     this.frontLeftPivot = null;
     this.frontRightPivot = null;
     this.steeringWheelNode = null;
@@ -684,7 +701,13 @@ export class CarModel {
     const localWheelsGroup = new THREE.Group();
     localRoot.add(localWheelsGroup);
     localRoot.updateMatrixWorld(true);
-    this.mountWheelsUniversal(wheelCandidates, modelFile, localWheelsGroup);
+    // Multi-primitive glTF nodes can give each child the same prefix as its hub.
+    const hubs = new Set(wheelCandidates);
+    const roots = wheelCandidates.filter(node => {
+      for (let p = node.parent; p; p = p.parent) if (hubs.has(p)) return false;
+      return true;
+    });
+    this.mountWheelsUniversal(roots, modelFile, localWheelsGroup);
 
     // Protect animated steering wheel & preserved factory wing nodes (e.g. PHANTOM-X) from batching!
     this.batchStaticBodyMeshes(wrapper, preservedNodes);
@@ -825,7 +848,7 @@ export class CarModel {
         if (matName.includes('body_color') || name === 'body') return this.paintMat;
         if (matName.includes('glass_gray') || name === 'glass') return this.glassMat;
         if (matName.includes('taillight') || name === 'lights_red' || name === 'brakes') return this.brakeLightMat;
-        if (name === 'brake') return this.brakeDiscMat;
+        if (/^brake(?:_\d+)?$/.test(name)) return this.brakeDiscMat;
         if (matName.includes('turn_signal') || matName.includes('projector') || name === 'leds') return this.headlightMat;
         if (matName.includes('carbon_fiber') || name.includes('carbon')) return this.carbonMat;
         if (matName.includes('metal_chrome') || matName.includes('metal_gray')) {
@@ -888,8 +911,14 @@ export class CarModel {
         if (matName.includes('mt_light_emissive')) return this.headlightMat;
         // Isolated amber turn signals (no longer shared with caliperMat!)
         if (matName.includes('mt_turnlights')) return this.turnSignalMat;
-        if (matName.includes('mt_brakecaliper') || name.includes('caliper')) return this.caliperMat;
-        if (matName.includes('mt_alloywheels')) return this.rimMat;
+        if (matName === 'mt_brakecaliper') return this.caliperMat;
+        if (matName === 'mt_metal_brushed' || matName === 'mt_metal_black_glossy' || matName === 'mt_alloywheels') {
+          let rim = false;
+          for (let p: THREE.Object3D | null = mesh; p; p = p.parent) {
+            if (/^obj_rim_t0[ab]_/i.test(p.name)) rim = true;
+            if (rim && /^obj_wheelhub_/i.test(p.name)) return this.rimMat;
+          }
+        }
         if (matName.includes('mt_chrome') || matName.includes('mt_metal_brushed')) return this.alloyMat;
         if (matName.includes('mt_tyres') || name.includes('tyre')) return this.tireMat;
         if (matName.includes('mt_abs_black') || matName.includes('mt_metal_black')) return this.carbonMat;
@@ -950,7 +979,6 @@ export class CarModel {
 
     const box = new THREE.Box3();
     const localCenter = new THREE.Vector3();
-    const localSize = new THREE.Vector3();
 
     for (const wheelNode of wheelNodes) {
       box.makeEmpty();
@@ -967,22 +995,22 @@ export class CarModel {
       if (box.isEmpty()) continue;
 
       box.getCenter(localCenter);
-      box.getSize(localSize);
 
       const isFront = localCenter.z < 0;
       const side: -1 | 1 = localCenter.x < 0 ? -1 : 1;
-      const radius = Math.max(0.28, (localSize.y + localSize.z) * 0.25);
-
-      this.wheelMounts.push({
-        isFront,
-        side,
-        center: [
-          Math.round(localCenter.x * 1000) / 1000,
-          Math.round(localCenter.y * 1000) / 1000,
-          Math.round(localCenter.z * 1000) / 1000,
-        ],
-        radius: Math.round(radius * 1000) / 1000,
-      });
+      if (import.meta.env.DEV) {
+        const size = box.getSize(new THREE.Vector3());
+        const radius = Math.max(0.28, (size.y + size.z) * 0.25);
+        this.wheelMounts.push({
+          isFront, side,
+          center: [
+            Math.round(localCenter.x * 1000) / 1000,
+            Math.round(localCenter.y * 1000) / 1000,
+            Math.round(localCenter.z * 1000) / 1000,
+          ],
+          radius: Math.round(radius * 1000) / 1000,
+        });
+      }
 
       if (!isFront) {
         if (side < 0) {

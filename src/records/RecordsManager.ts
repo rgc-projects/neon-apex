@@ -721,8 +721,8 @@ export class RecordsManagerImpl {
 
     if (loadedV3) {
       this.store = loadedV3;
-      if (!this.store.migratedFromV2) {
-        const v2 = this.readLegacyV2();
+      if (!this.store.migratedFromV2 || !this.store.migratedFromV1) {
+        const v2 = this.store.migratedFromV2 ? null : this.readLegacyV2();
         if (v2) {
           if (!v2.migratedFromV1) mergeLegacyV1IntoStore(v2, this.readLegacyV1());
           mergeV2IntoV3Store(this.store, v2);
@@ -1009,11 +1009,7 @@ export class RecordsManagerImpl {
 
       const nextBestRace = newRace
         ? { ...makeSnapshot(validRace), checkpointTimes: nextCheckpoints }
-        : prevRace
-          ? prevRace.checkpointTimes.length === 0 && nextCheckpoints.length > 0 && validRace !== null
-            ? { ...prevRace, checkpointTimes: nextCheckpoints }
-            : prevRace
-          : null;
+        : prevRace;
 
       const nextBestLap = newLap ? makeSnapshot(validLap) : prevLap;
 

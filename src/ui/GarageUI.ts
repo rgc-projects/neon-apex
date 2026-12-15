@@ -24,7 +24,6 @@ export interface GarageCallbacks {
   isAutoRotate: () => boolean;
   onRevPreview: () => void;
   onOpenChange: (open: boolean) => void;
-  onNotify?: (msg: string) => void;
 }
 
 /**
@@ -43,6 +42,8 @@ export class GarageUI {
   private readonly closeBtn: HTMLButtonElement;
 
   private openState = false;
+  private toast = document.createElement('div');
+  private toastTimer = 0;
   private activeTab: GarageTab = 'paint';
 
   constructor(private readonly callbacks: GarageCallbacks) {
@@ -87,14 +88,16 @@ export class GarageUI {
     this.camBarEl = this.root.querySelector('#garage-cam-bar')!;
     this.resetBtn = this.root.querySelector('#btn-garage-reset') as HTMLButtonElement;
     this.closeBtn = this.root.querySelector('#btn-garage-close') as HTMLButtonElement;
+    this.toast.className = 'garage-toast hidden';
+    this.toast.setAttribute('role', 'status');
+    this.root.appendChild(this.toast);
 
     this.closeBtn.addEventListener('click', () => this.close());
     this.resetBtn.addEventListener('click', () => {
       const spec = CAR_SPECS[this.callbacks.getSelectedCarIndex()];
-      cosmeticManager.resetLoadout(spec.id);
+      if (!cosmeticManager.resetLoadout(spec.id)) return this.notify(t('garageSaveFailed'));
       this.callbacks.onLoadoutChanged(true);
-      this.renderAll();
-      this.callbacks.onNotify?.(t('garageResetDone'));
+      this.notify(t('garageResetDone'));
     });
 
     i18n.subscribe(() => {
@@ -103,6 +106,13 @@ export class GarageUI {
     cosmeticManager.subscribe(() => {
       if (this.openState) this.renderBody();
     });
+  }
+
+  private notify(message: string): void {
+    this.toast.textContent = message;
+    this.toast.classList.remove('hidden');
+    clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => this.toast.classList.add('hidden'), 3200);
   }
 
   public isOpen(): boolean {
@@ -114,6 +124,7 @@ export class GarageUI {
     this.openState = true;
     this.root.classList.remove('hidden');
     document.body.classList.add('garage-open');
+    document.getElementById('menu-overlay')?.setAttribute('inert', '');
     this.callbacks.onOpenChange(true);
     this.renderAll();
     this.applyCameraForTab(this.activeTab);
@@ -124,6 +135,8 @@ export class GarageUI {
     this.openState = false;
     this.root.classList.add('hidden');
     document.body.classList.remove('garage-open');
+    document.getElementById('menu-overlay')?.removeAttribute('inert');
+    this.toast.classList.add('hidden');
     this.callbacks.onOpenChange(false);
   }
 
@@ -145,6 +158,7 @@ export class GarageUI {
     const subEl = this.root.querySelector('.garage-sub');
     if (subEl) subEl.textContent = t('garageSubtitle');
     this.resetBtn.textContent = t('garageReset');
+    this.closeBtn.setAttribute('aria-label', t('garageClose'));
     this.renderCarPills(idx);
     this.renderTabs();
     this.renderBody();
@@ -218,12 +232,11 @@ export class GarageUI {
         `;
         btn.addEventListener('click', () => {
           if (!unlocked) {
-            this.callbacks.onNotify?.(t('cosmeticLockedMsg', { hint }));
+            this.notify(t('cosmeticLockedMsg', { hint }));
             return;
           }
-          cosmeticManager.updateLoadout(spec.id, { packId: pack.id });
+          if (!cosmeticManager.updateLoadout(spec.id, { packId: pack.id })) return this.notify(t('garageSaveFailed'));
           this.callbacks.onLoadoutChanged(false);
-          this.renderBody();
         });
         grid1.appendChild(btn);
       }
@@ -240,9 +253,8 @@ export class GarageUI {
         btn.className = `garage-choice-pill ${loadout.finish === fin.id ? 'active' : ''}`;
         btn.textContent = i18n.isZh ? fin.nameZh : fin.nameEn;
         btn.addEventListener('click', () => {
-          cosmeticManager.updateLoadout(spec.id, { finish: fin.id });
+          if (!cosmeticManager.updateLoadout(spec.id, { finish: fin.id })) return this.notify(t('garageSaveFailed'));
           this.callbacks.onLoadoutChanged(false);
-          this.renderBody();
         });
         grid2.appendChild(btn);
       }
@@ -265,10 +277,9 @@ export class GarageUI {
           <div class="garage-spoiler-desc">${i18n.isZh ? opt.descZh : opt.descEn}</div>
         `;
         card.addEventListener('click', () => {
-          cosmeticManager.updateLoadout(spec.id, { spoiler: opt.id });
+          if (!cosmeticManager.updateLoadout(spec.id, { spoiler: opt.id })) return this.notify(t('garageSaveFailed'));
           this.callbacks.onLoadoutChanged(false);
           this.callbacks.onCameraPreset('rear34');
-          this.renderBody();
         });
         list.appendChild(card);
       }
@@ -282,41 +293,36 @@ export class GarageUI {
     } else if (this.activeTab === 'wheels') {
       this.bodyEl.appendChild(
         this.makeColorSwatchSection(t('garageSectionRims'), RIM_COLOR_OPTIONS, loadout.rimRgb, (rgb) => {
-          cosmeticManager.updateLoadout(spec.id, { rimRgb: rgb });
+          if (!cosmeticManager.updateLoadout(spec.id, { rimRgb: rgb })) return this.notify(t('garageSaveFailed'));
           this.callbacks.onLoadoutChanged(false);
-          this.renderBody();
         })
       );
       this.bodyEl.appendChild(
         this.makeColorSwatchSection(t('garageSectionCalipers'), CALIPER_COLOR_OPTIONS, loadout.caliperRgb, (rgb) => {
-          cosmeticManager.updateLoadout(spec.id, { caliperRgb: rgb });
+          if (!cosmeticManager.updateLoadout(spec.id, { caliperRgb: rgb })) return this.notify(t('garageSaveFailed'));
           this.callbacks.onLoadoutChanged(false);
-          this.renderBody();
         })
       );
     } else {
       // FX Tab: Underglow + Nitro Flame + Drift Tire Smoke
       this.bodyEl.appendChild(
         this.makeColorSwatchSection(t('garageSectionUnderglow'), UNDERGLOW_COLOR_OPTIONS, loadout.underglowRgb, (rgb) => {
-          cosmeticManager.updateLoadout(spec.id, { underglowRgb: rgb });
+          if (!cosmeticManager.updateLoadout(spec.id, { underglowRgb: rgb })) return this.notify(t('garageSaveFailed'));
           this.callbacks.onLoadoutChanged(false);
           if (rgb !== null) this.callbacks.onCameraPreset('low');
-          this.renderBody();
         })
       );
       this.bodyEl.appendChild(
         this.makeColorSwatchSection(t('garageSectionFlame'), FLAME_COLOR_OPTIONS, loadout.flameRgb, (rgb) => {
-          cosmeticManager.updateLoadout(spec.id, { flameRgb: rgb });
+          if (!cosmeticManager.updateLoadout(spec.id, { flameRgb: rgb })) return this.notify(t('garageSaveFailed'));
           this.callbacks.onLoadoutChanged(true);
           this.callbacks.onCameraPreset('rear34');
-          this.renderBody();
         })
       );
       this.bodyEl.appendChild(
         this.makeColorSwatchSection(t('garageSectionSmoke'), SMOKE_COLOR_OPTIONS, loadout.smokeRgb, (rgb) => {
-          cosmeticManager.updateLoadout(spec.id, { smokeRgb: rgb });
+          if (!cosmeticManager.updateLoadout(spec.id, { smokeRgb: rgb })) return this.notify(t('garageSaveFailed'));
           this.callbacks.onLoadoutChanged(false);
-          this.renderBody();
         })
       );
     }
