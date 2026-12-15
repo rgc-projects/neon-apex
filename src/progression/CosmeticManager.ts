@@ -1,5 +1,6 @@
 import { LICENSE_ROUTE, SECTOR_ROUTE_IDS } from '../race/RaceRoute';
 import { recordsManager, StorageLike } from '../records/RecordsManager';
+import { masteryManager } from './MasteryManager';
 
 export interface CosmeticPack {
   id: string;
@@ -60,13 +61,37 @@ export const COSMETIC_PACKS: CosmeticPack[] = [
     id: 'cyber-amethyst',
     nameZh: '极夜紫晶',
     nameEn: 'Cyber Amethyst',
-    unlockHintZh: '集齐全部 4 枚分段计时金牌解锁',
-    unlockHintEn: 'Earn all 4 Sector Time Trial Golds',
+    unlockHintZh: '累计获得 4 枚分段计时金牌解锁',
+    unlockHintEn: 'Earn 4 Sector Time Trial Golds',
     primaryColor: 0x7c3aed,
     secondaryColor: 0x090d1e,
     neonColor: 0xe879f9,
     swatchHex: '#8b5cf6',
     flameHex: '#e879f9',
+  },
+  {
+    id: 'emerald-carbon',
+    nameZh: '翡翠碳曜',
+    nameEn: 'Emerald Carbon',
+    unlockHintZh: '任意车辆精通达到 Lv.2 解锁',
+    unlockHintEn: 'Reach Car Mastery Lv.2 on any car',
+    primaryColor: 0x10b981,
+    secondaryColor: 0x062019,
+    neonColor: 0x34d399,
+    swatchHex: '#10b981',
+    flameHex: '#34d399',
+  },
+  {
+    id: 'obsidian-rose',
+    nameZh: '黑曜赤焰',
+    nameEn: 'Obsidian Crimson',
+    unlockHintZh: '任意车辆精通达 Lv.4 或累计 6 枚分段金牌解锁',
+    unlockHintEn: 'Reach Mastery Lv.4 or earn 6 Sector Golds',
+    primaryColor: 0x18181b,
+    secondaryColor: 0x991b1b,
+    neonColor: 0xf43f5e,
+    swatchHex: '#27272a',
+    flameHex: '#f43f5e',
   },
 ];
 
@@ -176,6 +201,7 @@ export class CosmeticManagerImpl {
     const newlyUnlocked: string[] = [];
     const licenseDone = recordsManager.isLicensePassed(LICENSE_ROUTE.id);
     const sectorGolds = recordsManager.getSectorGoldCount(SECTOR_ROUTE_IDS);
+    const topMastery = masteryManager.getHighestMasteryLevel();
 
     const tryUnlock = (id: string, condition: boolean): void => {
       if (condition && !this.unlocked.has(id)) {
@@ -187,6 +213,8 @@ export class CosmeticManagerImpl {
     tryUnlock('silver-frost', licenseDone);
     tryUnlock('solar-gold', sectorGolds >= 2);
     tryUnlock('cyber-amethyst', sectorGolds >= 4);
+    tryUnlock('emerald-carbon', topMastery >= 2);
+    tryUnlock('obsidian-rose', topMastery >= 4 || sectorGolds >= 6);
 
     if (newlyUnlocked.length > 0 && notify) {
       this.emit();

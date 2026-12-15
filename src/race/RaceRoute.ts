@@ -2,10 +2,27 @@ import { TRACK_CONFIGS } from '../config/tracks';
 import { RaceRouteDef, TrackConfig } from '../types';
 
 /**
- * Curated Batch 1 Reverse Circuits (v2.2.0):
- * 3 iconic circuits verified for reversed jump landing clearance, banking & AI flow.
+ * Expanded Reverse Circuits (v2.3.0):
+ * 7 verified reverse circuits including the new sunlit Solar Redrock Canyon!
  */
 export const REVERSE_ROUTES: RaceRouteDef[] = [
+  {
+    id: 'redrock-canyon:reverse',
+    trackId: 'redrock-canyon',
+    direction: 'reverse',
+    kind: 'circuit',
+    mode: 'race',
+    startT: 0,
+    endT: 1,
+    defaultLaps: 3,
+    nameZh: '烈日红岩峡谷 · 逆向',
+    nameEn: 'Solar Redrock · Reverse',
+    descZh: '反向穿越红岩大峡谷与四大天然石拱，以反切节奏攻克 28° 日光巨碗与双高原跳台。',
+    descEn: 'Run the sunlit redrock canyon and four natural stone arches in reverse—new lines into the 28° sunbowl.',
+    tagZh: '逆向 5.41km',
+    tagEn: 'REVERSE 5.41km',
+    estimatedMinutes: 2,
+  },
   {
     id: 'neo-tokyo:reverse',
     trackId: 'neo-tokyo',
@@ -41,6 +58,23 @@ export const REVERSE_ROUTES: RaceRouteDef[] = [
     estimatedMinutes: 2,
   },
   {
+    id: 'sub-zero:reverse',
+    trackId: 'sub-zero',
+    direction: 'reverse',
+    kind: 'circuit',
+    mode: 'race',
+    startT: 0,
+    endT: 1,
+    defaultLaps: 3,
+    nameZh: '地下高速隧道 · 逆向',
+    nameEn: 'Sub-Zero Tunnel · Reverse',
+    descZh: '逆向穿梭穹顶混凝土隧道与巨型风机群，反切 35° 地下超倾角碗弯。',
+    descEn: 'Blaze through the vaulted reactor tunnel in reverse into the 35° subterranean bowl.',
+    tagZh: '逆向 3.40km',
+    tagEn: 'REVERSE 3.40km',
+    estimatedMinutes: 2,
+  },
+  {
     id: 'akina-touge:reverse',
     trackId: 'akina-touge',
     direction: 'reverse',
@@ -57,14 +91,66 @@ export const REVERSE_ROUTES: RaceRouteDef[] = [
     tagEn: 'REVERSE UPHILL',
     estimatedMinutes: 2,
   },
+  {
+    id: 'monaco-harbor:reverse',
+    trackId: 'monaco-harbor',
+    direction: 'reverse',
+    kind: 'circuit',
+    mode: 'race',
+    startT: 0,
+    endT: 1,
+    defaultLaps: 3,
+    nameZh: '翡翠海港街道 · 逆向',
+    nameEn: 'Emerald Harbor · Reverse',
+    descZh: '低倾角街道赛反向走线，反向挑战海港隧道与连续精准直角发卡弯。',
+    descEn: 'Reverse technical street lines through the harbor tunnel and low-banked hairpins.',
+    tagZh: '逆向街道 4.10km',
+    tagEn: 'REVERSE STREET',
+    estimatedMinutes: 2,
+  },
+  {
+    id: 'apex-island:reverse',
+    trackId: 'apex-island',
+    direction: 'reverse',
+    kind: 'circuit',
+    mode: 'race',
+    startT: 0,
+    endT: 1,
+    defaultLaps: 1,
+    nameZh: '极境环岛大满贯 · 逆向',
+    nameEn: 'Apex Island · Reverse',
+    descZh: '11.9km 环岛反向大满贯：先闯灯塔街道与穿山隧道，再登火山峠飞跃跨海大桥！',
+    descEn: '11.9km reverse coastal tour—start via lighthouse hairpins & tunnel, climax over the suspension bridge!',
+    tagZh: '逆向环岛 11.9km',
+    tagEn: 'REVERSE 11.9km',
+    estimatedMinutes: 3,
+  },
 ];
 
 /**
- * Curated Batch 1 Solo Sector Time Trials (v2.2.0):
- * Open A->B race intervals defined on top of closed parent mega-tracks (zero spline slicing).
- * Includes a seam-wrapping sector (`apex-island:sector-volcano`: 0.88 -> 0.24) to showcase & verify wrap-around progress!
+ * Expanded Curated Solo Sector Time Trials (v2.3.0 — 8 Sectors):
+ * Open A->B race intervals layered onto closed parent tracks (zero spline slicing).
  */
 export const SECTOR_ROUTES: RaceRouteDef[] = [
+  {
+    id: 'redrock-canyon:sector-sunbowl',
+    trackId: 'redrock-canyon',
+    direction: 'forward',
+    kind: 'sector',
+    mode: 'time-trial',
+    startT: 0.04,
+    endT: 0.56,
+    checkpointFractions: [0.33, 0.66],
+    targetTimes: { gold: 37, silver: 43, bronze: 52 },
+    defaultLaps: 1,
+    nameZh: '烈日红岩 · 日光巨碗段',
+    nameEn: 'Redrock · Sunbowl Sector',
+    descZh: '烈日晴空下 2.8km 黄金冲刺：穿越红岩巨拱与飞跃跳台，全力贴壁滑过 28° 日光红岩巨碗！',
+    descEn: '2.8km sunlit sprint through the natural stone arch, mesa jump and 28° redrock sunbowl.',
+    tagZh: '白昼计时 2.8km',
+    tagEn: 'DAYLIGHT SECTOR',
+    estimatedMinutes: 1,
+  },
   {
     id: 'isle-of-man:sector-ridge',
     trackId: 'isle-of-man',
@@ -141,10 +227,67 @@ export const SECTOR_ROUTES: RaceRouteDef[] = [
     tagEn: 'SPRINT SECTOR',
     estimatedMinutes: 1,
   },
+  {
+    id: 'nujiang-72:sector-hairpins',
+    trackId: 'nujiang-72',
+    direction: 'forward',
+    kind: 'sector',
+    mode: 'time-trial',
+    startT: 0.04,
+    endT: 0.48,
+    checkpointFractions: [0.33, 0.66],
+    targetTimes: { gold: 54, silver: 63, bronze: 76 },
+    defaultLaps: 1,
+    nameZh: '赤崖72拐 · 云端之字段',
+    nameEn: 'Crimson 72 · Zigzag Plunge',
+    descZh: '从云端垭口一路俯冲 3.22km 连续之字形紧弯发卡，纯正低倾角精准漂移试金石！',
+    descEn: '3.22km stacked Z-hairpin mountain descent testing pure low-bank drift precision.',
+    tagZh: '盘山计时 3.2km',
+    tagEn: 'TOUGE SECTOR',
+    estimatedMinutes: 1,
+  },
+  {
+    id: 'isle-of-man:sector-mountain',
+    trackId: 'isle-of-man',
+    direction: 'forward',
+    kind: 'sector',
+    mode: 'time-trial',
+    startT: 0.62,
+    endT: 0.695,
+    checkpointFractions: [0.25, 0.5, 0.75],
+    targetTimes: { gold: 55, silver: 63, bronze: 75 },
+    defaultLaps: 1,
+    nameZh: '星穹高地 · 极速天际段',
+    nameEn: 'Astral Highlands · Mile Sector',
+    descZh: '截取星穹环岛高海拔全景段 4.55km，高速盲顶起伏与连续全油门高速弧弯！',
+    descEn: '4.55km high-altitude highland stretch with sweeping full-throttle bends and fast crests.',
+    tagZh: '高原计时 4.5km',
+    tagEn: 'HIGHLAND SECTOR',
+    estimatedMinutes: 1,
+  },
+  {
+    id: 'super-akina:sector-valley',
+    trackId: 'super-akina',
+    direction: 'forward',
+    kind: 'sector',
+    mode: 'time-trial',
+    startT: 0.54,
+    endT: 0.72,
+    checkpointFractions: [0.25, 0.5, 0.75],
+    targetTimes: { gold: 62, silver: 71, bronze: 84 },
+    defaultLaps: 1,
+    nameZh: '极夜苍穹 · 云谷冲刺段',
+    nameEn: 'Nightfall · Mist Valley Sprint',
+    descZh: '从云谷超长直道穿山飞跃，直插 35° 赤焰峡谷过山车蛇形区，4.70km 极致速度反差！',
+    descEn: '4.70km contrast from the valley super-straight straight into 35° canyon rollercoaster esses.',
+    tagZh: '极速蛇道 4.7km',
+    tagEn: 'VALLEY SECTOR',
+    estimatedMinutes: 1,
+  },
 ];
 
 /**
- * Lightweight Onboarding License Challenge (v2.2.0):
+ * Lightweight Onboarding License Challenge:
  * Covers braking, cornering, and 3 clean drifts; unlocks the first shared metallic paint & thruster pack!
  */
 export const LICENSE_ROUTE: RaceRouteDef = {

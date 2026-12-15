@@ -475,7 +475,8 @@ export function createRealisticSkyTexture(
   midHex: string,
   horizonHex: string,
   sunColorHex: string,
-  isDusk: boolean
+  isDusk: boolean,
+  isDaytime = false
 ): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(1024, 512);
 
@@ -484,55 +485,84 @@ export function createRealisticSkyTexture(
   grad.addColorStop(0.0, topHex);
   grad.addColorStop(0.32, midHex);
   grad.addColorStop(0.495, horizonHex);
-  grad.addColorStop(0.55, '#0b101b');
-  grad.addColorStop(1.0, '#050810');
+  if (isDaytime) {
+    grad.addColorStop(0.56, '#c87e4d');
+    grad.addColorStop(1.0, '#7c3f21');
+  } else {
+    grad.addColorStop(0.55, '#0b101b');
+    grad.addColorStop(1.0, '#050810');
+  }
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 1024, 512);
 
-  // Natural pinpoint starfield in upper sky dome
-  for (let i = 0; i < 650; i++) {
-    const x = Math.random() * 1024;
-    const y = Math.random() * 190;
-    const size = Math.random() < 0.12 ? 1.8 : 1.0;
-    const alpha = (1 - y / 200) * (0.2 + Math.random() * 0.7);
-    ctx.fillStyle = `rgba(226,238,255,${alpha.toFixed(2)})`;
-    ctx.fillRect(x, y, size, size);
+  // Natural pinpoint starfield in upper sky dome (night/dusk only — crisp sunlit blue sky in daytime!)
+  if (!isDaytime) {
+    for (let i = 0; i < 650; i++) {
+      const x = Math.random() * 1024;
+      const y = Math.random() * 190;
+      const size = Math.random() < 0.12 ? 1.8 : 1.0;
+      const alpha = (1 - y / 200) * (0.2 + Math.random() * 0.7);
+      ctx.fillStyle = `rgba(226,238,255,${alpha.toFixed(2)})`;
+      ctx.fillRect(x, y, size, size);
+    }
   }
 
-  // Warm sunset / city-horizon atmospheric glow bloom (natural soft scattering, NOT striped retro sun)
-  const sunX = 512;
-  const sunY = 248;
-  const sunGlow = ctx.createRadialGradient(sunX, sunY, 6, sunX, sunY, isDusk ? 260 : 190);
-  sunGlow.addColorStop(0, isDusk ? 'rgba(255,235,190,0.92)' : 'rgba(255,180,120,0.34)');
-  sunGlow.addColorStop(0.18, isDusk ? 'rgba(255,175,95,0.55)' : 'rgba(100,150,220,0.22)');
-  sunGlow.addColorStop(0.55, isDusk ? 'rgba(200,100,75,0.18)' : 'rgba(40,65,115,0.08)');
-  sunGlow.addColorStop(1, 'rgba(0,0,0,0)');
+  // Sun / atmospheric glow bloom
+  const sunX = isDaytime ? 610 : 512;
+  const sunY = isDaytime ? 152 : 248;
+  const sunGlow = ctx.createRadialGradient(
+    sunX,
+    sunY,
+    6,
+    sunX,
+    sunY,
+    isDaytime ? 230 : isDusk ? 260 : 190
+  );
+  if (isDaytime) {
+    sunGlow.addColorStop(0, 'rgba(255,252,235,0.96)');
+    sunGlow.addColorStop(0.18, 'rgba(255,232,175,0.56)');
+    sunGlow.addColorStop(0.55, 'rgba(255,195,120,0.16)');
+    sunGlow.addColorStop(1, 'rgba(0,0,0,0)');
+  } else {
+    sunGlow.addColorStop(0, isDusk ? 'rgba(255,235,190,0.92)' : 'rgba(255,180,120,0.34)');
+    sunGlow.addColorStop(0.18, isDusk ? 'rgba(255,175,95,0.55)' : 'rgba(100,150,220,0.22)');
+    sunGlow.addColorStop(0.55, isDusk ? 'rgba(200,100,75,0.18)' : 'rgba(40,65,115,0.08)');
+    sunGlow.addColorStop(1, 'rgba(0,0,0,0)');
+  }
   ctx.fillStyle = sunGlow;
-  ctx.fillRect(sunX - 280, sunY - 220, 560, 320);
+  ctx.fillRect(sunX - 280, sunY - 220, 560, 440);
 
-  if (isDusk) {
-    // Soft glowing setting sun disc right on horizon
-    const disc = ctx.createRadialGradient(sunX, sunY - 8, 2, sunX, sunY - 8, 26);
-    disc.addColorStop(0, '#fffbeb');
-    disc.addColorStop(0.5, sunColorHex);
-    disc.addColorStop(1, 'rgba(255,190,120,0)');
+  if (isDusk || isDaytime) {
+    const discY = isDaytime ? sunY : sunY - 8;
+    const discR = isDaytime ? 22 : 26;
+    const disc = ctx.createRadialGradient(sunX, discY, 2, sunX, discY, discR);
+    disc.addColorStop(0, '#ffffff');
+    disc.addColorStop(0.55, sunColorHex);
+    disc.addColorStop(1, 'rgba(255,220,160,0)');
     ctx.fillStyle = disc;
     ctx.beginPath();
-    ctx.arc(sunX, sunY - 8, 26, 0, Math.PI * 2);
+    ctx.arc(sunX, discY, discR, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Layered realistic high-altitude dusk/night cloud bands lit softly from below
-  for (let c = 0; c < 42; c++) {
+  // Layered realistic high-altitude cloud bands (bright crisp cumulus in daytime!)
+  const cloudCount = isDaytime ? 34 : 42;
+  for (let c = 0; c < cloudCount; c++) {
     const cx = Math.random() * 1024;
-    const cy = 125 + Math.random() * 115;
+    const cy = isDaytime ? 100 + Math.random() * 125 : 125 + Math.random() * 115;
     const cw = 85 + Math.random() * 175;
-    const ch = 12 + Math.random() * 24;
+    const ch = (isDaytime ? 16 : 12) + Math.random() * 26;
     const warm = Math.abs(cx - sunX) < 280 && isDusk;
     const cg = ctx.createRadialGradient(cx, cy, 4, cx, cy, cw * 0.5);
     cg.addColorStop(
       0,
-      warm ? 'rgba(255,195,145,0.26)' : isDusk ? 'rgba(130,155,195,0.2)' : 'rgba(70,95,135,0.22)'
+      isDaytime
+        ? 'rgba(255,250,240,0.52)'
+        : warm
+          ? 'rgba(255,195,145,0.26)'
+          : isDusk
+            ? 'rgba(130,155,195,0.2)'
+            : 'rgba(70,95,135,0.22)'
     );
     cg.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.save();

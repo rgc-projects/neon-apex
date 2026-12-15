@@ -818,9 +818,25 @@ export class AudioEngine {
 
   public playCollision(intensity: number): void {
     if (!this.ctx || !this.sfxGain || this.muted) return;
-    const vol = clamp(intensity * 0.28, 0.06, 0.32);
-    this.playTone(185, 48, 0.18, 'triangle', vol);
-    this.playBrownBurst(0.16, 480, vol * 1.1);
+    const vol = clamp(intensity * 0.28, 0.06, 0.34);
+    this.playTone(185, 44, 0.19, 'triangle', vol);
+    this.playBrownBurst(0.16, 480, vol * 1.15);
+    if (intensity >= 0.42) {
+      // Crisp metallic guardrail scrape overtone on heavy impacts
+      this.playNoiseSweep(0.14, 3400, 1200, 3.2, vol * 0.45);
+    }
+  }
+
+  public playCheckpointChime(faster: boolean | null): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    if (faster === true) {
+      this.playTone(587.33, 592, 0.14, 'triangle', 0.16);
+      setTimeout(() => this.playTone(880, 886, 0.18, 'triangle', 0.18), 75);
+    } else if (faster === false) {
+      this.playTone(440, 392, 0.16, 'triangle', 0.13);
+    } else {
+      this.playTone(523.25, 659.25, 0.16, 'triangle', 0.15);
+    }
   }
 
   public playConeSmash(): void {

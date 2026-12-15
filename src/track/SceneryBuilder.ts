@@ -45,15 +45,17 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
   const trackCenterX = (tMinX + tMaxX) * 0.5;
   const trackCenterZ = (tMinZ + tMaxZ) * 0.5;
 
-  // 1. Photorealistic Atmospheric Sky Dome (natural clouds, twilight scattering & subtle stars)
+  // 1. Photorealistic Atmospheric Sky Dome (natural clouds, twilight scattering, sunlit daytime & subtle stars)
   const isMegaSea = cfg.theme === 'island' || cfg.theme === 'manx' || cfg.theme === 'fjord';
+  const isDaytime = cfg.theme === 'canyon';
   const isDusk = cfg.theme === 'bridge' || isMegaSea || cfg.theme === 'nujiang';
   const skyTex = createRealisticSkyTexture(
     cfg.skyTopHex,
     cfg.skyMidHex,
     cfg.skyHorizonHex,
     cfg.sunColorHex,
-    isDusk
+    isDusk,
+    isDaytime
   );
   // Sky dome renders first behind all world geometry (depthWrite/depthTest disabled, centered at camPos),
   // so keeping radius strictly inside the nearest camera.far (1400m) prevents spherical far-plane black-hole clipping!
@@ -123,28 +125,35 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
     });
   } else {
     groundMat = new THREE.MeshStandardMaterial({
-      color: cfg.theme === 'mountain' || cfg.theme === 'akina' ? 0x0f171e : 0x0f1520,
-      roughness: 0.92,
-      metalness: 0.05,
+      color:
+        cfg.theme === 'canyon'
+          ? 0xc87842
+          : cfg.theme === 'mountain' || cfg.theme === 'akina'
+            ? 0x0f171e
+            : 0x0f1520,
+      roughness: cfg.theme === 'canyon' ? 0.94 : 0.92,
+      metalness: 0.04,
     });
   }
   const groundPlane = new THREE.Mesh(groundGeo, groundMat);
   groundPlane.position.set(
-    isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' ? trackCenterX : 0,
+    isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'canyon' ? trackCenterX : 0,
     cfg.theme === 'nujiang'
       ? 4
       : cfg.theme === 'fjord'
         ? 0
         : cfg.theme === 'bridge' || isMegaSea
           ? -2
-          : cfg.theme === 'tunnel'
-            ? -56
-            : cfg.theme === 'akina'
-              ? -14
-              : cfg.theme === 'mountain'
-                ? -18
-                : -22,
-    isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' ? trackCenterZ : 0
+          : cfg.theme === 'canyon'
+            ? -12
+            : cfg.theme === 'tunnel'
+              ? -56
+              : cfg.theme === 'akina'
+                ? -14
+                : cfg.theme === 'mountain'
+                  ? -18
+                  : -22,
+    isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'canyon' ? trackCenterZ : 0
   );
   group.add(groundPlane);
   disposables.push(groundGeo, groundMat);
@@ -163,7 +172,8 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
     cfg.theme === 'manx' ||
     cfg.theme === 'nujiang' ||
     cfg.theme === 'fjord' ||
-    cfg.theme === 'akina'
+    cfg.theme === 'akina' ||
+    cfg.theme === 'canyon'
   ) {
     const floorY = groundPlane.position.y;
     const pierList: {
@@ -279,6 +289,8 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
     );
   } else if (cfg.theme === 'akina') {
     buildSuperAkinaWorld(spline, group, disposables, rand, groundPlane.position.y, oceanNormal);
+  } else if (cfg.theme === 'canyon') {
+    buildRedrockCanyonWorld(spline, group, disposables, rand, groundPlane.position.y);
   } else {
     buildRealisticSubterraneanCavern(spline, group, disposables, rand, animatedFans);
   }
@@ -3397,4 +3409,343 @@ function buildSuperAkinaWorld(
     });
     group.add(wInst, rInst, l1Inst, l2Inst);
   }
+}
+
+
+/**
+ * Solar Redrock Canyon Daytime Desert World (`theme === 'canyon'`):
+ * - 160x160 zero-clipping sculpted stratified red-sandstone canyon & desert dunes terrain
+ * - 24 iconic Monument-Valley flat-topped layered mesas along outer horizon
+ * - 4 massive natural redrock stone arches spanning high above the highway (clearance +24m)
+ * - 320 instanced saguaro cacti + 180 desert boulders/hoodoos + sunlit solar race tower
+ */
+function buildRedrockCanyonWorld(
+  spline: TrackSpline,
+  group: THREE.Group,
+  disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[],
+  rand: () => number,
+  floorY: number
+): void {
+  const hw = spline.halfWidth;
+
+  // Compute track bounding box
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (let i = 0; i < spline.sampleCount; i += 3) {
+    const p = spline.samples[i].pos;
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.z < minZ) minZ = p.z;
+    if (p.z > maxZ) maxZ = p.z;
+  }
+  const cx = (minX + maxX) * 0.5;
+  const cz = (minZ + maxZ) * 0.5;
+  const spanX = Math.max(maxX - minX + 1800, 3200);
+  const spanZ = Math.max(maxZ - minZ + 1800, 3200);
+
+  // Coarse road sample array for fast exact clearance carving
+  const roadSamples: { x: number; y: number; z: number; bankDrop: number }[] = [];
+  for (let i = 0; i < spline.sampleCount; i += 3) {
+    const s = spline.samples[i];
+    roadSamples.push({
+      x: s.pos.x,
+      y: s.pos.y,
+      z: s.pos.z,
+      bankDrop: hw * Math.sin(Math.abs(s.bank)),
+    });
+  }
+
+  const queryRoad = (x: number, z: number): { minDist: number; roadY: number; bankDrop: number } => {
+    let bestSq = Infinity;
+    let best = roadSamples[0];
+    for (let i = 0; i < roadSamples.length; i++) {
+      const r = roadSamples[i];
+      const dx = r.x - x;
+      const dz = r.z - z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < bestSq) {
+        bestSq = dSq;
+        best = r;
+      }
+    }
+    return { minDist: Math.sqrt(bestSq), roadY: best.y, bankDrop: best.bankDrop };
+  };
+
+  // Stratified terrace noise for realistic southwestern canyon geology
+  const fbmCanyon = (x: number, z: number): number => {
+    const n1 = Math.sin(x * 0.0028 + 0.7) * Math.cos(z * 0.0026 - 0.4);
+    const n2 = Math.sin(x * 0.0063 - z * 0.0051) * 0.55;
+    const n3 = Math.cos(x * 0.013 + z * 0.011) * 0.25;
+    const raw = (n1 + n2 + n3 + 1.8) * 0.34;
+    // Terraced sandstone shelves
+    const stepped = Math.floor(raw * 5.2) / 5.2 + ((raw * 5.2) % 1) * 0.38 / 5.2;
+    return Math.max(0, stepped);
+  };
+
+  // 1. Stratified Red-Sandstone Terrain Mesh (150x150, strict >= 9.5m under-road clearance!)
+  const segs = 150;
+  const terrGeo = new THREE.PlaneGeometry(spanX, spanZ, segs, segs);
+  terrGeo.rotateX(-Math.PI / 2);
+  const posAttr = terrGeo.attributes.position as THREE.BufferAttribute;
+  const colors = new Float32Array(posAttr.count * 3);
+
+  const cSand = new THREE.Color(0xd9965b);
+  const cOchre = new THREE.Color(0xc46032);
+  const cCrimson = new THREE.Color(0xa63f22);
+  const cMesaTop = new THREE.Color(0x8e331c);
+  const cSunRidge = new THREE.Color(0xe68449);
+  const cTmp = new THREE.Color();
+
+  for (let i = 0; i < posAttr.count; i++) {
+    const wx = posAttr.getX(i) + cx;
+    const wz = posAttr.getZ(i) + cz;
+    const info = queryRoad(wx, wz);
+
+    // Zero-clipping highway corridor excavation
+    const safeClear = hw + 25;
+    const rimDist = hw + 135;
+    const corridorT = smoothstep(safeClear, rimDist, info.minDist);
+
+    const hNoise = fbmCanyon(wx, wz);
+    const canyonWalls = (18 + hNoise * 135) * corridorT;
+    const safeFloor = info.roadY - info.bankDrop - 9.5;
+    const wy =
+      info.minDist < safeClear
+        ? Math.min(safeFloor, floorY + 2)
+        : Math.max(floorY - 2, safeFloor * (1 - corridorT) + (floorY + canyonWalls) * corridorT);
+
+    posAttr.setXYZ(i, wx, wy, wz);
+
+    // Horizontal sedimentary rock strata bands by elevation
+    const band = Math.sin(wy * 0.24) * 0.5 + 0.5;
+    if (wy < 10) {
+      cTmp.copy(cSand).lerp(cOchre, clamp((wy - floorY) / 22, 0, 0.55));
+    } else if (wy < 46) {
+      cTmp.copy(cOchre).lerp(cCrimson, band * 0.72);
+    } else if (wy < 88) {
+      cTmp.copy(cCrimson).lerp(cSunRidge, band * 0.65);
+    } else {
+      cTmp.copy(cMesaTop).lerp(cSunRidge, band * 0.45);
+    }
+    colors[i * 3] = cTmp.r;
+    colors[i * 3 + 1] = cTmp.g;
+    colors[i * 3 + 2] = cTmp.b;
+  }
+
+  terrGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  terrGeo.computeVertexNormals();
+  const terrMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.92,
+    metalness: 0.04,
+  });
+  const terrMesh = new THREE.Mesh(terrGeo, terrMat);
+  group.add(terrMesh);
+  disposables.push(terrGeo, terrMat);
+
+  // 2. Monument-Valley Flat-Topped Sandstone Mesas & Buttes (24 dramatic outer silhouettes)
+  const mesaBaseGeo = new THREE.CylinderGeometry(0.68, 1.0, 1.0, 7);
+  const mesaCapGeo = new THREE.CylinderGeometry(0.56, 0.66, 0.42, 7);
+  const mesaBodyMat = new THREE.MeshStandardMaterial({
+    color: 0xb94d29,
+    roughness: 0.9,
+    metalness: 0.04,
+  });
+  const mesaCapMat = new THREE.MeshStandardMaterial({
+    color: 0x8d321c,
+    roughness: 0.88,
+    metalness: 0.05,
+  });
+  disposables.push(mesaBaseGeo, mesaCapGeo, mesaBodyMat, mesaCapMat);
+
+  const mesas: { x: number; z: number; r: number; h: number; rotY: number }[] = [];
+  for (let attempt = 0; attempt < 220 && mesas.length < 24; attempt++) {
+    const angle = (attempt / 24) * Math.PI * 2 + (rand() - 0.5) * 0.45;
+    const dist = 680 + rand() * 980;
+    const mx = cx + Math.cos(angle) * dist;
+    const mz = cz + Math.sin(angle) * dist;
+    const r = 65 + rand() * 95;
+    const roadInfo = queryRoad(mx, mz);
+    if (roadInfo.minDist < hw + r + 55) continue;
+    mesas.push({ x: mx, z: mz, r, h: 75 + rand() * 125, rotY: rand() * Math.PI * 2 });
+  }
+  if (mesas.length > 0) {
+    const mBaseInst = new THREE.InstancedMesh(mesaBaseGeo, mesaBodyMat, mesas.length);
+    const mCapInst = new THREE.InstancedMesh(mesaCapGeo, mesaCapMat, mesas.length);
+    const dummy = new THREE.Object3D();
+    mesas.forEach((m, idx) => {
+      dummy.position.set(m.x, floorY + m.h * 0.45, m.z);
+      dummy.rotation.set(0, m.rotY, 0);
+      dummy.scale.set(m.r, m.h, m.r * (0.78 + (idx % 3) * 0.14));
+      dummy.updateMatrix();
+      mBaseInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(m.x, floorY + m.h * 0.96, m.z);
+      dummy.scale.set(m.r * 0.96, m.h * 0.55, m.r * (0.76 + (idx % 3) * 0.14));
+      dummy.updateMatrix();
+      mCapInst.setMatrixAt(idx, dummy.matrix);
+    });
+    group.add(mBaseInst, mCapInst);
+  }
+
+  // 3. Four Iconic Natural Redrock Stone Arches Spanning High Above the Highway (+24m clearance!)
+  // Sculpt organic irregular sandstone vertices so arches read as weathered natural bridges instead of smooth rings
+  const archTs = [0.085, 0.355, 0.725, 0.905];
+  const archRockMat = new THREE.MeshStandardMaterial({
+    color: 0xb94d26,
+    roughness: 0.94,
+    metalness: 0.04,
+    flatShading: true,
+  });
+  const archSpanGeo = new THREE.TorusGeometry(hw + 12, 5.8, 6, 16, Math.PI);
+  {
+    const ap = archSpanGeo.attributes.position as THREE.BufferAttribute;
+    for (let vi = 0; vi < ap.count; vi++) {
+      const vx = ap.getX(vi);
+      const vy = ap.getY(vi);
+      const vz = ap.getZ(vi);
+      const n = Math.sin(vx * 0.23 + vz * 0.41) * 1.45 + Math.cos(vy * 0.37 - vx * 0.17) * 1.15;
+      // Slightly flatten top crown & thicken shoulders like real Utah sandstone arches
+      const crownFlat = vy > hw + 4 ? 0.84 : 1.0;
+      ap.setXYZ(vi, vx + n * 0.55, vy * crownFlat + n * 0.7, vz * 1.35 + n * 0.65);
+    }
+    archSpanGeo.computeVertexNormals();
+  }
+  const archPillarGeo = new THREE.CylinderGeometry(6.2, 10.5, 36, 7);
+  disposables.push(archRockMat, archSpanGeo, archPillarGeo);
+
+  const basis = new THREE.Matrix4();
+  for (const at of archTs) {
+    if (spline.isInTunnel(at)) continue;
+    const f = spline.getFrameAtDistance(at * spline.totalLength);
+    const ag = new THREE.Group();
+    ag.position.copy(f.pos);
+    basis.makeBasis(f.flatRight, new THREE.Vector3(0, 1, 0), f.tangent.clone().negate());
+    ag.quaternion.setFromRotationMatrix(basis);
+
+    const span = new THREE.Mesh(archSpanGeo, archRockMat);
+    span.position.set(0, 7.5, 0);
+    span.scale.set(1.02, 0.82, 1.18);
+
+    const pL = new THREE.Mesh(archPillarGeo, archRockMat);
+    pL.position.set(-(hw + 13.0), -4, 0);
+    const pR = new THREE.Mesh(archPillarGeo, archRockMat);
+    pR.position.set(hw + 13.0, -4, 0);
+
+    ag.add(span, pL, pR);
+    group.add(ag);
+  }
+
+  // 4. Instanced Saguaro Cacti & Weathered Desert Boulders (strictly outside road + 12m!)
+  const cactusMat = new THREE.MeshStandardMaterial({
+    color: 0x2f6b3c,
+    roughness: 0.85,
+    metalness: 0.04,
+  });
+  const cactusTrunkGeo = new THREE.CylinderGeometry(0.42, 0.52, 6.2, 6);
+  const cactusArmGeo = new THREE.CylinderGeometry(0.28, 0.32, 2.4, 6);
+  const boulderMat = new THREE.MeshStandardMaterial({
+    color: 0xb85630,
+    roughness: 0.93,
+    metalness: 0.04,
+  });
+  const boulderGeo = new THREE.DodecahedronGeometry(3.8, 0);
+  disposables.push(cactusMat, cactusTrunkGeo, cactusArmGeo, boulderMat, boulderGeo);
+
+  const cacti: { x: number; y: number; z: number; s: number; rotY: number }[] = [];
+  const boulders: { x: number; y: number; z: number; sx: number; sy: number; sz: number; rotY: number }[] = [];
+
+  for (let i = 0; i < spline.sampleCount; i += 4) {
+    const f = spline.samples[i];
+    if (spline.isInTunnel(f.t)) continue;
+    for (const side of [-1, 1] as const) {
+      if (cacti.length < 320 && rand() < 0.55) {
+        const off = hw + 13 + rand() * 88;
+        const x = f.pos.x + f.flatRight.x * side * off + (rand() - 0.5) * 16;
+        const z = f.pos.z + f.flatRight.z * side * off + (rand() - 0.5) * 16;
+        const rq = queryRoad(x, z);
+        if (rq.minDist >= hw + 12) {
+          const y = Math.max(floorY, rq.roadY - rq.bankDrop - 8.5);
+          cacti.push({ x, y, z, s: 0.75 + rand() * 0.85, rotY: rand() * Math.PI * 2 });
+        }
+      }
+      if (boulders.length < 180 && rand() < 0.35) {
+        const off = hw + 15 + rand() * 110;
+        const x = f.pos.x + f.flatRight.x * side * off + (rand() - 0.5) * 20;
+        const z = f.pos.z + f.flatRight.z * side * off + (rand() - 0.5) * 20;
+        const rq = queryRoad(x, z);
+        if (rq.minDist >= hw + 14) {
+          const y = Math.max(floorY, rq.roadY - rq.bankDrop - 8.0);
+          boulders.push({
+            x,
+            y,
+            z,
+            sx: 0.9 + rand() * 2.2,
+            sy: 0.7 + rand() * 1.9,
+            sz: 0.9 + rand() * 2.2,
+            rotY: rand() * Math.PI * 2,
+          });
+        }
+      }
+    }
+  }
+
+  const dummy = new THREE.Object3D();
+  if (cacti.length > 0) {
+    const trunkInst = new THREE.InstancedMesh(cactusTrunkGeo, cactusMat, cacti.length);
+    const armLInst = new THREE.InstancedMesh(cactusArmGeo, cactusMat, cacti.length);
+    const armRInst = new THREE.InstancedMesh(cactusArmGeo, cactusMat, cacti.length);
+    cacti.forEach((c, idx) => {
+      dummy.position.set(c.x, c.y + 3.0 * c.s, c.z);
+      dummy.rotation.set(0, c.rotY, 0);
+      dummy.scale.set(c.s, c.s, c.s);
+      dummy.updateMatrix();
+      trunkInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(c.x + Math.cos(c.rotY) * 0.9 * c.s, c.y + 3.6 * c.s, c.z - Math.sin(c.rotY) * 0.9 * c.s);
+      dummy.rotation.set(0, c.rotY, -0.35);
+      dummy.updateMatrix();
+      armLInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(c.x - Math.cos(c.rotY) * 0.85 * c.s, c.y + 2.9 * c.s, c.z + Math.sin(c.rotY) * 0.85 * c.s);
+      dummy.rotation.set(0, c.rotY, 0.38);
+      dummy.updateMatrix();
+      armRInst.setMatrixAt(idx, dummy.matrix);
+    });
+    group.add(trunkInst, armLInst, armRInst);
+  }
+
+  if (boulders.length > 0) {
+    const bInst = new THREE.InstancedMesh(boulderGeo, boulderMat, boulders.length);
+    boulders.forEach((b, idx) => {
+      // Embed boulders solidly into canyon sand so none ever appear floating on slopes
+      dummy.position.set(b.x, b.y - b.sy * 0.35, b.z);
+      dummy.rotation.set(0, b.rotY, 0);
+      dummy.scale.set(b.sx, b.sy, b.sz);
+      dummy.updateMatrix();
+      bInst.setMatrixAt(idx, dummy.matrix);
+    });
+    group.add(bInst);
+  }
+
+  // 5. Futuristic Solar Grandstand & Control Tower near Start/Finish Straight
+  const sf = spline.getFrameAtDistance(28);
+  const towerGroup = new THREE.Group();
+  const towerX = sf.pos.x + sf.flatRight.x * (hw + 24);
+  const towerZ = sf.pos.z + sf.flatRight.z * (hw + 24);
+  towerGroup.position.set(towerX, sf.pos.y - 4, towerZ);
+  const towerBaseGeo = new THREE.BoxGeometry(14, 34, 14);
+  const towerDeckGeo = new THREE.BoxGeometry(22, 6, 18);
+  const solarPanelGeo = new THREE.BoxGeometry(26, 0.6, 12);
+  const whiteSteelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.38, metalness: 0.65 });
+  const solarBlueMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.22, metalness: 0.82 });
+  const towerBase = new THREE.Mesh(towerBaseGeo, whiteSteelMat);
+  towerBase.position.y = 17;
+  const towerDeck = new THREE.Mesh(towerDeckGeo, whiteSteelMat);
+  towerDeck.position.y = 35;
+  const solarRoof = new THREE.Mesh(solarPanelGeo, solarBlueMat);
+  solarRoof.position.y = 40;
+  solarRoof.rotation.x = 0.22;
+  towerGroup.add(towerBase, towerDeck, solarRoof);
+  group.add(towerGroup);
+  disposables.push(towerBaseGeo, towerDeckGeo, solarPanelGeo, whiteSteelMat, solarBlueMat);
 }

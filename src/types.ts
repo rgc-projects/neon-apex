@@ -1,6 +1,6 @@
 export type GameState = 'MENU' | 'COUNTDOWN' | 'RACING' | 'PAUSED' | 'FINISH_SLOWMO' | 'RESULTS';
 export type CameraMode = 'CHASE' | 'HOOD';
-export type TrackTheme = 'city' | 'bridge' | 'tunnel' | 'mountain' | 'island' | 'manx' | 'nujiang' | 'fjord' | 'akina';
+export type TrackTheme = 'city' | 'bridge' | 'tunnel' | 'mountain' | 'island' | 'manx' | 'nujiang' | 'fjord' | 'akina' | 'canyon';
 export type TrackDirection = 'forward' | 'reverse';
 export type RaceMode = 'race' | 'time-trial' | 'license';
 export type RouteKind = 'circuit' | 'sector';
@@ -251,4 +251,9 @@ export interface RaceResults {
   licenseMaxWallHits?: number;
   licenseTargetTimeSec?: number;
   unlockedCosmeticIds?: string[];
+  masteryXpGained?: number;
+  masteryLevel?: number;
+  masteryLeveledUp?: boolean;
+  masteryTitle?: string;
+  ghostSaved?: boolean;
 }

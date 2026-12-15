@@ -5414,3 +5414,53 @@ body.native-app .glass-hud {
     font-size: 10px;
   }
 }
+
+
+/* v2.3.0 Car Mastery Progress Strip */
+.mastery-strip {
+  margin-top: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.62);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mastery-strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.mastery-lv-badge {
+  color: #fbbf24;
+  font-weight: 800;
+}
+
+.mastery-bar-track {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.mastery-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #fbbf24);
+  transition: width 0.25s ease;
+}
+
+@media (max-height: 540px) {
+  .mastery-strip {
+    margin-top: 4px;
+    padding: 3px 6px;
+  }
+  .mastery-strip-head {
+    font-size: 10px;
+  }
+}

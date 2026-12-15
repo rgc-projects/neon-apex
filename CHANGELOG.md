@@ -5,7 +5,27 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ---
 
-## [2.2.0] — 2026-12-15 *(In Development / Ready for QA)*
+## [2.3.0] — 2026-12-15 *(Local Commit — Ready for Playtest & Release)*
+
+- **Android**: `versionCode = 19`, `versionName = "2.3.0"`
+- **Windows**: `2.3.0.0` (`NEON-APEX.exe`)
+
+### Added
+- **Brand-New Sunlit Daytime Map — Solar Redrock Canyon (`烈日红岩峡谷`, `5.41 km`, `30m` wide, `28°` Sunbowl)**:
+  - Dedicated daytime sky renderer (`createRealisticSkyTexture(..., isDaytime=true)` with crisp sunlit blue sky, high sun disc, and cumulus clouds — zero stars), isolated daytime directional/hemisphere canyon lighting (leaving all 10 existing night/dusk circuits untouched), stratified red-sandstone 3D terrain (`minSep3D = 174m`), 24 Monument-Valley mesas, 4 sculpted natural stone arches spanning high above the road, 320 saguaro cacti, grounded desert boulders, and a futuristic solar control tower.
+- **Expanded Route Matrix (27 Total Playable Routes)**:
+  - Expanded verified **Reverse Circuits** to **7** (including `Solar Redrock · Reverse`, `Sub-Zero · Reverse`, `Emerald Harbor · Reverse`, `Apex Island · Reverse`).
+  - Expanded curated **Solo Sector Time Trials** to **8** (adding `Redrock · Sunbowl Sector`, `Crimson 72 · Zigzag Plunge`, `Astral Highlands · Mile Sector`, `Nightfall · Mist Valley Sprint`).
+- **5-Car Mastery Progression & Expanded Cosmetics (`src/progression/MasteryManager.ts`, `CosmeticManager.ts`)**:
+  - Per-car persistent mastery tracking (`Lv.1 → Lv.5` with title, distance km, drift meters, wins & XP bar in the garage), unlocking 2 additional zero-texture shared metallic paint + thruster flame packs (**Emerald Carbon**, **Obsidian Crimson** — 6 total styles including Factory Spec).
+- **Personal Best Ghost Car (`src/race/GhostSystem.ts`)**:
+  - 12 Hz pose recording & cross-framerate timestamp `lerp/slerp` interpolation stored in **IndexedDB** (`neon_apex_ghosts_v1`, 20-ghost LRU budget, zero `localStorage` bloat) with a lightweight holographic ghost supercar visual for short circuits and all solo sector/license runs.
+- **Audio Feel Polish (`src/audio/AudioEngine.ts`)**:
+  - Added metallic guardrail scrape overtones on heavy impacts and distinct ascending/steady checkpoint split chimes.
+
+---
+
+## [2.2.0] — 2026-12-15 *(Local Baseline)*
 
 - **Android**: `versionCode = 18`, `versionName = "2.2.0"`
 - **Windows**: `2.2.0.0` (`NEON-APEX.exe`)

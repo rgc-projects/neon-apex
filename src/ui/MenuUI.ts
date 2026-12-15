@@ -2,6 +2,7 @@ import { CAR_SPECS } from '../config/cars';
 import { TRACK_CONFIGS } from '../config/tracks';
 import { i18n, t } from '../i18n/i18n';
 import { COSMETIC_PACKS, cosmeticManager } from '../progression/CosmeticManager';
+import { masteryManager } from '../progression/MasteryManager';
 import { computeCheckpointTs, computeRouteDistance } from '../race/RaceProgress';
 import { getAllRoutes, getTrackConfigById } from '../race/RaceRoute';
 import { recordsManager, trophyIcon } from '../records/RecordsManager';
@@ -351,6 +352,9 @@ export class MenuUI {
       }
     });
     cosmeticManager.subscribe(() => {
+      this.renderCosmeticBar();
+    });
+    masteryManager.subscribe(() => {
       this.renderCosmeticBar();
     });
     settingsManager.subscribe((_, section) => {
@@ -740,10 +744,27 @@ export class MenuUI {
 
   private renderCosmeticBar(): void {
     if (!this.cosmeticBarEl) return;
+    const car = CAR_SPECS[this.selectedCar];
+    const mRec = masteryManager.getCarRecord(car.id);
+    const mInfo = masteryManager.getCarLevelInfo(car.id);
+    const mTitle = i18n.isZh ? mInfo.titleZh : mInfo.titleEn;
+    const mPct = Math.round(mInfo.progressNorm * 100);
+    const mMetaText =
+      mInfo.nextLevelXp !== null
+        ? `${mRec.totalKm.toFixed(1)} km · ${mInfo.currentXp}/${mInfo.nextLevelXp}`
+        : `${mRec.totalKm.toFixed(1)} km · ${t('masteryMax')}`;
+
     const equipped = cosmeticManager.getEquippedPack();
     const eqName = i18n.isZh ? equipped.nameZh : equipped.nameEn;
 
     this.cosmeticBarEl.innerHTML = `
+      <div class="mastery-strip">
+        <div class="mastery-strip-head">
+          <span class="mastery-lv-badge">★ Lv.${mInfo.level} ${mTitle}</span>
+          <span class="mono" style="font-size:10px;opacity:0.85">${mMetaText}</span>
+        </div>
+        <div class="mastery-bar-track"><div class="mastery-bar-fill" style="width:${mPct}%"></div></div>
+      </div>
       <div class="cosmetic-bar-head">
         <span>🎨 ${t('cosmeticBarTitle')}</span>
         <span class="cosmetic-bar-name">${eqName}</span>
@@ -794,6 +815,7 @@ export class MenuUI {
       if (this.specStatFills[i]) this.specStatFills[i].style.width = `${val}%`;
       if (this.specStatVals[i]) this.specStatVals[i].textContent = String(val);
     });
+    this.renderCosmeticBar();
   }
 
   private statBarHtml(label: string, val: number): string {

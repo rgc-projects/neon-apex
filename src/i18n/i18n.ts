@@ -407,6 +407,12 @@ const ZH = {
   resGoalWalls: '重撞护栏 ≤ {max} 次（本次 {cur} 次）',
   resGoalTime: '完赛时限 ≤ {sec} 秒（本次 {cur}）',
   resCosmeticUnlocked: '✨ 解锁新涂装与尾焰：{names}',
+  masteryLabel: '车辆精通',
+  masteryMax: 'MAX 满级',
+  resMasteryUp: '⭐ {car} 精通升级 → Lv.{lv} {title} (+{xp} XP)',
+  resMasteryXp: '★ {car} 精通 +{xp} XP · Lv.{lv} {title}',
+  resGhostSaved: '👻 已保存个人最佳幽灵车轨迹',
+  hudGhostActive: '👻 个人最佳幽灵车已就位',
 } as const;
 
 export type I18nKey = keyof typeof ZH;
@@ -814,6 +820,12 @@ const EN: Record<I18nKey, string> = {
   resGoalWalls: 'Heavy Wall Hits ≤ {max} (Hits: {cur})',
   resGoalTime: 'Finish Within ≤ {sec}s (Time: {cur})',
   resCosmeticUnlocked: '✨ UNLOCKED PAINT & FLAME: {names}',
+  masteryLabel: 'CAR MASTERY',
+  masteryMax: 'MAX',
+  resMasteryUp: '⭐ {car} MASTERY UP → Lv.{lv} {title} (+{xp} XP)',
+  resMasteryXp: '★ {car} MASTERY +{xp} XP · Lv.{lv} {title}',
+  resGhostSaved: '👻 NEW PERSONAL BEST GHOST SAVED',
+  hudGhostActive: '👻 PERSONAL BEST GHOST ACTIVE',
 };
 
 const CAR_EN_DESC: Record<string, { subtitle: string; desc: string }> = {
@@ -897,6 +909,11 @@ const TRACK_EN_DESC: Record<string, { title: string; sub: string; desc: string }
     title: 'APEX NIGHTFALL TOUGE',
     sub: '26.1 KM EXTREME SERPENTINE',
     desc: 'The ultimate 26.1 km evolution of Shadow Pine Pass: 35° banked canyon walls, ±13% rollercoaster plunges, 33 serpentine S-bends & 3 super straights.',
+  },
+  'redrock-canyon': {
+    title: 'SOLAR REDROCK CANYON',
+    sub: '5.4 KM SUNLIT DESERT CANYON',
+    desc: 'Wide 30m sunlit desert highway carving through layered terracotta cliffs and natural stone arches—forgiving sweeping drift corners, a 28° sunbowl and twin mesa jumps.',
   },
 };
 

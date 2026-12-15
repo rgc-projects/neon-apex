@@ -9,6 +9,14 @@ import { AI_PROFILES, CAR_SPECS } from '../config/cars';
 import { getCarSignature } from '../config/carSignatures';
 import { TRACK_CONFIGS } from '../config/tracks';
 import { cosmeticManager } from '../progression/CosmeticManager';
+import { masteryManager } from '../progression/MasteryManager';
+import {
+  GhostCarVisual,
+  GhostPlayer,
+  GhostRecorder,
+  loadGhostRecording,
+  saveGhostRecording,
+} from '../race/GhostSystem';
 import {
   computeCheckpointTs,
   evaluateSectorMedal,
@@ -94,6 +102,12 @@ export class GameEngine {
   private selectedRoute: RaceRouteDef = buildForwardCircuitRoute(TRACK_CONFIGS[0]);
   private selectedLaps = TRACK_CONFIGS[0].laps;
   private sectorProgress: RaceProgressTracker | null = null;
+  private readonly ghostRecorder = new GhostRecorder();
+  private ghostPlayer: GhostPlayer | null = null;
+  private ghostVisual: GhostCarVisual | null = null;
+  private ghostLoadToken = 0;
+  private readonly _ghostPos = new THREE.Vector3();
+  private readonly _ghostQuat = new THREE.Quaternion();
   private allowDriftNitro = false; // Default OFF: Nitro is disabled while actively drifting
   private enableStraightOverdrive = false; // Default OFF: opt-in straightaway 2-stage overdrive on mega islands
   private enableHyperNitro = false; // Default OFF: opt-in infinite nitro on mega island straightaways
@@ -925,6 +939,18 @@ export class GameEngine {
       this.dirRimLight.intensity = 0.7;
       this.scene.environmentIntensity = 1.0;
       this.baseExposure = 1.25;
+    } else if (cfg.theme === 'canyon') {
+      // Vivid sunlit Arizona-style daytime redrock canyon (isolated daylight exposure; never touches night/dusk circuits!)
+      this.hemiLight.color.setHex(0x9bd2ff);
+      this.hemiLight.groundColor.setHex(0xb86436);
+      this.hemiLight.intensity = 1.66;
+      this.dirKeyLight.color.setHex(0xfff0cc);
+      this.dirKeyLight.intensity = 2.52;
+      this.dirKeyLight.position.set(210, 260, -140);
+      this.dirRimLight.color.setHex(0xa8d4ff);
+      this.dirRimLight.intensity = 0.68;
+      this.scene.environmentIntensity = 1.0;
+      this.baseExposure = 1.16;
     } else {
       // Tokyo Bayshore twilight-to-night expressway
       this.hemiLight.color.setHex(0xa4c6ee);
@@ -969,6 +995,10 @@ export class GameEngine {
     this.racers = [];
     this.aiDrivers.clear();
     this.playerRacer = null;
+    this.ghostPlayer = null;
+    if (this.ghostVisual) {
+      this.ghostVisual.root.visible = false;
+    }
   }
 
   private enterMenu(): void {
@@ -1103,6 +1133,31 @@ export class GameEngine {
     this.lastCountdownStage = -1;
     this.startRevRpm = 0.16;
     this.finishSlowMoTimer = 0;
+
+    // Personal Best Ghost Car: async load for short circuits & all solo sector/license runs (non-blocking)
+    this.ghostRecorder.reset();
+    this.ghostPlayer = null;
+    if (!this.ghostVisual) {
+      this.ghostVisual = new GhostCarVisual();
+      this.scene.add(this.ghostVisual.root);
+    }
+    this.ghostVisual.root.visible = false;
+    const ghostEligible = isSoloSector || this.spline.totalLength <= 6500;
+    const token = ++this.ghostLoadToken;
+    if (ghostEligible) {
+      void loadGhostRecording(route.id).then((rec) => {
+        if (token !== this.ghostLoadToken || !rec) return;
+        if (this.state !== 'COUNTDOWN' && this.state !== 'RACING') return;
+        this.ghostPlayer = new GhostPlayer(rec);
+        if (this.ghostVisual) {
+          this.ghostVisual.root.visible = true;
+          this.ghostPlayer.sampleAt(0, this._ghostPos, this._ghostQuat);
+          this.ghostVisual.root.position.copy(this._ghostPos);
+          this.ghostVisual.root.quaternion.copy(this._ghostQuat);
+        }
+        this.hud.pushCallout(t('hudGhostActive'), 'cyan');
+      });
+    }
 
     this.menuUI.setVisible(false);
     this.resultsUI.setVisible(false);
@@ -1758,11 +1813,25 @@ export class GameEngine {
       }
     }
 
-    // 1.5. Sector / License Progress & Checkpoint Split Evaluation
+    // 1.5. Sector / License Progress & Checkpoint Split Evaluation + Personal Best Ghost
+    if (this.state === 'RACING') {
+      this.ghostRecorder.capture(player.raceTime, player.worldPos, player.model.root.quaternion);
+      if (this.ghostPlayer && this.ghostVisual) {
+        const active = this.ghostPlayer.sampleAt(player.raceTime, this._ghostPos, this._ghostQuat);
+        this.ghostVisual.root.visible = active;
+        if (active) {
+          this.ghostVisual.root.position.copy(this._ghostPos);
+          this.ghostVisual.root.quaternion.copy(this._ghostQuat);
+        }
+      }
+    }
+
     if (this.sectorProgress && this.state === 'RACING') {
       const { checkpointEvent, justFinished } = this.sectorProgress.update(player.s, player.raceTime, simDt);
       if (checkpointEvent) {
-        this.audio.playLapChime(false);
+        this.audio.playCheckpointChime(
+          checkpointEvent.deltaSec === null ? null : checkpointEvent.deltaSec <= 0
+        );
         if (checkpointEvent.deltaSec !== null) {
           const absDelta = Math.abs(checkpointEvent.deltaSec).toFixed(2);
           const faster = checkpointEvent.deltaSec <= 0;
@@ -1945,6 +2014,28 @@ export class GameEngine {
       tuningId: 'stock',
     });
 
+    const distanceKm = isSoloSector
+      ? (this.sectorProgress?.targetDistance ?? 3500) / 1000
+      : (this.spline.totalLength * p.totalLaps) / 1000;
+    const wonOrGold = isSoloSector ? medal === 'gold' || licensePassed : p.rank === 1;
+    const masteryRes = masteryManager.recordRun({
+      carId: p.spec.id,
+      distanceKm,
+      driftMeters: Math.max(p.longestDriftMeters, p.completedDrifts * 60),
+      wonOrGold,
+    });
+
+    // Save personal best ghost recording asynchronously into IndexedDB
+    let ghostSaved = false;
+    if ((isSoloSector || this.spline.totalLength <= 6500) && (recordRes.isNewBestRace || recordRes.previousBestRace === null)) {
+      this.ghostRecorder.capture(playerFinish, p.worldPos, p.model.root.quaternion, true);
+      const ghostRec = this.ghostRecorder.buildRecording(route.id, playerFinish, p.spec.id);
+      if (ghostRec) {
+        ghostSaved = true;
+        void saveGhostRecording(ghostRec);
+      }
+    }
+
     const unlockedCosmeticIds = cosmeticManager.syncFromRecords(true);
 
     const results: RaceResults = {
@@ -1976,6 +2067,11 @@ export class GameEngine {
       licenseMaxWallHits: route.licenseGoals?.maxHeavyWallHits,
       licenseTargetTimeSec: route.licenseGoals?.targetTimeSec,
       unlockedCosmeticIds,
+      masteryXpGained: masteryRes.xpGained,
+      masteryLevel: masteryRes.newLevel,
+      masteryLeveledUp: masteryRes.leveledUp,
+      masteryTitle: i18n.isZh ? masteryRes.info.titleZh : masteryRes.info.titleEn,
+      ghostSaved,
     };
 
     this.resultsUI.show(results);
@@ -1988,6 +2084,7 @@ export class GameEngine {
     this.trackBuild?.dispose();
     this.sceneryBuild?.dispose();
     this.destructibles?.dispose();
+    this.ghostVisual?.dispose();
     this.particles.dispose();
     this.skidMarks.dispose();
     this.composer?.dispose();

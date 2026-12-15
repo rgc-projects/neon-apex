@@ -601,6 +601,9 @@ export function buildTrackMesh(spline: TrackSpline, options?: TrackBuildOptions)
     } else if (cfg.theme === 'nujiang') {
       const inZone = t < 0.048 || (t > 0.485 && t < 0.545) || t > 0.955;
       if (!inZone) continue;
+    } else if (cfg.theme === 'canyon') {
+      // Sparse daylight highway poles only near start/finish plaza & canyon overlook
+      if (t > 0.06 && t < 0.94) continue;
     } else if (cfg.theme === 'akina') {
       // Warm sodium mountain pass streetlamps glowing vividly along every banked serpentine plunge & straight!
       if (i % lampInterval !== 0) continue;
@@ -693,6 +696,7 @@ export function buildTrackMesh(spline: TrackSpline, options?: TrackBuildOptions)
     nujiang: ['赤崖72拐  SKYWAY 72', 'CLOUD PASS 4658M · HAIRPIN TOUGE', '#046a38'],
     fjord: ['极光星湾  AURORA FJORD', '20.8KM RADIAL HAIRPIN LABYRINTH', '#035388'],
     akina: ['极夜苍穹  NIGHTFALL', '26.1KM SERPENTINE TOUGE · 33 S-BENDS', '#046a38'],
+    canyon: ['烈日红岩  REDROCK CANYON', 'SOLAR DESERT HIGHWAY · 5.4 KM', '#b45309'],
   };
 
   const gantrySpecs: { t: number; l1: string; l2: string; bg: string }[] =

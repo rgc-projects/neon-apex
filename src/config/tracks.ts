@@ -3,6 +3,7 @@ import { ISLE_OF_MAN_TRACK } from './isleOfManTrack';
 import { NUJIANG_72_TRACK } from './nujiangTrack';
 import { AURORA_FJORD_TRACK } from './auroraFjordTrack';
 import { SUPER_AKINA_TRACK } from './superAkinaTrack';
+import { REDROCK_CANYON_TRACK } from './redrockCanyonTrack';
 
 /** Helper to cleanly scale track XZ coordinates by modern highway factor while keeping elevation natural */
 function scalePoints(
@@ -570,4 +571,5 @@ export const TRACK_CONFIGS: TrackConfig[] = [
   NUJIANG_72_TRACK,
   AURORA_FJORD_TRACK,
   SUPER_AKINA_TRACK,
+  REDROCK_CANYON_TRACK,
 ];

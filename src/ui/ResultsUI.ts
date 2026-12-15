@@ -90,6 +90,7 @@ export class ResultsUI {
     }
 
     if (this.cosmeticBannerEl) {
+      const msgs: string[] = [];
       const ids = res.unlockedCosmeticIds ?? [];
       if (ids.length > 0) {
         const names = ids
@@ -98,7 +99,23 @@ export class ResultsUI {
             return i18n.isZh ? p.nameZh : p.nameEn;
           })
           .join(' · ');
-        this.cosmeticBannerEl.textContent = t('resCosmeticUnlocked', { names });
+        msgs.push(t('resCosmeticUnlocked', { names }));
+      }
+      if (res.masteryLeveledUp && res.masteryLevel && res.masteryTitle && res.masteryXpGained) {
+        const playerStanding = res.standings.find((s) => s.isPlayer);
+        msgs.push(
+          t('resMasteryUp', {
+            car: playerStanding?.carName ?? 'CAR',
+            lv: res.masteryLevel,
+            title: res.masteryTitle,
+            xp: res.masteryXpGained,
+          })
+        );
+      } else if (res.ghostSaved) {
+        msgs.push(t('resGhostSaved'));
+      }
+      if (msgs.length > 0) {
+        this.cosmeticBannerEl.textContent = msgs.join('  |  ');
         this.cosmeticBannerEl.classList.remove('hidden');
       } else {
         this.cosmeticBannerEl.classList.add('hidden');
