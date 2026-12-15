@@ -5,7 +5,37 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ---
 
-## [2.1.13] — 2026-12-14 *(Unpublished on TapTap — Ready for Packaging)*
+## [2.2.0] — 2026-12-15 *(In Development / Ready for QA)*
+
+- **Android**: `versionCode = 18`, `versionName = "2.2.0"`
+- **Windows**: `2.2.0.0` (`NEON-APEX.exe`)
+
+### Added
+- **Records v2 (`src/records/RecordsManager.ts`)**:
+  - Upgraded persistence to `schemaVersion = 2` (`neon_apex_records_v2`) with lossless, idempotent migration from `neon_apex_records_v1` (kept read-only as fallback).
+  - Fixed multi-lap record collision by keying entries on `trackId:routeId:direction:mode:laps:rulesetVersion`, isolating solo time-trial/license medals from 6-car race trophies, and storing forward-compatible metadata (`carId`, `assistProfile`, `speedAssist`, `tuningId`, `updatedAt`, `bestCheckpointTimes`).
+- **Beginner Speed Assist & Velocity-Scaled Corner Callouts (`CarPhysics.ts`, `SettingsManager.ts`, `SettingsUI.ts`, `HUD.ts`)**:
+  - Added independent **Beginner Speed Assist (`新手速度辅助`)** switch (default OFF to keep classic handling untouched): smooths nitro ramp-up, soft-caps stacked boosts, and gently eases speed before sharp corners.
+  - Upgraded upcoming corner lookahead from fixed 210 m to velocity-scaled dynamic scanning (up to 390 m at 450+ km/h) and velocity-scaled HUD urgency threshold.
+- **3 Curated Reverse Circuits (`src/track/TrackVariant.ts`, `src/race/RaceRoute.ts`)**:
+  - Pre-build pure config reversal for **Neon Bayshore**, **Hyperion Bay Bridge**, and **Shadow Pine Pass**, preserving 100% inward banking alignment, safe jump ramps, and rebuilt curvature chevron boards while skipping forward-only landmark gantries.
+- **4 Solo Sector Time Trials + Driver License Challenge (`src/race/RaceProgress.ts`, `TrackBuilder.ts`, `HUD.ts`, `ResultsUI.ts`)**:
+  - Open A→B race intervals layered cleanly onto closed parent mega-tracks (including seam-wrapping **Apex Island · Coastal Sprint** `0.88 → 0.24`), featuring dedicated start/gold-finish gates, cyan checkpoint arches, anti-cheat progress tracking, live personal-best checkpoint delta callouts, open sector minimaps, and Gold/Silver/Bronze targets.
+  - Added **Driver License Test** (`≥ 3` charged drifts, `≤ 2` heavy wall hits, `≤ 85s` finish).
+- **Lightweight Cosmetic Reward Loop (`src/progression/CosmeticManager.ts`, `CarModel.ts`, `MenuUI.ts`)**:
+  - Added 3 shared zero-texture metallic paint + thruster flame packs (**Silver Frost**, **Solar Gold**, **Cyber Amethyst**) unlocked via License pass and 2 / 4 Sector Golds, with instant garage preview and zero physics advantage.
+- **Quick Recommendations**:
+  - Added **Quick Race (`⚡ 快速一局`)** and **Unconquered (`🎯 未征服`)** shortcuts in the track hub.
+
+### Fixed
+- **Sustained Braking Under Stacked Boosts (`CarPhysics.ts`)**: Sustained braking (`> 0.28s`) now cuts active nitro and cleanly overrides stacked boost-pad/mini-boost acceleration so holding brake reliably decelerates before hairpins without affecting short tap-brake drifts.
+- **Drift Wall-Rub Slip Sync (`CarPhysics.ts`)**: Gently damps `slipAngle` on guardrail bounce during drift to keep chassis heading synchronized with travel vector.
+- **Spline Wrap Boundary Hardening (`TrackSpline.ts`, `utils/math.ts`)**: Hardened modulo wrapping at `s = 0` / floating-point seams to eliminate negative index edge cases.
+- **Compact HUD & Mobile Layout Polish (`style.css`, `HUD.ts`)**: Prevented telemetry timestamps and mode badges from wrapping onto two lines, kept category chips bounded on 390px portrait screens, and surfaced Gold Target Time during solo sector runs on compact mobile landscape.
+
+---
+
+## [2.1.13] — 2026-12-14 *(Submitted to TapTap Review)*
 
 - **Android**: `versionCode = 17`, `versionName = "2.1.13"`
 - **Windows**: `2.1.13.0` (`NEON-APEX.exe`)

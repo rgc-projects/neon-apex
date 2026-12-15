@@ -379,6 +379,14 @@ export class SettingsUI {
           )}
         </div>
 
+        <div class="set-row set-row-inline">
+          <div class="set-row-info">
+            <span class="set-row-title">${t('optSpeedAssist')}</span>
+            <span class="set-row-desc">${t('optSpeedAssistDesc')}</span>
+          </div>
+          ${this.switchHtml('sw-speed-assist', Boolean(c.speedAssist))}
+        </div>
+
         <div class="set-row">
           <div class="set-row-info">
             <span class="set-row-title">${t('optDefaultCam')}</span>
@@ -448,6 +456,10 @@ export class SettingsUI {
     this.bindSeg('steerAssist', (v) => settingsManager.updateControls({ steeringAssist: v as SteeringAssistMode }));
     this.bindSeg('cam', (v) => settingsManager.updateControls({ defaultCamera: v as CameraMode }));
 
+    this.bodyEl.querySelector('#sw-speed-assist')?.addEventListener('click', () => {
+      this.callbacks.onAnyInteract?.();
+      settingsManager.updateControls({ speedAssist: !settingsManager.settings.controls.speedAssist });
+    });
     this.bodyEl.querySelector('#sw-auto-gas')?.addEventListener('click', () => {
       this.callbacks.onAnyInteract?.();
       settingsManager.updateControls({ autoThrottle: !settingsManager.settings.controls.autoThrottle });

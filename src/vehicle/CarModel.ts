@@ -188,6 +188,18 @@ export class CarModel {
   private brakeHeat = 0;
   private backfireTimer = 0;
   private disposed = false;
+  private customFlameHex: number | null = null;
+
+  /** Live zero-rebuild PBR paint & thruster flame cosmetic override (pure visual, zero physics change) */
+  public applyCosmeticOverride(
+    primaryColor: number | null,
+    secondaryColor: number | null,
+    flameColor: number | null
+  ): void {
+    this.paintMat.color.setHex(primaryColor ?? this.spec.primaryColor);
+    this.secondaryPaintMat.color.setHex(secondaryColor ?? this.spec.secondaryColor);
+    this.customFlameHex = flameColor;
+  }
 
   /** Briefly flashes exhaust flame cones (synced with upshift / overrun pop / garage rev blip) */
   public triggerBackfire(duration = 0.11): void {
@@ -1111,12 +1123,15 @@ export class CarModel {
       const lenScale = (0.5 + effectiveBoost * 1.1) * flicker * lenMul * (isPopOnly ? 0.68 : 1.0);
       const radScale = (0.72 + effectiveBoost * 0.3) * radMul;
 
-      const outerHex = isSuperNitro
-        ? vfx.superOuter
-        : isPopOnly
-          ? vfx.backfireHex
-          : vfx.flameOuter;
-      const innerHex = isSuperNitro ? vfx.superInner : vfx.flameInner;
+      const outerHex =
+        this.customFlameHex !== null
+          ? this.customFlameHex
+          : isSuperNitro
+            ? vfx.superOuter
+            : isPopOnly
+              ? vfx.backfireHex
+              : vfx.flameOuter;
+      const innerHex = this.customFlameHex !== null ? 0xffffff : isSuperNitro ? vfx.superInner : vfx.flameInner;
 
       for (const m of this.flameOuterMats) {
         m.color.setHex(outerHex).multiplyScalar(1.48);

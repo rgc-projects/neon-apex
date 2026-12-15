@@ -1,5 +1,6 @@
 import { i18n, t } from '../i18n/i18n';
-import { CameraMode, RacerHUDTelemetry } from '../types';
+import { computeCheckpointTs } from '../race/RaceProgress';
+import { CameraMode, RaceRouteDef, RacerHUDTelemetry } from '../types';
 import { TrackSpline } from '../track/TrackSpline';
 import { clamp, formatTime, ordinalSuffix } from '../utils/math';
 import { RacerPhysics } from '../vehicle/CarPhysics';
@@ -10,11 +11,16 @@ export class HUD {
   private readonly rotateHintBanner = document.getElementById('rotate-hint-banner')!;
   private readonly dismissRotateBtn = document.getElementById('btn-dismiss-rotate')!;
 
+  private readonly rankLabelEl = document.getElementById('hud-rank-label');
   private readonly rankEl = document.getElementById('hud-rank')!;
   private readonly rankSuffixEl = document.getElementById('hud-rank-suffix')!;
+  private readonly rankTotalEl = document.getElementById('hud-rank-total');
+  private readonly lapLabelEl = document.getElementById('hud-lap-label');
   private readonly lapEl = document.getElementById('hud-lap')!;
   private readonly timeEl = document.getElementById('hud-time')!;
+  private readonly bestLabelEl = document.getElementById('hud-best-label');
   private readonly bestLapEl = document.getElementById('hud-best-lap')!;
+  private readonly scoreLabelEl = document.getElementById('hud-score-label');
   private readonly scoreEl = document.getElementById('hud-score')!;
 
   private readonly speedEl = document.getElementById('hud-speed')!;
@@ -56,11 +62,14 @@ export class HUD {
 
   private minimapOutline: {
     points: { x: number; y: number }[];
+    checkpoints?: { x: number; y: number }[];
     minX: number;
     maxX: number;
     minZ: number;
     maxZ: number;
   } | null = null;
+  private minimapIsOpenSector = false;
+  private currentRoute: RaceRouteDef | null = null;
   private minimapHyperSegments: { x: number; y: number }[][] = [];
   private minimapBgCanvas: HTMLCanvasElement | null = null;
   private minimapBgDirty = true;
@@ -88,9 +97,12 @@ export class HUD {
     });
 
     i18n.subscribe(() => {
-      if (this.currentSpline) {
+      if (this.currentRoute) {
+        this.trackLabelEl.textContent = i18n.isZh ? this.currentRoute.nameZh : this.currentRoute.nameEn;
+      } else if (this.currentSpline) {
         this.trackLabelEl.textContent = i18n.getTrackName(this.currentSpline.config);
       }
+      this.applyRouteHudLabels();
       this.setCameraLabel(this.currentCamMode);
     });
   }
@@ -121,14 +133,52 @@ export class HUD {
     this.fpsBadge.classList.toggle('mid', rounded >= 36 && rounded < 52);
   }
 
-  public configureTrack(spline: TrackSpline): void {
+  private applyRouteHudLabels(): void {
+    const mode = this.currentRoute?.mode ?? 'race';
+    this.root.classList.toggle('solo-sector-mode', mode === 'time-trial' || mode === 'license');
+    if (mode === 'time-trial') {
+      if (this.rankLabelEl) this.rankLabelEl.textContent = t('hudProgressLabel');
+      if (this.lapLabelEl) this.lapLabelEl.textContent = t('hudCheckpointLabel');
+      if (this.bestLabelEl) this.bestLabelEl.textContent = t('hudGoldTargetLabel');
+      if (this.scoreLabelEl) this.scoreLabelEl.textContent = t('hudStyle');
+    } else if (mode === 'license') {
+      if (this.rankLabelEl) this.rankLabelEl.textContent = t('hudProgressLabel');
+      if (this.lapLabelEl) this.lapLabelEl.textContent = t('hudLicenseLabel');
+      if (this.bestLabelEl) this.bestLabelEl.textContent = t('hudGoldTargetLabel');
+      if (this.scoreLabelEl) this.scoreLabelEl.textContent = t('hudLicenseLabel');
+    } else {
+      if (this.rankLabelEl) this.rankLabelEl.textContent = t('hudPos');
+      if (this.lapLabelEl) this.lapLabelEl.textContent = t('hudLap');
+      if (this.bestLabelEl) this.bestLabelEl.textContent = t('hudBestLap');
+      if (this.scoreLabelEl) this.scoreLabelEl.textContent = t('hudStyle');
+    }
+  }
+
+  public configureTrack(spline: TrackSpline, route?: RaceRouteDef): void {
     this.currentSpline = spline;
-    this.minimapOutline = spline.getMinimapOutline(6);
+    this.currentRoute = route ?? null;
+    this.minimapIsOpenSector = route?.kind === 'sector';
+    if (route && route.kind === 'sector') {
+      const cpTs = computeCheckpointTs(route);
+      this.minimapOutline = spline.getSectorMinimapOutline(route.startT, route.endT, cpTs);
+      this.trackLabelEl.textContent = i18n.isZh ? route.nameZh : route.nameEn;
+    } else {
+      this.minimapOutline = spline.getMinimapOutline(6);
+      this.trackLabelEl.textContent = route
+        ? i18n.isZh
+          ? route.nameZh
+          : route.nameEn
+        : i18n.getTrackName(spline.config);
+    }
     this.trackAccent = spline.config.accentColorHex;
-    this.trackLabelEl.textContent = i18n.getTrackName(spline.config);
+    this.applyRouteHudLabels();
+    this.lastRankText = '';
+    this.lastLapText = '';
+    this.lastBestLapText = '';
+    this.lastScoreText = '';
 
     this.minimapHyperSegments = [];
-    if (this.minimapOutline && spline.hyperZones.length > 0) {
+    if (!this.minimapIsOpenSector && this.minimapOutline && spline.hyperZones.length > 0) {
       for (const z of spline.hyperZones) {
         const segPts: { x: number; y: number }[] = [];
         const steps = Math.max(8, Math.min(48, Math.ceil(z.length / 120)));
@@ -209,17 +259,48 @@ export class HUD {
   }
 
   public update(telemetry: RacerHUDTelemetry, racers: RacerPhysics[], spline: TrackSpline): void {
-    const rankTxt = String(telemetry.rank);
-    if (rankTxt !== this.lastRankText) {
-      this.lastRankText = rankTxt;
-      this.rankEl.textContent = rankTxt;
-      this.rankSuffixEl.textContent = i18n.isZh ? '' : ordinalSuffix(telemetry.rank);
-    }
+    const isSoloSector = telemetry.raceMode === 'time-trial' || telemetry.raceMode === 'license';
 
-    const lapKey = `${telemetry.lap}/${telemetry.totalLaps}`;
-    if (lapKey !== this.lastLapText) {
-      this.lastLapText = lapKey;
-      this.lapEl.innerHTML = `${telemetry.lap} <span>/ ${telemetry.totalLaps}</span>`;
+    if (isSoloSector) {
+      const pct = Math.round(clamp(telemetry.sectorProgressNorm ?? 0, 0, 1) * 100);
+      const rankTxt = `${pct}`;
+      if (rankTxt !== this.lastRankText) {
+        this.lastRankText = rankTxt;
+        this.rankEl.textContent = rankTxt;
+        this.rankSuffixEl.textContent = '%';
+        if (this.rankTotalEl) this.rankTotalEl.textContent = '';
+      }
+
+      if (telemetry.raceMode === 'license') {
+        const driftTxt = t('hudLicenseDriftStat', {
+          cur: telemetry.licenseDrifts ?? 0,
+          min: telemetry.licenseMinDrifts ?? 3,
+        });
+        if (driftTxt !== this.lastLapText) {
+          this.lastLapText = driftTxt;
+          this.lapEl.textContent = driftTxt;
+        }
+      } else {
+        const cpKey = `${telemetry.checkpointIndex ?? 0}/${telemetry.totalCheckpoints ?? 3}`;
+        if (cpKey !== this.lastLapText) {
+          this.lastLapText = cpKey;
+          this.lapEl.innerHTML = `${telemetry.checkpointIndex ?? 0} <span>/ ${telemetry.totalCheckpoints ?? 3}</span>`;
+        }
+      }
+    } else {
+      const rankTxt = String(telemetry.rank);
+      if (rankTxt !== this.lastRankText) {
+        this.lastRankText = rankTxt;
+        this.rankEl.textContent = rankTxt;
+        this.rankSuffixEl.textContent = i18n.isZh ? '' : ordinalSuffix(telemetry.rank);
+        if (this.rankTotalEl) this.rankTotalEl.textContent = `/ ${telemetry.totalRacers}`;
+      }
+
+      const lapKey = `${telemetry.lap}/${telemetry.totalLaps}`;
+      if (lapKey !== this.lastLapText) {
+        this.lastLapText = lapKey;
+        this.lapEl.innerHTML = `${telemetry.lap} <span>/ ${telemetry.totalLaps}</span>`;
+      }
     }
 
     const timeTxt = formatTime(telemetry.raceTime);
@@ -228,13 +309,26 @@ export class HUD {
       this.timeEl.textContent = timeTxt;
     }
 
-    const bestTxt = telemetry.bestLapTime !== null ? formatTime(telemetry.bestLapTime) : '--:--.--';
+    const bestTxt =
+      telemetry.raceMode === 'time-trial' && telemetry.targetGoldSec != null
+        ? formatTime(telemetry.targetGoldSec)
+        : telemetry.raceMode === 'license' && telemetry.licenseTargetTimeSec != null
+          ? formatTime(telemetry.licenseTargetTimeSec)
+          : telemetry.bestLapTime !== null
+            ? formatTime(telemetry.bestLapTime)
+            : '--:--.--';
     if (bestTxt !== this.lastBestLapText) {
       this.lastBestLapText = bestTxt;
       this.bestLapEl.textContent = bestTxt;
     }
 
-    const scoreTxt = telemetry.styleScore.toLocaleString();
+    const scoreTxt =
+      telemetry.raceMode === 'license'
+        ? t('hudLicenseHitStat', {
+            cur: telemetry.licenseWallHits ?? 0,
+            max: telemetry.licenseMaxWallHits ?? 2,
+          })
+        : telemetry.styleScore.toLocaleString();
     if (scoreTxt !== this.lastScoreText) {
       this.lastScoreText = scoreTxt;
       this.scoreEl.textContent = scoreTxt;
@@ -334,12 +428,13 @@ export class HUD {
       this.driftHud.classList.add('hidden');
     }
 
-    // Upcoming Sharp Corner Callout
+    // Upcoming Sharp Corner Callout (velocity-scaled urgency threshold: ~1.35s reaction window, min 75m)
     const uc = telemetry.upcomingCorner;
     if (uc && !telemetry.isWrongWay && telemetry.speedKmh > 90) {
+      const urgentMeters = Math.max(75, Math.round((telemetry.speedKmh / 3.6) * 1.35));
       this.cornerCalloutEl.classList.remove('hidden');
       this.cornerCalloutEl.classList.toggle('hairpin', uc.isHairpin);
-      this.cornerCalloutEl.classList.toggle('urgent', uc.distanceMeters <= 75);
+      this.cornerCalloutEl.classList.toggle('urgent', uc.distanceMeters <= urgentMeters);
       this.cornerArrowEl.textContent = uc.isHairpin
         ? uc.direction > 0
           ? '↷'
@@ -389,11 +484,14 @@ export class HUD {
       if (idx === 0) bgCtx.moveTo(px, py);
       else bgCtx.lineTo(px, py);
     });
-    bgCtx.closePath();
+    if (!this.minimapIsOpenSector) {
+      bgCtx.closePath();
+    }
 
     bgCtx.strokeStyle = 'rgba(0, 242, 255, 0.25)';
     bgCtx.lineWidth = 10;
     bgCtx.lineJoin = 'round';
+    bgCtx.lineCap = 'round';
     bgCtx.stroke();
 
     bgCtx.strokeStyle = this.trackAccent;
@@ -420,11 +518,34 @@ export class HUD {
       }
     }
 
-    const sp = pts[0];
-    bgCtx.fillStyle = '#ffffff';
-    bgCtx.beginPath();
-    bgCtx.arc(pad + sp.x * drawW, pad + sp.y * drawH, 4.5, 0, Math.PI * 2);
-    bgCtx.fill();
+    if (this.minimapIsOpenSector) {
+      // Open sector markers: green start pin, cyan checkpoint pins, gold finish pin
+      const sp = pts[0];
+      const ep = pts[pts.length - 1];
+      bgCtx.fillStyle = '#22c55e';
+      bgCtx.beginPath();
+      bgCtx.arc(pad + sp.x * drawW, pad + sp.y * drawH, 4.8, 0, Math.PI * 2);
+      bgCtx.fill();
+
+      const cps = this.minimapOutline.checkpoints ?? [];
+      bgCtx.fillStyle = '#00f2ff';
+      for (const cp of cps) {
+        bgCtx.beginPath();
+        bgCtx.arc(pad + cp.x * drawW, pad + cp.y * drawH, 3.6, 0, Math.PI * 2);
+        bgCtx.fill();
+      }
+
+      bgCtx.fillStyle = '#fbbf24';
+      bgCtx.beginPath();
+      bgCtx.arc(pad + ep.x * drawW, pad + ep.y * drawH, 5.4, 0, Math.PI * 2);
+      bgCtx.fill();
+    } else {
+      const sp = pts[0];
+      bgCtx.fillStyle = '#ffffff';
+      bgCtx.beginPath();
+      bgCtx.arc(pad + sp.x * drawW, pad + sp.y * drawH, 4.5, 0, Math.PI * 2);
+      bgCtx.fill();
+    }
     bgCtx.restore();
 
     this.minimapBgDirty = false;

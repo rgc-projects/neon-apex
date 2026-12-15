@@ -25,6 +25,7 @@ export interface GraphicsSettings {
 export interface ControlSettings {
   steerMode: SteerMode;
   steeringAssist: SteeringAssistMode;
+  speedAssist: boolean;
   autoThrottle: boolean;
   steerSensitivity: number; // 0.7..1.4
   buttonScale: number;      // 0.8..1.25
@@ -158,6 +159,7 @@ export function createDefaultSettings(): GameSettings {
     controls: {
       steerMode: 'joystick',
       steeringAssist: 'standard',
+      speedAssist: false,
       autoThrottle: true,
       steerSensitivity: 1.0,
       buttonScale: 1.0,

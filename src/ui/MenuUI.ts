@@ -1,15 +1,20 @@
 import { CAR_SPECS } from '../config/cars';
 import { TRACK_CONFIGS } from '../config/tracks';
 import { i18n, t } from '../i18n/i18n';
+import { COSMETIC_PACKS, cosmeticManager } from '../progression/CosmeticManager';
+import { computeCheckpointTs, computeRouteDistance } from '../race/RaceProgress';
+import { getAllRoutes, getTrackConfigById } from '../race/RaceRoute';
 import { recordsManager, trophyIcon } from '../records/RecordsManager';
 import { AIDifficulty, settingsManager } from '../settings/SettingsManager';
-import { TrackConfig } from '../types';
 import { TrackSpline } from '../track/TrackSpline';
+import { RaceRouteDef, TrackConfig } from '../types';
 import { formatTime } from '../utils/math';
 
 export interface MenuCallbacks {
   onSelectCar: (index: number) => void;
   onSelectTrack: (index: number) => void;
+  onSelectRoute: (route: RaceRouteDef) => void;
+  onEquipCosmetic: (packId: string) => void;
   onSelectLaps: (laps: number) => void;
   onStartRace: () => void;
   onToggleAudio: () => boolean;
@@ -20,18 +25,24 @@ export interface MenuCallbacks {
   onToggleHyperNitro: () => boolean;
   onOpenSettings: () => void;
   onToggleLang: () => void;
+  onNotify?: (msg: string) => void;
 }
 
-type TrackCategory = 'all' | 'classic' | 'drift' | 'mega' | 'fav';
+type TrackCategory = 'all' | 'reverse' | 'sector' | 'license' | 'classic' | 'drift' | 'mega' | 'fav';
 type TrackSort = 'default' | 'len-asc' | 'len-desc' | 'bank-desc';
 
-interface TrackMeta {
+interface RouteMeta {
   index: number;
+  trackIndex: number;
+  route: RaceRouteDef;
   config: TrackConfig;
   lengthMeters: number;
   elevSpan: number;
   hyperZoneCount: number;
   svgPath: string;
+  svgCheckpoints: { x: number; y: number }[];
+  svgStart?: { x: number; y: number };
+  svgEnd?: { x: number; y: number };
   isClassic: boolean;
   isDrift: boolean;
   isMega: boolean;
@@ -43,6 +54,7 @@ export class MenuUI {
   private readonly root = document.getElementById('menu-overlay')!;
   private readonly carListEl = document.getElementById('car-cards')!;
   private readonly carSpecsEl = document.getElementById('car-specs')!;
+  private readonly cosmeticBarEl = document.getElementById('cosmetic-bar');
   private readonly trackListEl = document.getElementById('track-cards')!;
   private readonly trackInfoEl = document.getElementById('track-info')!;
   private readonly showcaseCarName = document.getElementById('showcase-car-name')!;
@@ -71,12 +83,18 @@ export class MenuUI {
   private readonly tabTracksBtn = document.getElementById('tab-tracks')!;
   private readonly panelCars = document.getElementById('menu-panel-cars')!;
   private readonly panelTracks = document.getElementById('menu-panel-tracks')!;
+  private readonly lapSelectorEl = document.getElementById('lap-selector');
+  private readonly aiSelectorEl = document.getElementById('ai-diff-selector');
   private readonly lapButtons = Array.from(
     document.querySelectorAll<HTMLButtonElement>('#lap-selector .lap-opt-btn')
   );
   private readonly aiButtons = Array.from(
     document.querySelectorAll<HTMLButtonElement>('#ai-diff-selector .ai-opt-btn')
   );
+
+  // Quick recommendation buttons
+  private readonly quickPlayBtn = document.getElementById('btn-quick-play');
+  private readonly unconqueredBtn = document.getElementById('btn-unconquered');
 
   // Compact Active Circuit Hub & Scalable Catalog Modal elements
   private readonly openCatalogBtn = document.getElementById('btn-open-catalog')!;
@@ -102,14 +120,14 @@ export class MenuUI {
   private readonly catalogGridEl = document.getElementById('catalog-grid')!;
 
   private selectedCar = 0;
-  private selectedTrack = 0;
+  private selectedRouteIndex = 0;
   private selectedLaps = TRACK_CONFIGS[0].laps;
   private sidebarCategory: TrackCategory = 'all';
   private catalogCategory: TrackCategory = 'all';
   private catalogSort: TrackSort = 'default';
   private catalogQuery = '';
   private readonly favorites = new Set<string>();
-  private readonly trackMetas: TrackMeta[] = [];
+  private readonly routeMetas: RouteMeta[] = [];
   private carCardButtons: HTMLButtonElement[] = [];
   private specDescEl: HTMLParagraphElement | null = null;
   private specStatFills: HTMLElement[] = [];
@@ -126,9 +144,13 @@ export class MenuUI {
   constructor(private readonly callbacks: MenuCallbacks) {
     this.loadFavorites();
 
-    TRACK_CONFIGS.forEach((cfg, index) => {
+    // Pre-compute parent splines once for all 10 tracks (zero duplicate 60km spline work!)
+    const splineCache = new Map<
+      string,
+      { spline: TrackSpline; elevSpan: number; fullSvgPath: string; trackIndex: number }
+    >();
+    TRACK_CONFIGS.forEach((cfg, trackIndex) => {
       const spline = new TrackSpline(cfg);
-      const lengthMeters = Math.round(spline.totalLength);
       let minY = Infinity;
       let maxY = -Infinity;
       for (let i = 0; i < spline.sampleCount; i += 4) {
@@ -137,32 +159,79 @@ export class MenuUI {
         if (y > maxY) maxY = y;
       }
       const { points } = spline.getMinimapOutline(10);
-      const svgPath =
+      const fullSvgPath =
         points
           .map((p, i) => `${i === 0 ? 'M' : 'L'} ${(8 + p.x * 84).toFixed(1)} ${(8 + p.y * 64).toFixed(1)}`)
           .join(' ') + ' Z';
-
-      this.trackMetas.push({
-        index,
-        config: cfg,
-        lengthMeters,
+      splineCache.set(cfg.id, {
+        spline,
         elevSpan: Math.max(0, Math.round(maxY - minY)),
-        hyperZoneCount: spline.hyperZones.length,
-        svgPath,
-        isClassic: lengthMeters < 6000,
-        isDrift:
-          cfg.theme === 'mountain' ||
-          cfg.theme === 'nujiang' ||
-          cfg.theme === 'fjord' ||
-          cfg.theme === 'akina' ||
-          cfg.id === 'monaco-harbor',
-        isMega: lengthMeters >= 10000,
+        fullSvgPath,
+        trackIndex,
       });
     });
 
-    this.trackTotalCountEl.textContent = String(this.trackMetas.length);
+    const allRoutes = getAllRoutes();
+    allRoutes.forEach((route, index) => {
+      const cfg = getTrackConfigById(route.trackId);
+      const cached = splineCache.get(cfg.id)!;
+      const parentSpline = cached.spline;
+      const lengthMeters =
+        route.kind === 'sector'
+          ? Math.round(computeRouteDistance(parentSpline.totalLength, route.startT, route.endT))
+          : Math.round(parentSpline.totalLength);
+
+      let svgPath = cached.fullSvgPath;
+      let svgCheckpoints: { x: number; y: number }[] = [];
+      let svgStart: { x: number; y: number } | undefined;
+      let svgEnd: { x: number; y: number } | undefined;
+
+      if (route.kind === 'sector') {
+        const cpTs = computeCheckpointTs(route);
+        const sec = parentSpline.getSectorMinimapOutline(route.startT, route.endT, cpTs);
+        svgPath = sec.points
+          .map((p, i) => `${i === 0 ? 'M' : 'L'} ${(8 + p.x * 84).toFixed(1)} ${(8 + p.y * 64).toFixed(1)}`)
+          .join(' ');
+        svgCheckpoints = sec.checkpoints.map((p) => ({ x: 8 + p.x * 84, y: 8 + p.y * 64 }));
+        if (sec.points.length >= 2) {
+          svgStart = { x: 8 + sec.points[0].x * 84, y: 8 + sec.points[0].y * 64 };
+          const last = sec.points[sec.points.length - 1];
+          svgEnd = { x: 8 + last.x * 84, y: 8 + last.y * 64 };
+        }
+      }
+
+      const isForwardCircuit = route.mode === 'race' && route.direction === 'forward';
+      this.routeMetas.push({
+        index,
+        trackIndex: cached.trackIndex,
+        route,
+        config: cfg,
+        lengthMeters,
+        elevSpan: cached.elevSpan,
+        hyperZoneCount: route.kind === 'circuit' ? parentSpline.hyperZones.length : 0,
+        svgPath,
+        svgCheckpoints,
+        svgStart,
+        svgEnd,
+        isClassic: isForwardCircuit && lengthMeters < 6000,
+        isDrift:
+          isForwardCircuit &&
+          (cfg.theme === 'mountain' ||
+            cfg.theme === 'nujiang' ||
+            cfg.theme === 'fjord' ||
+            cfg.theme === 'akina' ||
+            cfg.id === 'monaco-harbor'),
+        isMega: isForwardCircuit && lengthMeters >= 10000,
+      });
+    });
+
+    this.trackTotalCountEl.textContent = String(this.routeMetas.length);
 
     this.renderAllLocalized();
+
+    // Quick Recommendation Shortcuts
+    this.quickPlayBtn?.addEventListener('click', () => this.pickQuickRace());
+    this.unconqueredBtn?.addEventListener('click', () => this.pickUnconqueredRoute());
 
     // Lap selection
     this.lapButtons.forEach((btn) => {
@@ -187,10 +256,10 @@ export class MenuUI {
     });
 
     // Quick Prev/Next & Favorite on Active Hero Card
-    this.prevTrackBtn.addEventListener('click', () => this.stepSelectedTrack(-1));
-    this.nextTrackBtn.addEventListener('click', () => this.stepSelectedTrack(1));
+    this.prevTrackBtn.addEventListener('click', () => this.stepSelectedRoute(-1));
+    this.nextTrackBtn.addEventListener('click', () => this.stepSelectedRoute(1));
     this.heroFavBtn.addEventListener('click', () => {
-      this.toggleFavorite(TRACK_CONFIGS[this.selectedTrack].id);
+      this.toggleFavorite(this.routeMetas[this.selectedRouteIndex].route.id);
     });
 
     // Full-Catalog Circuit Browser triggers & controls
@@ -270,15 +339,19 @@ export class MenuUI {
     this.tabCarsBtn.addEventListener('click', () => setMobileTab('cars'));
     this.tabTracksBtn.addEventListener('click', () => setMobileTab('tracks'));
 
-    // React seamlessly whenever language, records, or AI difficulty change!
+    // React seamlessly whenever language, records, cosmetics, or AI difficulty change!
     i18n.subscribe(() => {
       this.renderAllLocalized();
     });
     recordsManager.subscribe(() => {
       this.renderTrackHub();
+      this.renderCosmeticBar();
       if (!this.catalogModal.classList.contains('hidden')) {
         this.renderCatalogGrid();
       }
+    });
+    cosmeticManager.subscribe(() => {
+      this.renderCosmeticBar();
     });
     settingsManager.subscribe((_, section) => {
       if (section === 'controls' || section === 'all') {
@@ -289,12 +362,79 @@ export class MenuUI {
   }
 
   public selectTrackExternal(idx: number): void {
-    if (idx < 0 || idx >= TRACK_CONFIGS.length) return;
-    this.selectedTrack = idx;
-    this.selectedLaps = TRACK_CONFIGS[idx].laps;
+    const metaIdx = this.routeMetas.findIndex(
+      (m) => m.trackIndex === idx && m.route.direction === 'forward' && m.route.mode === 'race'
+    );
+    if (metaIdx < 0) return;
+    this.selectedRouteIndex = metaIdx;
+    this.selectedLaps = this.routeMetas[metaIdx].route.defaultLaps;
     this.syncLapButtons();
     this.renderTrackHub(true);
     this.updateSelectionReadout();
+  }
+
+  public selectRouteExternal(routeId: string): void {
+    const metaIdx = this.routeMetas.findIndex((m) => m.route.id === routeId);
+    if (metaIdx < 0) return;
+    this.selectedRouteIndex = metaIdx;
+    this.selectedLaps = this.routeMetas[metaIdx].route.defaultLaps;
+    const targetMeta = this.routeMetas[metaIdx];
+    if (!this.matchesCategory(targetMeta, this.sidebarCategory)) {
+      this.sidebarCategory = this.categoryForMeta(targetMeta);
+    }
+    this.syncLapButtons();
+    this.renderTrackHub(true);
+    this.updateSelectionReadout();
+  }
+
+  public getNextRouteId(currentRouteId: string): string {
+    const curIdx = this.routeMetas.findIndex((m) => m.route.id === currentRouteId);
+    if (curIdx < 0) return this.routeMetas[0].route.id;
+    const cur = this.routeMetas[curIdx];
+    // Stay within the same mode family (sector -> next sector, reverse -> next reverse, forward -> next forward)
+    const siblings = this.routeMetas.filter(
+      (m) => m.route.mode === cur.route.mode && m.route.direction === cur.route.direction
+    );
+    if (siblings.length <= 1) {
+      return this.routeMetas[(curIdx + 1) % this.routeMetas.length].route.id;
+    }
+    const pos = siblings.findIndex((m) => m.route.id === currentRouteId);
+    return siblings[(pos + 1) % siblings.length].route.id;
+  }
+
+  private categoryForMeta(m: RouteMeta): TrackCategory {
+    if (m.route.mode === 'license') return 'license';
+    if (m.route.mode === 'time-trial') return 'sector';
+    if (m.route.direction === 'reverse') return 'reverse';
+    return 'all';
+  }
+
+  private pickQuickRace(): void {
+    const shortPool = this.routeMetas.filter(
+      (m) => m.route.estimatedMinutes <= 2 && m.index !== this.selectedRouteIndex
+    );
+    const pool = shortPool.length > 0 ? shortPool : this.routeMetas;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    this.sidebarCategory = this.categoryForMeta(pick);
+    this.selectRouteByIndex(pick.index, true);
+  }
+
+  private pickUnconqueredRoute(): void {
+    const unconquered = this.routeMetas.filter((m) => {
+      if (m.route.mode === 'license') return !recordsManager.isLicensePassed(m.route.id);
+      if (m.route.mode === 'time-trial') return recordsManager.getMedal(m.route.id, 'time-trial') !== 'gold';
+      if (m.route.direction === 'reverse') return recordsManager.getRouteTrophy(m.route.id) !== 'gold';
+      return recordsManager.getTrophy(m.config.id) !== 'gold';
+    });
+
+    if (unconquered.length === 0) {
+      this.callbacks.onNotify?.(t('msgAllConquered'));
+      this.pickQuickRace();
+      return;
+    }
+    const pick = unconquered.find((m) => m.index !== this.selectedRouteIndex) ?? unconquered[0];
+    this.sidebarCategory = this.categoryForMeta(pick);
+    this.selectRouteByIndex(pick.index, true);
   }
 
   public closeOpenModal(): boolean {
@@ -342,6 +482,7 @@ export class MenuUI {
 
   private renderAllLocalized(): void {
     this.renderCars();
+    this.renderCosmeticBar();
     this.renderTrackHub();
     this.syncLapButtons();
     this.syncAiButtons();
@@ -365,7 +506,10 @@ export class MenuUI {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
         for (const id of parsed) {
-          if (typeof id === 'string') this.favorites.add(id);
+          if (typeof id === 'string') {
+            // Migrate bare trackId favorites seamlessly to forward route IDs
+            this.favorites.add(id.includes(':') ? id : `${id}:forward`);
+          }
         }
       }
     } catch {
@@ -381,11 +525,11 @@ export class MenuUI {
     }
   }
 
-  private toggleFavorite(trackId: string): void {
-    if (this.favorites.has(trackId)) {
-      this.favorites.delete(trackId);
+  private toggleFavorite(routeId: string): void {
+    if (this.favorites.has(routeId)) {
+      this.favorites.delete(routeId);
     } else {
-      this.favorites.add(trackId);
+      this.favorites.add(routeId);
     }
     this.saveFavorites();
     this.renderTrackHub();
@@ -395,12 +539,15 @@ export class MenuUI {
     }
   }
 
-  private matchesCategory(meta: TrackMeta, cat: TrackCategory): boolean {
-    if (cat === 'all') return true;
+  private matchesCategory(meta: RouteMeta, cat: TrackCategory): boolean {
+    if (cat === 'all') return meta.route.mode === 'race' && meta.route.direction === 'forward';
+    if (cat === 'reverse') return meta.route.direction === 'reverse';
+    if (cat === 'sector') return meta.route.mode === 'time-trial';
+    if (cat === 'license') return meta.route.mode === 'license';
     if (cat === 'classic') return meta.isClassic;
     if (cat === 'drift') return meta.isDrift;
     if (cat === 'mega') return meta.isMega;
-    if (cat === 'fav') return this.favorites.has(meta.config.id);
+    if (cat === 'fav') return this.favorites.has(meta.route.id);
     return true;
   }
 
@@ -412,23 +559,60 @@ export class MenuUI {
     return diff === 'GRAND' ? 'grand' : diff === 'EXTREME' ? 'extreme' : diff === 'HARD' ? 'hard' : '';
   }
 
-  private selectTrackByIndex(idx: number, scrollIntoView = false): void {
-    if (idx < 0 || idx >= TRACK_CONFIGS.length) return;
-    this.selectedTrack = idx;
-    this.selectedLaps = TRACK_CONFIGS[idx].laps;
+  private getRouteTitle(meta: RouteMeta): string {
+    if (meta.route.mode === 'race' && meta.route.direction === 'forward') {
+      return i18n.getTrackName(meta.config);
+    }
+    return i18n.isZh ? meta.route.nameZh : meta.route.nameEn;
+  }
+
+  private getRouteSub(meta: RouteMeta): string {
+    if (meta.route.mode === 'race' && meta.route.direction === 'forward') {
+      return i18n.getTrackSub(meta.config);
+    }
+    return i18n.isZh ? meta.route.tagZh : meta.route.tagEn;
+  }
+
+  private getRouteDesc(meta: RouteMeta): string {
+    if (meta.route.mode === 'race' && meta.route.direction === 'forward') {
+      return i18n.getTrackDesc(meta.config);
+    }
+    return i18n.isZh ? meta.route.descZh : meta.route.descEn;
+  }
+
+  private getRouteMedalIcon(meta: RouteMeta): string {
+    if (meta.route.mode === 'license') {
+      const m = recordsManager.getMedal(meta.route.id, 'license');
+      return m ? trophyIcon(m) : '';
+    }
+    if (meta.route.mode === 'time-trial') {
+      return trophyIcon(recordsManager.getMedal(meta.route.id, 'time-trial'));
+    }
+    if (meta.route.direction === 'reverse') {
+      return trophyIcon(recordsManager.getRouteTrophy(meta.route.id));
+    }
+    return trophyIcon(recordsManager.getTrophy(meta.config.id));
+  }
+
+  private selectRouteByIndex(idx: number, scrollIntoView = false): void {
+    if (idx < 0 || idx >= this.routeMetas.length) return;
+    this.selectedRouteIndex = idx;
+    const meta = this.routeMetas[idx];
+    this.selectedLaps = meta.route.defaultLaps;
     this.syncLapButtons();
     this.renderTrackHub(scrollIntoView);
     this.updateSelectionReadout();
-    this.callbacks.onSelectTrack(idx);
+    this.callbacks.onSelectTrack(meta.trackIndex);
+    this.callbacks.onSelectRoute(meta.route);
     this.callbacks.onSelectLaps(this.selectedLaps);
   }
 
-  private stepSelectedTrack(delta: -1 | 1): void {
-    const pool = this.trackMetas.filter((m) => this.matchesCategory(m, this.sidebarCategory));
-    const list = pool.length > 0 ? pool : this.trackMetas;
-    const curPos = list.findIndex((m) => m.index === this.selectedTrack);
+  private stepSelectedRoute(delta: -1 | 1): void {
+    const pool = this.routeMetas.filter((m) => this.matchesCategory(m, this.sidebarCategory));
+    const list = pool.length > 0 ? pool : this.routeMetas;
+    const curPos = list.findIndex((m) => m.index === this.selectedRouteIndex);
     const nextPos = curPos < 0 ? 0 : (curPos + delta + list.length) % list.length;
-    this.selectTrackByIndex(list[nextPos].index, true);
+    this.selectRouteByIndex(list[nextPos].index, true);
   }
 
   private openCatalog(): void {
@@ -453,33 +637,27 @@ export class MenuUI {
 
   public setMuted(muted: boolean): void {
     this.currentMuted = muted;
-    const icon = this.audioBtn.querySelector('.icon')!;
-    const label = this.audioBtn.querySelector('.label')!;
-    icon.textContent = muted ? '🔇' : '🔊';
-    label.textContent = muted ? t('btnAudioOff') : t('btnAudioOn');
+    this.audioBtn.querySelector('.icon')!.textContent = muted ? '🔇' : '🔊';
+    this.audioBtn.querySelector('.label')!.textContent = muted ? t('btnAudioOff') : t('btnAudioOn');
+    this.audioBtn.classList.toggle('muted', muted);
   }
 
   public setTouchEnabled(enabled: boolean): void {
     this.currentTouch = enabled;
-    const label = this.touchBtn.querySelector('.label')!;
-    label.textContent = enabled ? t('btnTouchOn') : t('btnTouchOff');
-    this.touchBtn.style.borderColor = enabled ? '#00ff9d' : '';
+    this.touchBtn.querySelector('.label')!.textContent = enabled ? t('btnTouchOn') : t('btnTouchOff');
+    this.touchBtn.classList.toggle('active-toggle', enabled);
   }
 
-  public setFullscreen(active: boolean): void {
-    this.currentFullscreen = active;
-    const icon = this.fullscreenBtn.querySelector('.icon')!;
-    const label = this.fullscreenBtn.querySelector('.label')!;
-    icon.innerHTML = active
-      ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>'
-      : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>';
-    label.textContent = active ? t('btnExitFullscreen') : t('btnFullscreen');
-    this.fullscreenBtn.style.borderColor = active ? '#00f2ff' : '';
+  public setFullscreen(isFull: boolean): void {
+    this.currentFullscreen = isFull;
+    this.fullscreenBtn.querySelector('.icon')!.textContent = isFull ? '🗗' : '⛶';
+    this.fullscreenBtn.querySelector('.label')!.textContent = isFull ? t('btnExitFullscreen') : t('btnFullscreen');
+    this.fullscreenBtn.classList.toggle('active-toggle', isFull);
   }
 
   public setDriftNitroEnabled(enabled: boolean): void {
     this.currentDriftNitro = enabled;
-    this.driftNitroBtn.classList.toggle('active', enabled);
+    this.driftNitroBtn.classList.toggle('on', enabled);
     this.driftNitroBtn.setAttribute('aria-checked', String(enabled));
     this.driftNitroStateEl.textContent = enabled ? t('stateOn') : t('stateOff');
     this.syncModsTriggerBadge();
@@ -487,7 +665,7 @@ export class MenuUI {
 
   public setOverdriveEnabled(enabled: boolean): void {
     this.currentOverdrive = enabled;
-    this.overdriveBtn.classList.toggle('active', enabled);
+    this.overdriveBtn.classList.toggle('on', enabled);
     this.overdriveBtn.setAttribute('aria-checked', String(enabled));
     this.overdriveStateEl.textContent = enabled ? t('stateOn') : t('stateOff');
     this.syncModsTriggerBadge();
@@ -495,94 +673,49 @@ export class MenuUI {
 
   public setHyperNitroEnabled(enabled: boolean): void {
     this.currentHyperNitro = enabled;
-    this.hyperNitroBtn.classList.toggle('active', enabled);
+    this.hyperNitroBtn.classList.toggle('on', enabled);
     this.hyperNitroBtn.setAttribute('aria-checked', String(enabled));
     this.hyperNitroStateEl.textContent = enabled ? t('stateOn') : t('stateOff');
     this.syncModsTriggerBadge();
   }
 
-  private selectCarByIndex(idx: number): void {
-    if (idx < 0 || idx >= CAR_SPECS.length) return;
-    if (this.selectedCar === idx) return;
-    this.selectedCar = idx;
-    this.syncCarSelectionUI();
-    this.updateSelectionReadout();
-    this.callbacks.onSelectCar(idx);
-  }
-
   private renderCars(): void {
-    // Build persistent DOM nodes once so tapping a car NEVER destroys the active button mid-gesture!
     if (this.carCardButtons.length !== CAR_SPECS.length) {
       this.carListEl.innerHTML = '';
       this.carCardButtons = [];
-
       CAR_SPECS.forEach((car, idx) => {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'select-card car-select-card';
-        btn.dataset.carIdx = String(idx);
-        const paintHex = `#${car.primaryColor.toString(16).padStart(6, '0')}`;
-        const isSClass = car.bodyStyle === 'valkyrie' || car.bodyStyle === 'eclipse';
-        btn.style.setProperty('--car-accent', paintHex);
+        btn.className = 'select-card car-card';
+        btn.dataset.carId = car.id;
         btn.innerHTML = `
           <div class="card-top">
-            <div class="card-title-row">
-              <span class="color-swatch" style="background:${paintHex};color:${paintHex}"></span>
-              <span class="card-name">${car.name}</span>
-            </div>
-            <span class="card-badge ${isSClass ? 's-class' : ''}"></span>
+            <span class="color-swatch" style="background:${car.primaryHex};color:${car.neonHex}"></span>
+            <span class="card-name">${car.name}</span>
+            <span class="card-badge">${i18n.getCarArchetype(car)}</span>
           </div>
-          <div class="card-sub"></div>
+          <div class="card-sub">${i18n.getCarSubtitle(car)}</div>
         `;
-
-        // Bulletproof touch/pointer tap handler: tolerates 18px mobile thumb jitter without scroll-cancel!
-        let downX = 0;
-        let downY = 0;
-        let activePointerId = -1;
-        let lastPointerSelectAt = 0;
-
-        btn.addEventListener('pointerdown', (e) => {
-          if (e.button !== 0 && e.pointerType === 'mouse') return;
-          activePointerId = e.pointerId;
-          downX = e.clientX;
-          downY = e.clientY;
-        });
-
-        btn.addEventListener('pointerup', (e) => {
-          if (e.pointerId !== activePointerId) return;
-          activePointerId = -1;
-          const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
-          if (dist <= 20) {
-            lastPointerSelectAt = performance.now();
-            this.selectCarByIndex(idx);
-          }
-        });
-
-        btn.addEventListener('pointercancel', () => {
-          activePointerId = -1;
-        });
-
         btn.addEventListener('click', () => {
-          if (performance.now() - lastPointerSelectAt < 380) return;
-          this.selectCarByIndex(idx);
+          if (this.selectedCar === idx) return;
+          this.selectedCar = idx;
+          this.syncCarSelectionUI();
+          this.updateSelectionReadout();
+          this.callbacks.onSelectCar(idx);
         });
-
         this.carListEl.appendChild(btn);
         this.carCardButtons.push(btn);
       });
     }
 
-    // Update localized car labels in-place without recreating DOM nodes
-    CAR_SPECS.forEach((car, idx) => {
-      const btn = this.carCardButtons[idx];
-      if (!btn) return;
+    this.carCardButtons.forEach((btn, idx) => {
+      const car = CAR_SPECS[idx];
       const badgeEl = btn.querySelector('.card-badge');
       const subEl = btn.querySelector('.card-sub');
       if (badgeEl) badgeEl.textContent = i18n.getCarArchetype(car);
       if (subEl) subEl.textContent = i18n.getCarSubtitle(car);
     });
 
-    // Build persistent stat bar elements once so CSS width transitions animate smoothly!
     if (this.specStatFills.length !== 4) {
       this.carSpecsEl.innerHTML = `
         <p class="spec-desc"></p>
@@ -603,6 +736,46 @@ export class MenuUI {
     }
 
     this.syncCarSelectionUI();
+  }
+
+  private renderCosmeticBar(): void {
+    if (!this.cosmeticBarEl) return;
+    const equipped = cosmeticManager.getEquippedPack();
+    const eqName = i18n.isZh ? equipped.nameZh : equipped.nameEn;
+
+    this.cosmeticBarEl.innerHTML = `
+      <div class="cosmetic-bar-head">
+        <span>🎨 ${t('cosmeticBarTitle')}</span>
+        <span class="cosmetic-bar-name">${eqName}</span>
+      </div>
+      <div class="cosmetic-swatches"></div>
+    `;
+    const row = this.cosmeticBarEl.querySelector('.cosmetic-swatches')!;
+    for (const pack of COSMETIC_PACKS) {
+      const unlocked = cosmeticManager.isUnlocked(pack.id);
+      const isEquipped = equipped.id === pack.id;
+      const label = i18n.isZh ? pack.nameZh : pack.nameEn;
+      const hint = i18n.isZh ? pack.unlockHintZh : pack.unlockHintEn;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `cosmetic-swatch-btn ${isEquipped ? 'active' : ''} ${unlocked ? '' : 'locked'}`;
+      btn.title = unlocked ? label : hint;
+      btn.innerHTML = `
+        <span class="cosmetic-dot" style="background:linear-gradient(135deg, ${pack.swatchHex}, ${pack.flameHex})"></span>
+        <span>${unlocked ? '' : '🔒 '}${label}</span>
+      `;
+      btn.addEventListener('click', () => {
+        if (!unlocked) {
+          this.callbacks.onNotify?.(t('cosmeticLockedMsg', { hint }));
+          return;
+        }
+        cosmeticManager.equip(pack.id);
+        this.callbacks.onEquipCosmetic(pack.id);
+        this.callbacks.onNotify?.(t('cosmeticEquippedMsg', { name: label }));
+      });
+      row.appendChild(btn);
+    }
   }
 
   private syncCarSelectionUI(): void {
@@ -639,24 +812,55 @@ export class MenuUI {
     this.renderSidebarList(scrollSelected);
   }
 
-  private renderHeroAndDetail(): void {
-    const meta = this.trackMetas[this.selectedTrack];
+  private renderBlueprintSvgHtml(meta: RouteMeta, strokeWidth: number): string {
     const tr = meta.config;
-    const isFav = this.favorites.has(tr.id);
+    const strokeCol =
+      meta.route.mode === 'license'
+        ? '#22c55e'
+        : meta.route.mode === 'time-trial'
+          ? '#fbbf24'
+          : meta.route.direction === 'reverse'
+            ? '#e879f9'
+            : tr.accentColorHex;
+    let html = `<path d="${meta.svgPath}" fill="none" stroke="${strokeCol}" stroke-width="${strokeWidth}" stroke-linejoin="round" stroke-linecap="round" />`;
+    if (meta.route.kind === 'sector') {
+      if (meta.svgStart) {
+        html += `<circle cx="${meta.svgStart.x.toFixed(1)}" cy="${meta.svgStart.y.toFixed(1)}" r="3.4" fill="#22c55e" />`;
+      }
+      for (const cp of meta.svgCheckpoints) {
+        html += `<circle cx="${cp.x.toFixed(1)}" cy="${cp.y.toFixed(1)}" r="2.4" fill="#00f2ff" />`;
+      }
+      if (meta.svgEnd) {
+        html += `<circle cx="${meta.svgEnd.x.toFixed(1)}" cy="${meta.svgEnd.y.toFixed(1)}" r="3.6" fill="#fbbf24" />`;
+      }
+    }
+    return html;
+  }
+
+  private renderHeroAndDetail(): void {
+    const meta = this.routeMetas[this.selectedRouteIndex];
+    const tr = meta.config;
+    const isFav = this.favorites.has(meta.route.id);
     const diffClass = this.diffClassFor(tr.difficulty);
 
-    this.heroNameEl.textContent = i18n.getTrackName(tr);
-    this.heroBadgeEl.textContent = i18n.getDifficultyLabel(tr.difficulty);
+    this.heroNameEl.textContent = this.getRouteTitle(meta);
+    this.heroBadgeEl.textContent =
+      meta.route.mode === 'license'
+        ? t('catLicense')
+        : meta.route.mode === 'time-trial'
+          ? t('catSector')
+          : meta.route.direction === 'reverse'
+            ? t('catReverse')
+            : i18n.getDifficultyLabel(tr.difficulty);
     this.heroBadgeEl.className = `card-badge ${diffClass}`;
-    this.heroSubEl.textContent = i18n.getTrackSub(tr);
+    this.heroSubEl.textContent = this.getRouteSub(meta);
     this.heroFavBtn.textContent = isFav ? '★' : '☆';
     this.heroFavBtn.classList.toggle('active', isFav);
 
-    this.heroSvgEl.innerHTML = `<path d="${meta.svgPath}" fill="none" stroke="${tr.accentColorHex}" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round" />`;
+    this.heroSvgEl.innerHTML = this.renderBlueprintSvgHtml(meta, 4.2);
     this.heroSvgEl.style.filter = `drop-shadow(0 0 8px ${tr.accentColorHex}88)`;
 
-    const rec = recordsManager.getTrackRecord(tr.id);
-    const medal = trophyIcon(recordsManager.getTrophy(tr.id));
+    const medal = this.getRouteMedalIcon(meta);
     const stats = recordsManager.getTrophyStats(TRACK_CONFIGS.map((c) => c.id));
     if (this.trackTrophyPillEl) {
       this.trackTrophyPillEl.textContent = t('pbTrophyCount', { gold: stats.gold, total: stats.total });
@@ -664,51 +868,84 @@ export class MenuUI {
     }
 
     const lenLabel = this.formatLen(meta.lengthMeters);
-    const lapWord = i18n.formatLapPill(this.selectedLaps);
+    const estChip = `<span class="hero-chip">⏱ ${t('estTimeMin', { m: meta.route.estimatedMinutes })}</span>`;
+
+    let pbChip = '';
+    if (meta.route.mode === 'time-trial' || meta.route.mode === 'license') {
+      const rec = recordsManager.getBestForRoute(meta.route.id, meta.route.mode);
+      if (rec?.bestRaceTime) {
+        pbChip = `<span class="hero-chip pb">${medal ? `${medal} ` : '⏱ '}${formatTime(rec.bestRaceTime)}</span>`;
+      } else if (meta.route.targetTimes) {
+        pbChip = `<span class="hero-chip pb">🥇 ${formatTime(meta.route.targetTimes.gold)}</span>`;
+      }
+    } else if (meta.route.direction === 'reverse') {
+      const rec = recordsManager.getBestForRoute(meta.route.id, 'race');
+      if (rec?.bestLapTime) {
+        pbChip = `<span class="hero-chip pb">${medal ? `${medal} ` : '⏱ '}${formatTime(rec.bestLapTime)}</span>`;
+      }
+    } else {
+      const rec = recordsManager.getTrackRecord(tr.id);
+      if (rec?.bestLapTime) {
+        pbChip = `<span class="hero-chip pb">${medal ? `${medal} ` : '⏱ '}${t('pbBestLap', { time: formatTime(rec.bestLapTime) })}</span>`;
+      } else if (medal) {
+        pbChip = `<span class="hero-chip pb">${medal} #${rec?.bestRank}</span>`;
+      }
+    }
+
     const hyperChip =
       meta.hyperZoneCount > 0
         ? `<span class="hero-chip hyper">⚡ ${t('hyperShort', { n: meta.hyperZoneCount })}</span>`
         : '';
-    const elevChip =
-      meta.elevSpan >= 35 ? `<span class="hero-chip">⛰ ${t('elevShort', { m: meta.elevSpan })}</span>` : '';
-    const pbChip =
-      rec && rec.bestLapTime !== null
-        ? `<span class="hero-chip pb">${medal ? `${medal} ` : '⏱ '}${t('pbBestLap', { time: formatTime(rec.bestLapTime) })}</span>`
-        : medal
-          ? `<span class="hero-chip pb">${medal} #${rec?.bestRank}</span>`
-          : '';
 
     this.heroQuickChipsEl.innerHTML = `
       <span class="hero-chip accent">${lenLabel}</span>
+      ${estChip}
       <span class="hero-chip">${t('bankShort', { deg: tr.maxBankDeg })}</span>
       ${pbChip}
-      ${elevChip}
       ${hyperChip}
     `;
 
+    const lapWord = i18n.formatLapPill(this.selectedLaps);
+    const extraPills =
+      meta.route.mode === 'time-trial' && meta.route.targetTimes
+        ? `
+          <span class="meta-pill">🥇 ${formatTime(meta.route.targetTimes.gold)}</span>
+          <span class="meta-pill">🥈 ${formatTime(meta.route.targetTimes.silver)}</span>
+          <span class="meta-pill">🥉 ${formatTime(meta.route.targetTimes.bronze)}</span>
+        `
+        : meta.route.mode === 'license' && meta.route.licenseGoals
+          ? `
+            <span class="meta-pill">${t('hudLicenseDriftStat', { cur: 0, min: meta.route.licenseGoals.minDrifts })}</span>
+            <span class="meta-pill">${t('hudLicenseHitStat', { cur: 0, max: meta.route.licenseGoals.maxHeavyWallHits })}</span>
+            <span class="meta-pill">⏱ ≤${meta.route.licenseGoals.targetTimeSec}s</span>
+          `
+          : `
+            <span class="meta-pill">${t('singleLapLen', { len: lenLabel })}</span>
+            <span class="meta-pill">${lapWord}</span>
+            <span class="meta-pill">${t('boostPadsCount', { n: tr.boostPads.length })}</span>
+            <span class="meta-pill">${t('jumpRampsCount', { n: tr.jumpRamps.length })}</span>
+            <span class="meta-pill">${t('maxBankLabel', { deg: tr.maxBankDeg })}</span>
+          `;
+
     this.trackInfoEl.innerHTML = `
-      <div class="track-desc-clamp">${i18n.getTrackDesc(tr)}</div>
-      <div class="track-meta-pills">
-        <span class="meta-pill">${t('singleLapLen', { len: lenLabel })}</span>
-        <span class="meta-pill">${lapWord}</span>
-        <span class="meta-pill">${t('boostPadsCount', { n: tr.boostPads.length })}</span>
-        <span class="meta-pill">${t('jumpRampsCount', { n: tr.jumpRamps.length })}</span>
-        <span class="meta-pill">${t('maxBankLabel', { deg: tr.maxBankDeg })}</span>
-      </div>
+      <div class="track-desc-clamp">${this.getRouteDesc(meta)}</div>
+      <div class="track-meta-pills">${extraPills}</div>
     `;
   }
 
   private renderSidebarCategoryTabs(): void {
     const defs: { id: TrackCategory; label: string }[] = [
       { id: 'all', label: t('catAll') },
-      { id: 'classic', label: t('catClassic') },
+      { id: 'sector', label: t('catSector') },
+      { id: 'reverse', label: t('catReverse') },
+      { id: 'license', label: t('catLicense') },
       { id: 'drift', label: t('catDrift') },
       { id: 'mega', label: t('catMega') },
       { id: 'fav', label: t('catFav') },
     ];
     this.sidebarCatTabsEl.innerHTML = '';
     for (const d of defs) {
-      const count = this.trackMetas.filter((m) => this.matchesCategory(m, d.id)).length;
+      const count = this.routeMetas.filter((m) => this.matchesCategory(m, d.id)).length;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.role = 'tab';
@@ -726,7 +963,7 @@ export class MenuUI {
 
   private renderSidebarList(scrollSelected: boolean): void {
     this.trackListEl.innerHTML = '';
-    const filtered = this.trackMetas.filter((m) => this.matchesCategory(m, this.sidebarCategory));
+    const filtered = this.routeMetas.filter((m) => this.matchesCategory(m, this.sidebarCategory));
 
     if (filtered.length === 0) {
       const empty = document.createElement('div');
@@ -748,31 +985,45 @@ export class MenuUI {
 
     for (const meta of filtered) {
       const tCfg = meta.config;
-      const isSelected = meta.index === this.selectedTrack;
-      const isFav = this.favorites.has(tCfg.id);
+      const isSelected = meta.index === this.selectedRouteIndex;
+      const isFav = this.favorites.has(meta.route.id);
       const diffClass = this.diffClassFor(tCfg.difficulty);
-      const rowMedal = trophyIcon(recordsManager.getTrophy(tCfg.id));
-      const rowRec = recordsManager.getTrackRecord(tCfg.id);
+      const rowMedal = this.getRouteMedalIcon(meta);
+
+      const bestTimeStr =
+        meta.route.mode === 'time-trial' || meta.route.mode === 'license'
+          ? recordsManager.getBestForRoute(meta.route.id, meta.route.mode)?.bestRaceTime
+          : meta.route.direction === 'reverse'
+            ? recordsManager.getBestForRoute(meta.route.id, 'race')?.bestLapTime
+            : recordsManager.getTrackRecord(tCfg.id)?.bestLapTime;
 
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `select-card track-card compact-row ${isSelected ? 'selected' : ''}`;
-      btn.dataset.trackId = tCfg.id;
+      btn.dataset.trackId = meta.route.id;
       btn.innerHTML = `
         <div class="track-row-inner">
           <svg class="track-svg compact-svg" viewBox="0 0 100 80">
-            <path d="${meta.svgPath}" fill="none" stroke="${tCfg.accentColorHex}" stroke-width="4.5" stroke-linejoin="round" />
+            ${this.renderBlueprintSvgHtml(meta, 4.5)}
           </svg>
           <div class="track-row-text">
             <div class="track-row-top">
-              <span class="card-name">${rowMedal ? `${rowMedal} ` : ''}${i18n.getTrackName(tCfg)}</span>
-              <span class="card-badge ${diffClass}">${i18n.getDifficultyLabel(tCfg.difficulty)}</span>
+              <span class="card-name">${rowMedal ? `${rowMedal} ` : ''}${this.getRouteTitle(meta)}</span>
+              <span class="card-badge ${diffClass}">${
+                meta.route.mode === 'time-trial'
+                  ? t('catSector')
+                  : meta.route.mode === 'license'
+                    ? t('catLicense')
+                    : meta.route.direction === 'reverse'
+                      ? t('catReverse')
+                      : i18n.getDifficultyLabel(tCfg.difficulty)
+              }</span>
             </div>
             <div class="track-row-meta">
               <span class="meta-dist">${this.formatLen(meta.lengthMeters)}</span>
               <span class="meta-sep">·</span>
-              <span class="meta-bank">${tCfg.maxBankDeg}°</span>
-              ${rowRec?.bestLapTime ? `<span class="track-row-pb mono">⏱ ${formatTime(rowRec.bestLapTime)}</span>` : meta.hyperZoneCount > 0 ? `<span class="meta-hyper">${t('hyperRowTag')}</span>` : ''}
+              <span class="meta-bank">${t('estTimeMin', { m: meta.route.estimatedMinutes })}</span>
+              ${bestTimeStr ? `<span class="track-row-pb mono">⏱ ${formatTime(bestTimeStr)}</span>` : meta.hyperZoneCount > 0 ? `<span class="meta-hyper">${t('hyperRowTag')}</span>` : ''}
             </div>
           </div>
           <span class="row-fav-star ${isFav ? 'active' : ''}" role="button" tabindex="-1" title="${t('btnFavTrack')}">${isFav ? '★' : '☆'}</span>
@@ -783,10 +1034,10 @@ export class MenuUI {
         const target = e.target as HTMLElement;
         if (target.closest('.row-fav-star')) {
           e.stopPropagation();
-          this.toggleFavorite(tCfg.id);
+          this.toggleFavorite(meta.route.id);
           return;
         }
-        this.selectTrackByIndex(meta.index, false);
+        this.selectRouteByIndex(meta.index, false);
       });
 
       this.trackListEl.appendChild(btn);
@@ -801,6 +1052,9 @@ export class MenuUI {
   private renderCatalogTabs(): void {
     const defs: { id: TrackCategory; label: string }[] = [
       { id: 'all', label: t('catAllFull') },
+      { id: 'sector', label: t('catSectorFull') },
+      { id: 'reverse', label: t('catReverseFull') },
+      { id: 'license', label: t('catLicenseFull') },
       { id: 'classic', label: t('catClassicFull') },
       { id: 'drift', label: t('catDriftFull') },
       { id: 'mega', label: t('catMegaFull') },
@@ -808,7 +1062,7 @@ export class MenuUI {
     ];
     this.catalogCatTabsEl.innerHTML = '';
     for (const d of defs) {
-      const count = this.trackMetas.filter((m) => this.matchesCategory(m, d.id)).length;
+      const count = this.routeMetas.filter((m) => this.matchesCategory(m, d.id)).length;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.role = 'tab';
@@ -826,11 +1080,11 @@ export class MenuUI {
 
   private renderCatalogGrid(): void {
     const q = this.catalogQuery;
-    let list = this.trackMetas.filter((m) => {
+    let list = this.routeMetas.filter((m) => {
       if (!this.matchesCategory(m, this.catalogCategory)) return false;
       if (!q) return true;
       const c = m.config;
-      const hay = `${c.nameZh} ${c.name} ${c.description} ${i18n.getTrackName(c)} ${i18n.getTrackDesc(c)} ${c.difficulty} ${i18n.getDifficultyLabel(c.difficulty)} ${this.formatLen(m.lengthMeters)} ${c.maxBankDeg}`.toLowerCase();
+      const hay = `${c.nameZh} ${c.name} ${m.route.nameZh} ${m.route.nameEn} ${this.getRouteTitle(m)} ${this.getRouteDesc(m)} ${c.difficulty} ${i18n.getDifficultyLabel(c.difficulty)} ${this.formatLen(m.lengthMeters)} ${c.maxBankDeg}`.toLowerCase();
       return hay.includes(q);
     });
 
@@ -842,7 +1096,7 @@ export class MenuUI {
       list = [...list].sort((a, b) => b.config.maxBankDeg - a.config.maxBankDeg || b.lengthMeters - a.lengthMeters);
     }
 
-    this.catalogMatchBadgeEl.textContent = `${list.length} / ${this.trackMetas.length}`;
+    this.catalogMatchBadgeEl.textContent = `${list.length} / ${this.routeMetas.length}`;
     this.catalogGridEl.innerHTML = '';
 
     if (list.length === 0) {
@@ -868,15 +1122,14 @@ export class MenuUI {
 
     for (const meta of list) {
       const tr = meta.config;
-      const isSelected = meta.index === this.selectedTrack;
-      const isFav = this.favorites.has(tr.id);
+      const isSelected = meta.index === this.selectedRouteIndex;
+      const isFav = this.favorites.has(meta.route.id);
       const diffClass = this.diffClassFor(tr.difficulty);
-      const cardMedal = trophyIcon(recordsManager.getTrophy(tr.id));
-      const cardRec = recordsManager.getTrackRecord(tr.id);
+      const cardMedal = this.getRouteMedalIcon(meta);
 
       const card = document.createElement('div');
       card.className = `catalog-card ${isSelected ? 'selected' : ''}`;
-      card.dataset.trackId = tr.id;
+      card.dataset.trackId = meta.route.id;
       card.tabIndex = 0;
       card.setAttribute('role', 'button');
       card.style.setProperty('--track-accent', tr.accentColorHex);
@@ -884,7 +1137,15 @@ export class MenuUI {
         <div class="catalog-card-blueprint">
           <div class="catalog-bp-bar">
             <div class="catalog-card-top-badges">
-              <span class="card-badge ${diffClass}">${i18n.getDifficultyLabel(tr.difficulty)}</span>
+              <span class="card-badge ${diffClass}">${
+                meta.route.mode === 'time-trial'
+                  ? t('catSector')
+                  : meta.route.mode === 'license'
+                    ? t('catLicense')
+                    : meta.route.direction === 'reverse'
+                      ? t('catReverse')
+                      : i18n.getDifficultyLabel(tr.difficulty)
+              }</span>
               ${cardMedal ? `<span class="catalog-trophy-tag">${cardMedal}</span>` : ''}
               ${isSelected ? `<span class="catalog-selected-tag">${t('catalogSelected')}</span>` : ''}
             </div>
@@ -892,20 +1153,19 @@ export class MenuUI {
           </div>
           <div class="catalog-bp-stage">
             <svg class="catalog-card-svg" viewBox="0 0 100 80">
-              <path d="${meta.svgPath}" fill="none" stroke="${tr.accentColorHex}" stroke-width="3.8" stroke-linejoin="round" stroke-linecap="round" />
+              ${this.renderBlueprintSvgHtml(meta, 3.8)}
             </svg>
           </div>
         </div>
         <div class="catalog-card-body">
-          <div class="catalog-card-title">${i18n.getTrackName(tr)}</div>
-          <div class="catalog-card-sub">${i18n.getTrackSub(tr)}</div>
-          <div class="catalog-card-desc">${i18n.getTrackDesc(tr)}</div>
+          <div class="catalog-card-title">${this.getRouteTitle(meta)}</div>
+          <div class="catalog-card-sub">${this.getRouteSub(meta)}</div>
+          <div class="catalog-card-desc">${this.getRouteDesc(meta)}</div>
           <div class="catalog-card-chips">
             <span class="meta-pill">📏 ${this.formatLen(meta.lengthMeters)}</span>
+            <span class="meta-pill">⏱ ${t('estTimeMin', { m: meta.route.estimatedMinutes })}</span>
             <span class="meta-pill">📐 ${tr.maxBankDeg}°</span>
-            ${cardRec?.bestLapTime ? `<span class="meta-pill pb">⏱ ${formatTime(cardRec.bestLapTime)}</span>` : ''}
-            ${meta.elevSpan >= 35 ? `<span class="meta-pill">⛰ ${meta.elevSpan}m</span>` : ''}
-            ${tr.jumpRamps.length > 0 ? `<span class="meta-pill">🛫 ${t('catalogJumpChip', { n: tr.jumpRamps.length })}</span>` : ''}
+            ${meta.route.targetTimes ? `<span class="meta-pill pb">🥇 ${formatTime(meta.route.targetTimes.gold)}</span>` : ''}
             ${meta.hyperZoneCount > 0 ? `<span class="meta-pill hyper">⚡ ${t('catalogHyperChip', { n: meta.hyperZoneCount })}</span>` : ''}
           </div>
         </div>
@@ -914,14 +1174,14 @@ export class MenuUI {
       const favBtn = card.querySelector<HTMLButtonElement>('.catalog-fav-btn')!;
       favBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.toggleFavorite(tr.id);
+        this.toggleFavorite(meta.route.id);
       });
 
       const activate = () => {
         if (!this.matchesCategory(meta, this.sidebarCategory)) {
-          this.sidebarCategory = 'all';
+          this.sidebarCategory = this.categoryForMeta(meta);
         }
-        this.selectTrackByIndex(meta.index, true);
+        this.selectRouteByIndex(meta.index, true);
         this.closeCatalog();
       };
 
@@ -938,6 +1198,11 @@ export class MenuUI {
   }
 
   private syncLapButtons(): void {
+    const meta = this.routeMetas[this.selectedRouteIndex];
+    const isSoloSector = meta && meta.route.kind === 'sector';
+    this.lapSelectorEl?.classList.toggle('hidden', isSoloSector);
+    this.aiSelectorEl?.classList.toggle('hidden', isSoloSector);
+
     this.lapButtons.forEach((btn) => {
       const laps = Number(btn.dataset.laps);
       btn.textContent = i18n.formatLapShort(laps);
@@ -956,11 +1221,10 @@ export class MenuUI {
 
   private updateSelectionReadout(): void {
     const car = CAR_SPECS[this.selectedCar];
-    const meta = this.trackMetas[this.selectedTrack];
-    const track = meta.config;
+    const meta = this.routeMetas[this.selectedRouteIndex];
     const rawLen = meta.lengthMeters;
     const totalKm = ((rawLen * this.selectedLaps) / 1000).toFixed(1);
-    const trackTitle = i18n.getTrackName(track);
+    const trackTitle = this.getRouteTitle(meta);
 
     const aiDiff = settingsManager.settings.controls.aiDifficulty ?? 'pro';
     const aiLabel = aiDiff === 'rookie' ? t('aiRookie') : aiDiff === 'apex' ? t('aiApex') : t('aiPro');
@@ -968,7 +1232,19 @@ export class MenuUI {
     this.showcaseCarName.textContent = `${car.name} · ${i18n.getCarArchetype(car)}`;
     this.showcaseTrackName.textContent = trackTitle;
 
-    if (rawLen >= 7000) {
+    if (meta.route.mode === 'time-trial' && meta.route.targetTimes) {
+      this.launchSubEl.textContent = t('launchSubSector', {
+        gold: formatTime(meta.route.targetTimes.gold),
+      });
+    } else if (meta.route.mode === 'license' && meta.route.licenseGoals) {
+      this.launchSubEl.textContent = t('launchSubLicense', {
+        drifts: meta.route.licenseGoals.minDrifts,
+        hits: meta.route.licenseGoals.maxHeavyWallHits,
+        sec: meta.route.licenseGoals.targetTimeSec,
+      });
+    } else if (meta.route.direction === 'reverse') {
+      this.launchSubEl.textContent = `${t('launchSubReverse', { laps: this.selectedLaps })} · AI ${aiLabel}`;
+    } else if (rawLen >= 7000) {
       this.launchSubEl.textContent = `${t('launchSubMega', {
         laps: this.selectedLaps,
         km: totalKm,

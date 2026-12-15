@@ -18,8 +18,10 @@ export function smoothstep(edge0: number, edge1: number, x: number): number {
 }
 
 export function wrapDistance(s: number, length: number): number {
+  if (!Number.isFinite(s) || length <= 0) return 0;
   const r = s % length;
-  return r < 0 ? r + length : r;
+  const w = r < 0 ? r + length : r;
+  return w >= length ? 0 : w;
 }
 
 /** Shortest signed distance from sA to sB along a circular track of length L */

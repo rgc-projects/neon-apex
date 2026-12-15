@@ -1,6 +1,6 @@
 {
   "name": "neon-apex",
-  "version": "2.1.13",
+  "version": "2.2.0",
   "description": "NEON APEX — 3D Arcade Racing Game (Web, Android Capacitor 7 & Windows Desktop WebView2)",
   "private": true,
   "type": "module",

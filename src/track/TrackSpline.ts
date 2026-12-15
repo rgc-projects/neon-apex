@@ -342,9 +342,9 @@ export class TrackSpline {
   }
 
   public getFrameAtDistance(sRaw: number, out?: SplineSample): SplineSample {
-    const s = wrapDistance(sRaw, this.totalLength);
+    const s = wrapDistance(Number.isFinite(sRaw) ? sRaw : 0, this.totalLength);
     const fIdx = (s / this.totalLength) * this.sampleCount;
-    const i0 = Math.floor(fIdx) % this.sampleCount;
+    const i0 = ((Math.floor(fIdx) % this.sampleCount) + this.sampleCount) % this.sampleCount;
     const i1 = (i0 + 1) % this.sampleCount;
     const alpha = fIdx - Math.floor(fIdx);
 
@@ -550,6 +550,56 @@ export class TrackSpline {
       });
     }
     return { points, minX, maxX, minZ, maxZ };
+  }
+
+  /**
+   * Builds an open (non-closed) minimap polyline & normalized checkpoint pins for a Sector route [startT -> endT].
+   * Supports seam-wrapping sectors where endT < startT.
+   */
+  public getSectorMinimapOutline(
+    startT: number,
+    endT: number,
+    checkpointTs: number[] = []
+  ): {
+    points: { x: number; y: number }[];
+    checkpoints: { x: number; y: number }[];
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
+  } {
+    const spanT = endT >= startT ? endT - startT : 1 - startT + endT;
+    const steps = 110;
+    const worldPts: THREE.Vector3[] = [];
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    const tmp = this.getFrameAtDistance(0);
+    for (let i = 0; i <= steps; i++) {
+      const t = (startT + (spanT * i) / steps) % 1;
+      this.getFrameAtDistance(t * this.totalLength, tmp);
+      const p = tmp.pos.clone();
+      worldPts.push(p);
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.z < minZ) minZ = p.z;
+      if (p.z > maxZ) maxZ = p.z;
+    }
+    const spanX = Math.max(maxX - minX, 1);
+    const spanZ = Math.max(maxZ - minZ, 1);
+    const scale = Math.max(spanX, spanZ);
+    const padX = (scale - spanX) * 0.5;
+    const padZ = (scale - spanZ) * 0.5;
+
+    const project = (p: THREE.Vector3) => ({
+      x: (p.x - minX + padX) / scale,
+      y: (p.z - minZ + padZ) / scale,
+    });
+
+    const points = worldPts.map(project);
+    const checkpoints = checkpointTs.map((ct) => {
+      this.getFrameAtDistance(((ct % 1) + 1) % 1 * this.totalLength, tmp);
+      return project(tmp.pos);
+    });
+    return { points, checkpoints, minX, maxX, minZ, maxZ };
   }
 
   public projectToMinimap(

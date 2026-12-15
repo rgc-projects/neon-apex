@@ -101,6 +101,7 @@
           </div>
           <div id="car-cards" class="car-list"></div>
           <div id="car-specs" class="specs-box"></div>
+          <div id="cosmetic-bar" class="cosmetic-bar"></div>
         </section>
 
         <!-- Center Bottom: Low-Profile 3A Showroom Command Dock -->
@@ -229,6 +230,12 @@
             </div>
           </div>
 
+          <!-- Quick Recommendation Shortcuts (Quick Race / Unconquered) -->
+          <div id="quick-rec-row" class="quick-rec-row">
+            <button id="btn-quick-play" class="quick-rec-btn" type="button" data-i18n="btnQuickPlay" data-i18n-title="btnQuickPlayTitle">⚡ 快速一局</button>
+            <button id="btn-unconquered" class="quick-rec-btn magenta" type="button" data-i18n="btnUnconquered" data-i18n-title="btnUnconqueredTitle">🎯 未征服</button>
+          </div>
+
           <!-- Compact Category Filter Chips -->
           <div id="sidebar-cat-tabs" class="cat-filter-row" role="tablist"></div>
 
@@ -343,13 +350,13 @@
       <!-- Top Bar -->
       <div class="hud-top">
         <div class="hud-rank-box glass-hud">
-          <div class="hud-label" data-i18n="hudPos">排名</div>
-          <div class="rank-value"><span id="hud-rank">1</span><sup id="hud-rank-suffix">st</sup><span class="rank-total">/ 6</span></div>
+          <div id="hud-rank-label" class="hud-label" data-i18n="hudPos">排名</div>
+          <div class="rank-value"><span id="hud-rank">1</span><sup id="hud-rank-suffix">st</sup><span id="hud-rank-total" class="rank-total">/ 6</span></div>
         </div>
 
         <div class="hud-center-telemetry glass-hud">
           <div class="tel-block">
-            <div class="hud-label" data-i18n="hudLap">圈数</div>
+            <div id="hud-lap-label" class="hud-label" data-i18n="hudLap">圈数</div>
             <div id="hud-lap" class="tel-value">1 <span>/ 3</span></div>
           </div>
           <div class="tel-divider"></div>
@@ -359,12 +366,12 @@
           </div>
           <div class="tel-divider hide-compact"></div>
           <div class="tel-block hide-compact">
-            <div class="hud-label" data-i18n="hudBestLap">最快圈</div>
+            <div id="hud-best-label" class="hud-label" data-i18n="hudBestLap">最快圈</div>
             <div id="hud-best-lap" class="tel-value mono dim">--:--.--</div>
           </div>
           <div class="tel-divider"></div>
           <div class="tel-block">
-            <div class="hud-label" data-i18n="hudStyle">特技分</div>
+            <div id="hud-score-label" class="hud-label" data-i18n="hudStyle">特技分</div>
             <div id="hud-score" class="tel-value accent">0</div>
           </div>
         </div>
@@ -553,6 +560,7 @@
             <div class="brand-tag" data-i18n="resultsTag">赛事数据报告</div>
             <h2 id="results-headline" class="results-headline">冠军冲线！</h2>
             <div id="results-record-banner" class="results-record-banner hidden">★ 刷新最快单圈纪录！</div>
+            <div id="results-cosmetic-banner" class="results-cosmetic-banner hidden">✨ 解锁新涂装与尾焰</div>
           </div>
           <div id="results-rank-badge" class="results-rank-badge">#1</div>
         </div>
@@ -586,7 +594,7 @@
           </div>
 
           <div class="standings-section">
-            <div class="standings-title" data-i18n="resStandingsTitle">最终排名</div>
+            <div id="results-standings-title" class="standings-title" data-i18n="resStandingsTitle">最终排名</div>
             <div id="results-standings" class="standings-list"></div>
           </div>
         </div>

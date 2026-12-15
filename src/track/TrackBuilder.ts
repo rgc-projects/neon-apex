@@ -14,6 +14,16 @@ import {
   createStartFinishTexture,
 } from '../utils/textures';
 
+export interface TrackRouteMarkers {
+  startT: number;
+  endT: number;
+  checkpointTs: number[];
+}
+
+export interface TrackBuildOptions {
+  routeMarkers?: TrackRouteMarkers;
+}
+
 export interface TrackBuildResult {
   group: THREE.Group;
   boostTexture: THREE.CanvasTexture;
@@ -24,7 +34,7 @@ export interface TrackBuildResult {
   dispose: () => void;
 }
 
-export function buildTrackMesh(spline: TrackSpline): TrackBuildResult {
+export function buildTrackMesh(spline: TrackSpline, options?: TrackBuildOptions): TrackBuildResult {
   const group = new THREE.Group();
   const disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[] = [];
 
@@ -428,7 +438,11 @@ export function buildTrackMesh(spline: TrackSpline): TrackBuildResult {
   }
 
   // 4. Realistic F1 / GT Circuit Start-Finish Line & Steel Truss Gantry
-  const startFrame = spline.getFrameAtDistance(0);
+  // For Sector / License routes, anchor the start gantry at routeMarkers.startT and place a dedicated
+  // golden finish gate at routeMarkers.endT plus cyan laser checkpoint gates along the sector!
+  const routeMarkers = options?.routeMarkers;
+  const startS = routeMarkers ? routeMarkers.startT * spline.totalLength : 0;
+  const startFrame = spline.getFrameAtDistance(startS);
   const startTex = createStartFinishTexture();
   disposables.push(startTex);
 
@@ -503,6 +517,71 @@ export function buildTrackMesh(spline: TrackSpline): TrackBuildResult {
     gantry.add(pod);
   }
   group.add(gantry);
+
+  // 4B. Dedicated Sector Finish Gate & Checkpoint Arches (when running an open A->B route on a closed parent track)
+  if (routeMarkers) {
+    const endFrame = spline.getFrameAtDistance(routeMarkers.endT * spline.totalLength);
+    const endQuat = new THREE.Quaternion().setFromRotationMatrix(
+      new THREE.Matrix4().makeBasis(endFrame.right, endFrame.up, endFrame.tangent.clone().negate())
+    );
+    const endStrip = new THREE.Mesh(finishLineGeo, finishLineMat);
+    endStrip.position.copy(endFrame.pos).addScaledVector(endFrame.up, 0.06);
+    endStrip.quaternion.copy(endQuat);
+    endStrip.rotateX(-Math.PI / 2);
+    group.add(endStrip);
+
+    const endArchGroup = new THREE.Group();
+    endArchGroup.position.copy(endFrame.pos);
+    endArchGroup.quaternion.copy(endQuat);
+
+    const goldGlowMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xfbbf24).multiplyScalar(1.8),
+      toneMapped: false,
+    });
+    const endPillarL = new THREE.Mesh(pillarGeo, trussMat);
+    endPillarL.position.set(-(halfW + 1.2), gantryH * 0.5, 0);
+    const endPillarR = new THREE.Mesh(pillarGeo, trussMat);
+    endPillarR.position.set(halfW + 1.2, gantryH * 0.5, 0);
+    const endBeam = new THREE.Mesh(bridgeGeo, trussMat);
+    endBeam.position.set(0, gantryH - 0.6, 0);
+    const endGlowGeo = new THREE.BoxGeometry(cfg.roadWidth + 2.4, 0.65, 0.7);
+    const endGlow = new THREE.Mesh(endGlowGeo, goldGlowMat);
+    endGlow.position.set(0, gantryH - 1.9, 0.9);
+    endArchGroup.add(endPillarL, endPillarR, endBeam, endGlow);
+    group.add(endArchGroup);
+    disposables.push(goldGlowMat, endGlowGeo);
+
+    // Translucent cyan laser checkpoint arches
+    if (routeMarkers.checkpointTs.length > 0) {
+      const cpPillarGeo = new THREE.BoxGeometry(0.7, 10.5, 0.7);
+      const cpBeamGeo = new THREE.BoxGeometry(cfg.roadWidth + 2.6, 0.55, 0.55);
+      const cpMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0x00f2ff).multiplyScalar(1.6),
+        transparent: true,
+        opacity: 0.78,
+        toneMapped: false,
+      });
+      disposables.push(cpPillarGeo, cpBeamGeo, cpMat);
+
+      for (const cpT of routeMarkers.checkpointTs) {
+        const cf = spline.getFrameAtDistance(cpT * spline.totalLength);
+        const cq = new THREE.Quaternion().setFromRotationMatrix(
+          new THREE.Matrix4().makeBasis(cf.right, cf.up, cf.tangent.clone().negate())
+        );
+        const cg = new THREE.Group();
+        cg.position.copy(cf.pos);
+        cg.quaternion.copy(cq);
+        const pl = new THREE.Mesh(cpPillarGeo, cpMat);
+        pl.position.set(-(halfW + 1.0), 5.25, 0);
+        const pr = new THREE.Mesh(cpPillarGeo, cpMat);
+        pr.position.set(halfW + 1.0, 5.25, 0);
+        const bm = new THREE.Mesh(cpBeamGeo, cpMat);
+        bm.position.set(0, 10.4, 0);
+        cg.add(pl, pr, bm);
+        group.add(cg);
+      }
+    }
+  }
 
   // 5. Realistic Curved Highway Cobra-Head LED Streetlamps (InstancedMesh!)
   const dummy = new THREE.Object3D();
@@ -687,7 +766,8 @@ export function buildTrackMesh(spline: TrackSpline): TrackBuildResult {
   disposables.push(signBoardGeo, gLegGeo, gBeamGeo);
 
   const signMatCache = new Map<string, THREE.MeshStandardMaterial>();
-  for (const spec of gantrySpecs) {
+  // Skip fixed forward-only landmark gantries on Reverse variants (curvature-driven corner boards still rebuild cleanly!)
+  for (const spec of cfg.isReverseVariant ? [] : gantrySpecs) {
     if (spline.isInTunnel(spec.t)) continue;
     const key = `${spec.l1}|${spec.l2}|${spec.bg}`;
     let signMat = signMatCache.get(key);

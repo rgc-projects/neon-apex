@@ -175,9 +175,18 @@ export class RacerPhysics {
   public longestDriftMeters = 0;
   public totalAirTime = 0;
   public styleScore = 0;
+  public completedDrifts = 0;
+  public heavyWallHits = 0;
   public isWrongWay = false;
   private prevWrappedS = 0;
   public upcomingCorner: UpcomingCornerInfo | null = null;
+
+  /** Independent speed assist for newcomers (default OFF to preserve classic handling) */
+  public speedAssist = false;
+  /** When true, RaceProgress owns sector/license completion instead of circuit lap counting */
+  public disableLapFinish = false;
+  private nitroRamp = 0;
+  private heavyWallCooldown = 0;
 
   // Cached world transform
   public readonly worldPos = new THREE.Vector3();
@@ -305,10 +314,24 @@ export class RacerPhysics {
     this.longestDriftMeters = 0;
     this.totalAirTime = 0;
     this.styleScore = 0;
+    this.completedDrifts = 0;
+    this.heavyWallHits = 0;
+    this.nitroRamp = 0;
+    this.heavyWallCooldown = 0;
     this.isWrongWay = false;
     this.upcomingCorner = null;
     this.padHitDuringDrift = false;
 
+    this.syncWorldTransform(spline, 0.016, false);
+  }
+
+  /** Places the car at an arbitrary spline distance (used by Sector Time Trials & License Challenges) */
+  public placeAtDistance(spline: TrackSpline, startS: number, lateralOffset = 0): void {
+    this.placeOnGrid(spline, 0);
+    this.s = wrapDistance(startS, spline.totalLength);
+    this.d = lateralOffset;
+    this.totalProgress = 0;
+    this.prevWrappedS = this.s;
     this.syncWorldTransform(spline, 0.016, false);
   }
 
@@ -353,7 +376,7 @@ export class RacerPhysics {
     dt: number,
     input: InputState,
     spline: TrackSpline,
-    paceScale: number,
+    paceScale = 1.0,
     events?: PhysicsEvents
   ): void {
     this.raceTime += dt;
@@ -499,6 +522,7 @@ export class RacerPhysics {
         const distPoints = Math.round(this.driftDistance * 1.35);
         const totalPts = points[tier] + distPoints;
         this.styleScore += totalPts;
+        this.completedDrifts++;
         events?.onDriftBoost?.(tier, this.driftDistance, totalPts);
       }
       if (this.padHitDuringDrift) {
@@ -692,6 +716,23 @@ export class RacerPhysics {
     }
 
     // 5. Longitudinal Speed, Zero-Drop Momentum Lock, Banking Corner Speed & Slope Gravity
+    if (this.heavyWallCooldown > 0) this.heavyWallCooldown -= dt;
+
+    // Sustained braking (past the 0.28s brake-tap drift window) MUST take priority over boost/nitro stacking
+    // so holding brake reliably slows the car before hairpins instead of accelerating into the guardrail!
+    const hardBraking = input.brake && (!this.brakeDriftLatch || this.brakeTapTimer > 0.28);
+    if (hardBraking && this.isNitroActive) {
+      this.isNitroActive = false;
+      this.isSuperNitro = false;
+    }
+
+    const useSpeedAssist = this.isPlayer && this.speedAssist;
+    if (this.isNitroActive) {
+      this.nitroRamp = useSpeedAssist ? Math.min(1.0, this.nitroRamp + dt * 1.35) : 1.0;
+    } else {
+      this.nitroRamp = useSpeedAssist ? Math.max(0.35, this.nitroRamp - dt * 2.5) : 1.0;
+    }
+
     let boostMaxAdd = 0;
     let boostAccelAdd = 0;
 
@@ -706,7 +747,7 @@ export class RacerPhysics {
     }
 
     if (this.isNitroActive) {
-      const nMult = this.spec.nitroPower;
+      const nMult = this.spec.nitroPower * (useSpeedAssist ? this.nitroRamp : 1.0);
       // Manual Nitro stacks thrillingly on top of Overdrive (515–540 km/h slingshot & Hyper Straight runs!)
       const nitroAdd = (this.isSuperNitro ? 28 : 18) * nMult;
       boostMaxAdd = Math.min(48, boostMaxAdd + nitroAdd * (this.overdriveStage === 2 ? 0.65 : this.overdriveStage === 1 ? 0.82 : 1.0));
@@ -725,9 +766,15 @@ export class RacerPhysics {
       boostAccelAdd += 20 * this.slipstreamLevel;
     }
 
+    // Independent Speed Assist: soft-cap stacked boosts so newcomers stay in control without nerfing classic players
+    if (useSpeedAssist) {
+      boostMaxAdd = Math.min(boostMaxAdd, 24);
+      boostAccelAdd = Math.min(boostAccelAdd, 42);
+    }
+
     // Zero-Drop Momentum Lock (active only when Straightaway Overdrive switch is ON!)
     const cruiseCap = baseMax + (this.overdriveStage === 2 ? 29.0 : this.overdriveStage === 1 ? 14.5 : 0);
-    if (!overdriveAllowed || !fullThrottleClean) {
+    if (!overdriveAllowed || !fullThrottleClean || hardBraking) {
       this.momentumFloor = 0;
     } else if (this.isNitroActive || this.miniBoostTimer > 0 || this.boostPadTimer > 0 || this.inHyperZone) {
       this.momentumFloor = Math.max(this.momentumFloor, Math.min(this.speed, baseMax + 37));
@@ -753,10 +800,37 @@ export class RacerPhysics {
       effectiveMaxSpeed = Math.min(effectiveMaxSpeed, driftCap);
     }
 
+    // Independent Speed Assist corner-entry soft throttle lift & gentle pre-brake on approaching sharp bends
+    let speedAssistCornerLift = false;
+    let speedAssistSoftBrake = 0;
+    if (useSpeedAssist && !this.isAirborne && this.upcomingCorner && !this.isDrifting) {
+      const uc = this.upcomingCorner;
+      const bankEase = clamp(uc.bankDeg / 34, 0, 1);
+      const targetEntrySpeed = uc.isHairpin
+        ? lerp(52, 68, bankEase)
+        : lerp(66, 82, bankEase);
+      const triggerDist = clamp(this.speed * (uc.isHairpin ? 1.75 : 1.35), 75, 220);
+      if (uc.distanceMeters <= triggerDist && this.speed > targetEntrySpeed) {
+        speedAssistCornerLift = true;
+        const overspeed = this.speed - targetEntrySpeed;
+        speedAssistSoftBrake = clamp(overspeed * 1.15, 8, 34);
+      }
+    }
+
     const roadSlopeAccel = -this.frame.tangent.y * 14.5;
 
     if (!this.isAirborne) {
-      if (input.throttle || this.isNitroActive || this.miniBoostTimer > 0 || this.boostPadTimer > 0) {
+      if (hardBraking) {
+        // Clean, decisive sustained braking: never overridden by stacked boost pads/mini-boosts
+        const brakeDecel = this.speed > 90 ? 88 : 78;
+        if (this.speed > 2) {
+          this.speed = Math.max(0, this.speed - brakeDecel * dt);
+        } else {
+          this.speed = Math.max(-18, this.speed - 24 * dt);
+        }
+      } else if (speedAssistCornerLift) {
+        this.speed = Math.max(0, this.speed - speedAssistSoftBrake * dt);
+      } else if (input.throttle || this.isNitroActive || this.miniBoostTimer > 0 || this.boostPadTimer > 0) {
         const speedRatio = clamp(this.speed / Math.max(effectiveMaxSpeed, 1), 0, 1.3);
         const torqueCurve = Math.max(0.18, 1.15 - speedRatio * 0.88);
         const accel = this.spec.acceleration * paceScale * torqueCurve + boostAccelAdd + roadSlopeAccel;
@@ -774,16 +848,6 @@ export class RacerPhysics {
         }
       } else {
         this.speed = Math.max(0, this.speed - (11 + this.speed * 0.14 - roadSlopeAccel) * dt);
-      }
-
-      // Brake-tap initiating a drift shouldn't kill your momentum; sustained braking slows down cleanly
-      const hardBraking = input.brake && (!this.brakeDriftLatch || this.brakeTapTimer > 0.28);
-      if (hardBraking) {
-        if (this.speed > 2) {
-          this.speed = Math.max(0, this.speed - 76 * dt);
-        } else {
-          this.speed = Math.max(-18, this.speed - 24 * dt);
-        }
       }
     } else {
       this.speed = Math.max(10, this.speed - 2.2 * dt);
@@ -936,9 +1000,18 @@ export class RacerPhysics {
 
       if (side * this.yawOffset > 0) {
         this.yawOffset = -side * (this.isDrifting ? 0.02 : Math.min(0.08, Math.abs(this.yawOffset) * 0.25));
+        if (this.isDrifting) {
+          // Gently pull slipAngle back in sync with bounced travel vector to prevent awkward sideways wall-gluing
+          this.slipAngle *= 0.72;
+        }
         this.headingYaw = this.yawOffset + this.slipAngle;
       }
       this.speed *= 1 - (this.isDrifting ? 0.04 : 0.085) * impactIntensity;
+
+      if (this.heavyWallCooldown <= 0 && impactIntensity >= 0.42 && this.speed > 32) {
+        this.heavyWallHits++;
+        this.heavyWallCooldown = 0.9;
+      }
 
       if (this.wallCooldown <= 0 && impactIntensity > 0.24) {
         this.wallCooldown = 0.16;
@@ -1029,7 +1102,7 @@ export class RacerPhysics {
     this.prevWrappedS = this.s;
 
     const computedLap = Math.floor(this.totalProgress / spline.totalLength) + 1;
-    if (!this.finished && computedLap > this.lap && this.totalProgress > 0) {
+    if (!this.disableLapFinish && !this.finished && computedLap > this.lap && this.totalProgress > 0) {
       const lapDuration = this.raceTime - this.lapStartTime;
       if (this.lap >= 1 && lapDuration > 5) {
         if (this.bestLapTime === null || lapDuration < this.bestLapTime) {
@@ -1095,7 +1168,7 @@ export class RacerPhysics {
     this.syncWorldTransform(spline, dt, input.brake);
   }
 
-  /** Scans 35m..195m ahead for upcoming 90° turns & hairpins to telegraph corner entry cleanly */
+  /** Dynamically scales ahead-scan distance with current velocity (~3.1s lookahead, 185m..390m) */
   private scanUpcomingCorner(spline: TrackSpline): UpcomingCornerInfo | null {
     let peakAbsK = 0;
     let peakSign: -1 | 1 = 1;
@@ -1104,8 +1177,9 @@ export class RacerPhysics {
     let peakBankDeg = 0;
     let totalTurnRad = 0;
 
+    const maxScan = clamp(Math.round(Math.max(this.speed, 55) * 3.1), 185, 390);
     const step = 14;
-    for (let dist = 30; dist <= 210; dist += step) {
+    for (let dist = 30; dist <= maxScan; dist += step) {
       spline.getFrameAtDistance(this.s + dist, this._lookFrame);
       const k = this._lookFrame.curvature;
       const absK = Math.abs(k);

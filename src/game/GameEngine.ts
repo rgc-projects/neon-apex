@@ -8,8 +8,16 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { AI_PROFILES, CAR_SPECS } from '../config/cars';
 import { getCarSignature } from '../config/carSignatures';
 import { TRACK_CONFIGS } from '../config/tracks';
-import { GameState, InputState, RaceResults, RacerStanding } from '../types';
+import { cosmeticManager } from '../progression/CosmeticManager';
+import {
+  computeCheckpointTs,
+  evaluateSectorMedal,
+  RaceProgressTracker,
+} from '../race/RaceProgress';
+import { buildForwardCircuitRoute, getRouteById, getTrackConfigById } from '../race/RaceRoute';
+import { GameState, InputState, RaceResults, RaceRouteDef, RacerStanding } from '../types';
 import { TrackSpline } from '../track/TrackSpline';
+import { createTrackVariant } from '../track/TrackVariant';
 import { buildTrackMesh, TrackBuildResult } from '../track/TrackBuilder';
 import { buildScenery, SceneryBuildResult } from '../track/SceneryBuilder';
 import { DestructibleProps } from '../vfx/DestructibleProps';
@@ -36,7 +44,7 @@ import {
   isMobileDevice,
   settingsManager,
 } from '../settings/SettingsManager';
-import { clamp, damp } from '../utils/math';
+import { clamp, damp, formatTime } from '../utils/math';
 import { createProceduralEnvMap } from '../utils/textures';
 
 export class GameEngine {
@@ -83,7 +91,9 @@ export class GameEngine {
   private state: GameState = 'MENU';
   private selectedCarIndex = 0;
   private selectedTrackIndex = 0;
+  private selectedRoute: RaceRouteDef = buildForwardCircuitRoute(TRACK_CONFIGS[0]);
   private selectedLaps = TRACK_CONFIGS[0].laps;
+  private sectorProgress: RaceProgressTracker | null = null;
   private allowDriftNitro = false; // Default OFF: Nitro is disabled while actively drifting
   private enableStraightOverdrive = false; // Default OFF: opt-in straightaway 2-stage overdrive on mega islands
   private enableHyperNitro = false; // Default OFF: opt-in infinite nitro on mega island straightaways
@@ -274,6 +284,7 @@ export class GameEngine {
         this.touchControls.applySettings(s.controls, false);
         if (this.playerRacer) {
           this.playerRacer.steeringAssist = s.controls.steeringAssist;
+          this.playerRacer.speedAssist = Boolean(s.controls.speedAssist);
         }
         this.cameraController.setMode(s.controls.defaultCamera);
         this.hud.setCameraLabel(this.cameraController.mode);
@@ -304,11 +315,26 @@ export class GameEngine {
       onSelectTrack: (idx) => {
         this.audio.unlock();
         this.selectedTrackIndex = idx;
-        this.selectedLaps = TRACK_CONFIGS[idx].laps;
-        this.loadTrack(idx);
+      },
+      onSelectRoute: (route) => {
+        this.audio.unlock();
+        this.selectedRoute = route;
+        this.selectedLaps = route.defaultLaps;
+        this.loadRoute(route);
         this.positionShowcaseOnTrack();
         this.cameraController.snapMenuShowcase(this.showcaseOrigin);
         this.sceneryBuild?.update(0, 0, this.cameraController.camera.position);
+      },
+      onEquipCosmetic: () => {
+        this.audio.unlock();
+        this.applyEquippedCosmeticToShowcase();
+        const sig = getCarSignature(CAR_SPECS[this.selectedCarIndex]);
+        this.audio.playGarageRevPreview(sig.audio);
+        this.showcaseRevTimer = 0.36;
+        this.showcaseCar?.triggerBackfire(0.28);
+      },
+      onNotify: (msg) => {
+        this.hud.pushCallout(msg, 'cyan');
       },
       onSelectLaps: (laps) => {
         this.audio.unlock();
@@ -371,11 +397,14 @@ export class GameEngine {
       },
       onNextTrack: () => {
         this.audio.unlock();
-        const nextIdx = (this.selectedTrackIndex + 1) % TRACK_CONFIGS.length;
-        this.selectedTrackIndex = nextIdx;
-        this.selectedLaps = TRACK_CONFIGS[nextIdx].laps;
-        this.loadTrack(nextIdx);
-        this.menuUI.selectTrackExternal(nextIdx);
+        const nextRouteId = this.menuUI.getNextRouteId(this.selectedRoute.id);
+        const nextRoute = getRouteById(nextRouteId) ?? buildForwardCircuitRoute(TRACK_CONFIGS[0]);
+        this.selectedRoute = nextRoute;
+        const tIdx = TRACK_CONFIGS.findIndex((c) => c.id === nextRoute.trackId);
+        this.selectedTrackIndex = tIdx >= 0 ? tIdx : 0;
+        this.selectedLaps = nextRoute.defaultLaps;
+        this.loadRoute(nextRoute);
+        this.menuUI.selectRouteExternal(nextRoute.id);
         this.enterMenu();
       },
       onBackToMenu: () => {
@@ -404,6 +433,7 @@ export class GameEngine {
       this.audio.unlock();
       if (this.state === 'RACING' && this.playerRacer) {
         this.playerRacer.resetToTrack(this.spline);
+        this.sectorProgress?.notifyReset(this.playerRacer.s);
         this.hud.pushCallout(t('msgTrackReset'), 'cyan');
       }
     });
@@ -736,6 +766,17 @@ export class GameEngine {
     this.showcaseGroup.add(disc, bevel, this.showcaseRingMesh, studioKey, studioRim);
   }
 
+  private applyEquippedCosmeticToShowcase(): void {
+    if (!this.showcaseCar) return;
+    const pack = cosmeticManager.getEquippedPack();
+    this.showcaseCar.applyCosmeticOverride(pack.primaryColor, pack.secondaryColor, pack.neonColor);
+    if (this.showcaseRingMesh) {
+      const ringColor = pack.neonColor ?? CAR_SPECS[this.selectedCarIndex].neonColor;
+      const mat = this.showcaseRingMesh.material as THREE.MeshBasicMaterial;
+      mat.color.setHex(ringColor).lerp(new THREE.Color(0xffffff), 0.35).multiplyScalar(1.08);
+    }
+  }
+
   private rebuildShowcaseCar(): void {
     if (this.showcaseCar) {
       this.showcaseGroup.remove(this.showcaseCar.root);
@@ -745,15 +786,15 @@ export class GameEngine {
     this.showcaseCar = new CarModel(spec, undefined, undefined, true);
     this.showcaseCar.root.position.set(0, 0.24, 0);
     this.showcaseGroup.add(this.showcaseCar.root);
-
-    if (this.showcaseRingMesh) {
-      const mat = this.showcaseRingMesh.material as THREE.MeshBasicMaterial;
-      mat.color.setHex(spec.neonColor).lerp(new THREE.Color(0xffffff), 0.35).multiplyScalar(1.08);
-    }
+    this.applyEquippedCosmeticToShowcase();
   }
 
   private positionShowcaseOnTrack(): void {
-    const f = this.spline.getFrameAtDistance(16);
+    const startOffset =
+      this.selectedRoute.kind === 'sector'
+        ? this.selectedRoute.startT * this.spline.totalLength + 16
+        : 16;
+    const f = this.spline.getFrameAtDistance(startOffset);
     this.showcaseOrigin.copy(f.pos).addScaledVector(f.up, 0.05);
     this.showcaseGroup.position.copy(this.showcaseOrigin);
     const basis = new THREE.Matrix4().makeBasis(f.right, f.up, f.tangent.clone().negate());
@@ -761,6 +802,12 @@ export class GameEngine {
   }
 
   private loadTrack(trackIndex: number): void {
+    const baseCfg = TRACK_CONFIGS[trackIndex] ?? TRACK_CONFIGS[0];
+    this.selectedRoute = buildForwardCircuitRoute(baseCfg);
+    this.loadRoute(this.selectedRoute);
+  }
+
+  private loadRoute(route: RaceRouteDef): void {
     // Cleanup previous track
     if (this.trackBuild) {
       this.scene.remove(this.trackBuild.group);
@@ -775,7 +822,8 @@ export class GameEngine {
       this.destructibles.dispose();
     }
 
-    const cfg = TRACK_CONFIGS[trackIndex];
+    const baseCfg = getTrackConfigById(route.trackId);
+    const cfg = createTrackVariant(baseCfg, route.direction);
     this.spline = new TrackSpline(cfg);
     this.scene.background = new THREE.Color(cfg.fogColor);
     this.scene.fog = new THREE.FogExp2(cfg.fogColor, cfg.fogDensity);
@@ -892,13 +940,22 @@ export class GameEngine {
     }
     this.syncExposure();
 
-    this.trackBuild = buildTrackMesh(this.spline);
+    const routeMarkers =
+      route.kind === 'sector'
+        ? {
+            startT: route.startT,
+            endT: route.endT,
+            checkpointTs: computeCheckpointTs(route),
+          }
+        : undefined;
+
+    this.trackBuild = buildTrackMesh(this.spline, { routeMarkers });
     this.trackBuild.setHyperZonesVisible(this.enableHyperNitro);
     this.sceneryBuild = buildScenery(this.spline);
     this.destructibles = new DestructibleProps(this.spline);
 
     this.scene.add(this.trackBuild.group, this.sceneryBuild.group, this.destructibles.group);
-    this.hud.configureTrack(this.spline);
+    this.hud.configureTrack(this.spline, route);
     this.hud.setHyperZonesVisible(this.enableHyperNitro);
     this.positionShowcaseOnTrack();
     this.precompileScene();
@@ -942,64 +999,104 @@ export class GameEngine {
     this.destructibles?.resetAll();
     this.showcaseGroup.visible = false;
 
-    const raceLaps = this.selectedLaps || TRACK_CONFIGS[this.selectedTrackIndex].laps;
+    const route = this.selectedRoute;
+    const isSoloSector = route.kind === 'sector';
+    const raceLaps = isSoloSector ? 1 : this.selectedLaps || route.defaultLaps;
     const playerSpec = CAR_SPECS[this.selectedCarIndex];
+    const cosmetic = cosmeticManager.getEquippedPack();
     this.audio.setCarAudioProfile(getCarSignature(playerSpec).audio);
     this.overrunPopCooldown = 0;
 
-    // Spawn 5 AI Racers + 1 Player = 6-car Grid (Player starts in P4 for instant action!)
-    const gridOrder: { isPlayer: boolean; aiIndex?: number }[] = [
-      { isPlayer: false, aiIndex: 0 },
-      { isPlayer: false, aiIndex: 1 },
-      { isPlayer: false, aiIndex: 2 },
-      { isPlayer: true },
-      { isPlayer: false, aiIndex: 3 },
-      { isPlayer: false, aiIndex: 4 },
-    ];
+    if (isSoloSector) {
+      // Solo Sector Time Trial / License Test on closed parent spline (no AI clutter)
+      const model = new CarModel(playerSpec, undefined, undefined, true);
+      model.applyCosmeticOverride(cosmetic.primaryColor, cosmetic.secondaryColor, cosmetic.neonColor);
+      this.scene.add(model.root);
+      const racer = new RacerPhysics({
+        id: 'player',
+        name: 'PLAYER',
+        spec: playerSpec,
+        model,
+        isPlayer: true,
+        colorHex: playerSpec.neonHex,
+        totalLaps: 1,
+      });
+      racer.allowDriftNitro = this.allowDriftNitro;
+      racer.enableStraightOverdrive = this.enableStraightOverdrive;
+      racer.enableHyperNitro = this.enableHyperNitro;
+      racer.steeringAssist = settingsManager.settings.controls.steeringAssist;
+      racer.speedAssist = Boolean(settingsManager.settings.controls.speedAssist);
+      racer.disableLapFinish = true;
+      const startS = route.startT * this.spline.totalLength;
+      racer.placeAtDistance(this.spline, startS, 0);
+      this.racers.push(racer);
+      this.playerRacer = racer;
 
-    gridOrder.forEach((slot, gridIdx) => {
-      if (slot.isPlayer) {
-        const model = new CarModel(playerSpec, undefined, undefined, true);
-        this.scene.add(model.root);
-        const racer = new RacerPhysics({
-          id: 'player',
-          name: 'PLAYER',
-          spec: playerSpec,
-          model,
-          isPlayer: true,
-          colorHex: playerSpec.neonHex,
-          totalLaps: raceLaps,
-        });
-        racer.allowDriftNitro = this.allowDriftNitro;
-        racer.enableStraightOverdrive = this.enableStraightOverdrive;
-        racer.enableHyperNitro = this.enableHyperNitro;
-        racer.steeringAssist = settingsManager.settings.controls.steeringAssist;
-        racer.placeOnGrid(this.spline, gridIdx);
-        this.racers.push(racer);
-        this.playerRacer = racer;
-      } else {
-        const prof = AI_PROFILES[slot.aiIndex!];
-        const aiSpec = CAR_SPECS[prof.carSpecIndex];
-        const model = new CarModel(aiSpec, prof.overridePrimary, prof.overrideNeon, false);
-        this.scene.add(model.root);
-        const racer = new RacerPhysics({
-          id: `ai-${slot.aiIndex}`,
-          name: prof.name,
-          spec: aiSpec,
-          model,
-          isPlayer: false,
-          colorHex: prof.overrideNeonHex,
-          totalLaps: raceLaps,
-        });
-        racer.allowDriftNitro = this.allowDriftNitro;
-        racer.enableStraightOverdrive = this.enableStraightOverdrive;
-        racer.enableHyperNitro = this.enableHyperNitro;
-        racer.steeringAssist = settingsManager.settings.controls.steeringAssist;
-        racer.placeOnGrid(this.spline, gridIdx);
-        this.racers.push(racer);
-        this.aiDrivers.set(racer.id, new AIDriver(prof));
-      }
-    });
+      const prevRec = recordsManager.getBestForRoute(route.id, route.mode);
+      this.sectorProgress = new RaceProgressTracker(
+        route,
+        this.spline.totalLength,
+        prevRec?.bestCheckpointTimes ?? []
+      );
+    } else {
+      this.sectorProgress = null;
+      // Spawn 5 AI Racers + 1 Player = 6-car Grid (Player starts in P4 for instant action!)
+      const gridOrder: { isPlayer: boolean; aiIndex?: number }[] = [
+        { isPlayer: false, aiIndex: 0 },
+        { isPlayer: false, aiIndex: 1 },
+        { isPlayer: false, aiIndex: 2 },
+        { isPlayer: true },
+        { isPlayer: false, aiIndex: 3 },
+        { isPlayer: false, aiIndex: 4 },
+      ];
+
+      gridOrder.forEach((slot, gridIdx) => {
+        if (slot.isPlayer) {
+          const model = new CarModel(playerSpec, undefined, undefined, true);
+          model.applyCosmeticOverride(cosmetic.primaryColor, cosmetic.secondaryColor, cosmetic.neonColor);
+          this.scene.add(model.root);
+          const racer = new RacerPhysics({
+            id: 'player',
+            name: 'PLAYER',
+            spec: playerSpec,
+            model,
+            isPlayer: true,
+            colorHex: playerSpec.neonHex,
+            totalLaps: raceLaps,
+          });
+          racer.allowDriftNitro = this.allowDriftNitro;
+          racer.enableStraightOverdrive = this.enableStraightOverdrive;
+          racer.enableHyperNitro = this.enableHyperNitro;
+          racer.steeringAssist = settingsManager.settings.controls.steeringAssist;
+          racer.speedAssist = Boolean(settingsManager.settings.controls.speedAssist);
+          racer.disableLapFinish = false;
+          racer.placeOnGrid(this.spline, gridIdx);
+          this.racers.push(racer);
+          this.playerRacer = racer;
+        } else {
+          const prof = AI_PROFILES[slot.aiIndex!];
+          const aiSpec = CAR_SPECS[prof.carSpecIndex];
+          const model = new CarModel(aiSpec, prof.overridePrimary, prof.overrideNeon, false);
+          this.scene.add(model.root);
+          const racer = new RacerPhysics({
+            id: `ai-${slot.aiIndex}`,
+            name: prof.name,
+            spec: aiSpec,
+            model,
+            isPlayer: false,
+            colorHex: prof.overrideNeonHex,
+            totalLaps: raceLaps,
+          });
+          racer.allowDriftNitro = this.allowDriftNitro;
+          racer.enableStraightOverdrive = this.enableStraightOverdrive;
+          racer.enableHyperNitro = this.enableHyperNitro;
+          racer.steeringAssist = settingsManager.settings.controls.steeringAssist;
+          racer.placeOnGrid(this.spline, gridIdx);
+          this.racers.push(racer);
+          this.aiDrivers.set(racer.id, new AIDriver(prof));
+        }
+      });
+    }
 
     this.state = 'COUNTDOWN';
     this.countdownTimer = 3.2;
@@ -1143,6 +1240,7 @@ export class GameEngine {
         this.hud.pushCallout(m === 'HOOD' ? t('msgCamHood') : t('msgCamChase'), 'cyan');
       } else if (e.code === 'KeyR' && this.state === 'RACING' && this.playerRacer) {
         this.playerRacer.resetToTrack(this.spline);
+        this.sectorProgress?.notifyReset(this.playerRacer.s);
         this.hud.pushCallout(t('msgTrackReset'), 'cyan');
       } else if (e.code === 'KeyM') {
         const muted = this.audio.toggleMute();
@@ -1660,6 +1758,46 @@ export class GameEngine {
       }
     }
 
+    // 1.5. Sector / License Progress & Checkpoint Split Evaluation
+    if (this.sectorProgress && this.state === 'RACING') {
+      const { checkpointEvent, justFinished } = this.sectorProgress.update(player.s, player.raceTime, simDt);
+      if (checkpointEvent) {
+        this.audio.playLapChime(false);
+        if (checkpointEvent.deltaSec !== null) {
+          const absDelta = Math.abs(checkpointEvent.deltaSec).toFixed(2);
+          const faster = checkpointEvent.deltaSec <= 0;
+          this.hud.pushCallout(
+            faster
+              ? t('calloutCheckpointFast', {
+                  idx: checkpointEvent.index + 1,
+                  total: checkpointEvent.total,
+                  delta: `-${absDelta}`,
+                })
+              : t('calloutCheckpointSlow', {
+                  idx: checkpointEvent.index + 1,
+                  total: checkpointEvent.total,
+                  delta: absDelta,
+                }),
+            faster ? 'green' : 'gold'
+          );
+        } else {
+          this.hud.pushCallout(
+            t('calloutCheckpointSplit', {
+              idx: checkpointEvent.index + 1,
+              total: checkpointEvent.total,
+              time: formatTime(checkpointEvent.splitTimeSec),
+            }),
+            'cyan'
+          );
+        }
+      }
+      if (justFinished) {
+        player.finished = true;
+        player.finishTime = this.sectorProgress.finishTime ?? player.raceTime;
+        this.enterFinishSlowMo();
+      }
+    }
+
     // 2. Multi-car Slipstream & Collision Resolution
     resolveMultiCarInteractions(this.racers, this.spline, simDt, (mid, intensity, involvesPlayer) => {
       if (involvesPlayer || mid.distanceToSquared(camPos) <= aiVfxCullDistSq) {
@@ -1690,6 +1828,22 @@ export class GameEngine {
     this.cameraController.updateRace(rawDt, player, isSlowMo);
 
     const tel = player.getTelemetry(this.racers.length);
+    tel.raceMode = this.selectedRoute.mode;
+    tel.routeKind = this.selectedRoute.kind;
+    if (this.sectorProgress) {
+      tel.sectorProgressNorm = this.sectorProgress.progressNorm;
+      tel.checkpointDeltaSec = this.sectorProgress.lastDeltaSec;
+      tel.checkpointIndex = this.sectorProgress.crossedCheckpoints;
+      tel.totalCheckpoints = this.sectorProgress.totalCheckpoints;
+      tel.targetGoldSec = this.selectedRoute.targetTimes?.gold ?? null;
+      if (this.selectedRoute.mode === 'license' && this.selectedRoute.licenseGoals) {
+        tel.licenseDrifts = player.completedDrifts;
+        tel.licenseMinDrifts = this.selectedRoute.licenseGoals.minDrifts;
+        tel.licenseWallHits = player.heavyWallHits;
+        tel.licenseMaxWallHits = this.selectedRoute.licenseGoals.maxHeavyWallHits;
+        tel.licenseTargetTimeSec = this.selectedRoute.licenseGoals.targetTimeSec;
+      }
+    }
     this.hud.update(tel, this.racers, this.spline);
     this.touchControls.updateVisuals(tel, false);
     const anyBoost =
@@ -1765,18 +1919,41 @@ export class GameEngine {
       };
     });
 
-    const trackCfg = TRACK_CONFIGS[this.selectedTrackIndex];
-    const bestLap = p.bestLapTime ?? playerFinish / p.totalLaps;
-    const recordRes = recordsManager.submitResult(trackCfg.id, {
+    const route = this.selectedRoute;
+    const isSoloSector = route.kind === 'sector';
+    const bestLap = isSoloSector ? playerFinish : (p.bestLapTime ?? playerFinish / p.totalLaps);
+
+    const { medal, licensePassed } = isSoloSector
+      ? evaluateSectorMedal(route, playerFinish, p.completedDrifts, p.heavyWallHits)
+      : { medal: null, licensePassed: false };
+
+    const recordRes = recordsManager.submitRouteResult({
+      trackId: route.trackId,
+      routeId: route.id,
+      direction: route.direction,
+      mode: route.mode,
+      laps: isSoloSector ? 1 : p.totalLaps,
       rank: p.rank,
       totalTime: playerFinish,
       bestLapTime: bestLap,
       topSpeedKmh: p.topSpeedKmh,
-      laps: p.totalLaps,
+      medal,
+      checkpointTimes: this.sectorProgress?.recordedCheckpointTimes ?? [],
+      carId: p.spec.id,
+      assistProfile: settingsManager.settings.controls.steeringAssist,
+      speedAssist: Boolean(settingsManager.settings.controls.speedAssist),
+      tuningId: 'stock',
     });
 
+    const unlockedCosmeticIds = cosmeticManager.syncFromRecords(true);
+
     const results: RaceResults = {
-      trackId: trackCfg.id,
+      trackId: route.trackId,
+      routeId: route.id,
+      routeName: i18n.isZh ? route.nameZh : route.nameEn,
+      raceMode: route.mode,
+      routeKind: route.kind,
+      direction: route.direction,
       rank: p.rank,
       totalRacers: this.racers.length,
       totalTime: playerFinish,
@@ -1786,9 +1963,19 @@ export class GameEngine {
       totalAirTime: p.totalAirTime,
       styleScore: p.styleScore,
       standings,
-      isNewBestLap: recordRes.isNewBestLap,
+      isNewBestLap: isSoloSector ? false : recordRes.isNewBestLap,
       isNewBestRace: recordRes.isNewBestRace,
       previousBestLap: recordRes.previousBestLap,
+      previousBestRace: recordRes.previousBestRace,
+      medal,
+      targetTimes: route.targetTimes,
+      licensePassed,
+      licenseDrifts: p.completedDrifts,
+      licenseMinDrifts: route.licenseGoals?.minDrifts,
+      licenseWallHits: p.heavyWallHits,
+      licenseMaxWallHits: route.licenseGoals?.maxHeavyWallHits,
+      licenseTargetTimeSec: route.licenseGoals?.targetTimeSec,
+      unlockedCosmeticIds,
     };
 
     this.resultsUI.show(results);

@@ -5210,3 +5210,207 @@ body.native-app .glass-hud {
     font-size: 12.5px;
   }
 }
+
+
+/* ============================================================================
+ * v2.2.0 — Speed Assist, Route Modes, Cosmetic Paint Swatches & HUD Polish
+ * ============================================================================ */
+
+/* Prevent telemetry timestamps (e.g. --:--.--) from wrapping onto two lines on 915px landscape */
+.tel-value {
+  white-space: nowrap;
+}
+
+/* Keep mode/difficulty pills on a single crisp line */
+.card-badge {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Keep scrollable category strip strictly inside the track panel on narrow phones */
+.cat-filter-row {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cat-filter-row::-webkit-scrollbar {
+  display: none;
+}
+
+/* Always surface Gold / License Target Time during Solo Sector & License runs even on compact landscape */
+#hud-overlay.solo-sector-mode .tel-block.hide-compact {
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+}
+#hud-overlay.solo-sector-mode .tel-divider.hide-compact {
+  display: block !important;
+}
+
+.cosmetic-bar {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cosmetic-bar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: rgba(226, 232, 240, 0.78);
+  letter-spacing: 0.04em;
+}
+
+.cosmetic-bar-name {
+  color: #38bdf8;
+  font-weight: 700;
+}
+
+.cosmetic-swatches {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cosmetic-swatch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(15, 23, 42, 0.72);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.14s ease, background 0.16s ease;
+  white-space: nowrap;
+}
+
+.cosmetic-swatch-btn:hover {
+  border-color: rgba(56, 189, 248, 0.7);
+}
+
+.cosmetic-swatch-btn.active {
+  border-color: #00f2ff;
+  background: rgba(0, 242, 255, 0.16);
+  box-shadow: 0 0 10px rgba(0, 242, 255, 0.28);
+}
+
+.cosmetic-swatch-btn.locked {
+  opacity: 0.62;
+  border-style: dashed;
+}
+
+.cosmetic-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.quick-rec-row {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.quick-rec-btn {
+  flex: 1 1 0;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(0, 242, 255, 0.34);
+  background: rgba(0, 242, 255, 0.1);
+  color: #e0f2fe;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.quick-rec-btn:hover {
+  background: rgba(0, 242, 255, 0.22);
+  border-color: #00f2ff;
+}
+
+.quick-rec-btn.magenta {
+  border-color: rgba(232, 121, 249, 0.38);
+  background: rgba(232, 121, 249, 0.12);
+  color: #fae8ff;
+}
+
+.quick-rec-btn.magenta:hover {
+  background: rgba(232, 121, 249, 0.24);
+  border-color: #e879f9;
+}
+
+.results-cosmetic-banner {
+  margin-top: 6px;
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(124, 58, 237, 0.32), rgba(0, 242, 255, 0.26));
+  border: 1px solid rgba(232, 121, 249, 0.65);
+  color: #f5d0fe;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.results-cosmetic-banner.hidden {
+  display: none;
+}
+
+.goal-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+}
+
+.goal-row.achieved {
+  border-color: rgba(34, 197, 94, 0.55);
+  background: rgba(34, 197, 94, 0.14);
+  color: #bbf7d0;
+}
+
+.goal-row.missed {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(248, 113, 113, 0.1);
+  color: #fecaca;
+}
+
+@media (max-height: 540px) {
+  .cosmetic-bar {
+    margin-top: 4px;
+    padding-top: 4px;
+    gap: 3px;
+  }
+  .cosmetic-swatch-btn {
+    padding: 2px 6px;
+    font-size: 10px;
+  }
+  .quick-rec-row {
+    margin-bottom: 4px;
+  }
+  .quick-rec-btn {
+    padding: 3px 6px;
+    font-size: 10px;
+  }
+}
