@@ -45,6 +45,13 @@ export class ResultsUI {
     this.setVisible(true);
   }
 
+  public markGhostSaved(): void {
+    if (!this.lastResults || !this.root.classList.contains('active')) return;
+    if (this.lastResults.ghostSaved) return;
+    this.lastResults = { ...this.lastResults, ghostSaved: true };
+    this.render(this.lastResults);
+  }
+
   private render(res: RaceResults): void {
     const mode = res.raceMode ?? 'race';
 

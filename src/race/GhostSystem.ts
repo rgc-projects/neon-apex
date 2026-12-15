@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { CURRENT_RULESET, RecordKeyParts, RecordView } from '../records/RecordsManager';
+import { RaceMode, RulesetVersion, TrackDirection } from '../types';
 
 export interface GhostSample {
   t: number;
@@ -11,6 +13,7 @@ export interface GhostSample {
   qw: number;
 }
 
+/** Legacy v1 ghost recording (keyed only by routeId) */
 export interface GhostRecording {
   routeId: string;
   totalTime: number;
@@ -20,21 +23,74 @@ export interface GhostRecording {
   packed: number[];
 }
 
-const DB_NAME = 'neon_apex_ghosts_v1';
-const STORE_NAME = 'ghosts';
-const MAX_STORED_GHOSTS = 20;
-const SAMPLE_INTERVAL_SEC = 1 / 12; // 12 Hz pose sampling
-const MAX_SAMPLES_PER_RUN = 2400;   // ~3.3 min cap to protect memory/storage on mega endurance tracks
+export type GhostRecordKey = Required<RecordKeyParts> & { view: RecordView };
 
-function openGhostDb(): Promise<IDBDatabase | null> {
-  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+/** v2 composite-key ghost recording with runId & tuningId binding */
+export interface GhostRecordingV2 extends GhostRecordKey {
+  runId: string;
+  totalTime: number;
+  carId: string;
+  tuningId: string;
+  updatedAt: number;
+  /** Packed stride-8 float array: [t, x, y, z, qx, qy, qz, qw, ...] */
+  packed: number[];
+}
+
+export const GHOST_DB_NAME = 'neon_apex_ghosts_v1';
+export const GHOST_DB_VERSION = 2;
+export const LEGACY_STORE_NAME = 'ghosts';
+export const STORE_NAME_V2 = 'ghosts_v2';
+export const MAX_STORED_GHOSTS = 20;
+const SAMPLE_INTERVAL_SEC = 1 / 12; // 12 Hz pose sampling
+const MAX_SAMPLES_PER_RUN = 2400; // ~3.3 min cap to protect memory/storage on mega endurance tracks
+
+export function makeGhostCompositeKey(key: GhostRecordKey): [
+  string,
+  string,
+  TrackDirection,
+  RaceMode,
+  number,
+  RulesetVersion,
+  RecordView,
+] {
+  return [
+    key.trackId,
+    key.routeId,
+    key.direction,
+    key.mode,
+    Math.max(1, Math.round(key.laps)),
+    key.rulesetVersion ?? CURRENT_RULESET,
+    key.view,
+  ];
+}
+
+function keysEqual(a: GhostRecordKey, b: GhostRecordKey): boolean {
+  return (
+    a.trackId === b.trackId &&
+    a.routeId === b.routeId &&
+    a.direction === b.direction &&
+    a.mode === b.mode &&
+    Math.round(a.laps) === Math.round(b.laps) &&
+    a.rulesetVersion === b.rulesetVersion &&
+    a.view === b.view
+  );
+}
+
+export function openGhostDb(idbFactory?: IDBFactory | null): Promise<IDBDatabase | null> {
+  const factory = idbFactory === undefined ? (typeof indexedDB !== 'undefined' ? indexedDB : null) : idbFactory;
+  if (!factory) return Promise.resolve(null);
   return new Promise((resolve) => {
     try {
-      const req = indexedDB.open(DB_NAME, 1);
+      const req = factory.open(GHOST_DB_NAME, GHOST_DB_VERSION);
       req.onupgradeneeded = () => {
         const db = req.result;
-        if (!db.objectStoreNames.contains(STORE_NAME)) {
-          db.createObjectStore(STORE_NAME, { keyPath: 'routeId' });
+        if (!db.objectStoreNames.contains(LEGACY_STORE_NAME)) {
+          db.createObjectStore(LEGACY_STORE_NAME, { keyPath: 'routeId' });
+        }
+        if (!db.objectStoreNames.contains(STORE_NAME_V2)) {
+          db.createObjectStore(STORE_NAME_V2, {
+            keyPath: ['trackId', 'routeId', 'direction', 'mode', 'laps', 'rulesetVersion', 'view'],
+          });
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -45,13 +101,148 @@ function openGhostDb(): Promise<IDBDatabase | null> {
   });
 }
 
+/**
+ * Loads a v2 ghost matching the exact composite key and optional `expectedRunId`.
+ * Falls back to legacy v1 `ghosts` ONLY if `legacyExpectedTimeSec` provably matches
+ * the legacy recording's totalTime within 50ms (prevents mismatched lap/mode playback).
+ */
+export async function loadGhostRecordingV2(
+  key: GhostRecordKey,
+  options?: {
+    expectedRunId?: string | null;
+    legacyExpectedTimeSec?: number | null;
+    idbFactory?: IDBFactory | null;
+  }
+): Promise<GhostRecordingV2 | null> {
+  const db = await openGhostDb(options?.idbFactory);
+  if (!db) return null;
+
+  const composite = makeGhostCompositeKey(key);
+  const v2Rec = await new Promise<GhostRecordingV2 | null>((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME_V2, 'readonly');
+      const req = tx.objectStore(STORE_NAME_V2).get(composite);
+      req.onsuccess = () => {
+        const val = req.result as GhostRecordingV2 | undefined;
+        if (!val || !Array.isArray(val.packed) || val.packed.length < 16) {
+          resolve(null);
+          return;
+        }
+        if (options?.expectedRunId && val.runId !== options.expectedRunId) {
+          resolve(null);
+          return;
+        }
+        resolve(val);
+      };
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+
+  if (v2Rec) {
+    db.close();
+    return v2Rec;
+  }
+
+  // Safe, provable fallback to read-only legacy v1 store
+  const legacyTime = options?.legacyExpectedTimeSec;
+  if (legacyTime == null || !Number.isFinite(legacyTime) || !db.objectStoreNames.contains(LEGACY_STORE_NAME)) {
+    db.close();
+    return null;
+  }
+
+  const legacyMatch = await new Promise<GhostRecordingV2 | null>((resolve) => {
+    try {
+      const tx = db.transaction(LEGACY_STORE_NAME, 'readonly');
+      const req = tx.objectStore(LEGACY_STORE_NAME).get(key.routeId);
+      req.onsuccess = () => {
+        const leg = req.result as GhostRecording | undefined;
+        if (
+          leg &&
+          Array.isArray(leg.packed) &&
+          leg.packed.length >= 16 &&
+          Math.abs(leg.totalTime - legacyTime) < 0.05
+        ) {
+          resolve({
+            ...key,
+            laps: Math.max(1, Math.round(key.laps)),
+            runId: options?.expectedRunId ?? `legacy_ghost_${key.routeId}`,
+            totalTime: leg.totalTime,
+            carId: leg.carId || 'legacy',
+            tuningId: 'stock',
+            updatedAt: leg.updatedAt || 0,
+            packed: leg.packed,
+          });
+        } else {
+          resolve(null);
+        }
+      };
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+
+  db.close();
+  return legacyMatch;
+}
+
+/**
+ * Persists a v2 ghost recording into `ghosts_v2`, enforcing the 20-ghost LRU budget.
+ * Resolves `true` ONLY when the IndexedDB transaction commits cleanly.
+ */
+export async function saveGhostRecordingV2(
+  rec: GhostRecordingV2,
+  idbFactory?: IDBFactory | null
+): Promise<boolean> {
+  const db = await openGhostDb(idbFactory);
+  if (!db) return false;
+  const normalized: GhostRecordingV2 = {
+    ...rec,
+    laps: Math.max(1, Math.round(rec.laps)),
+  };
+
+  const ok = await new Promise<boolean>((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME_V2, 'readwrite');
+      const store = tx.objectStore(STORE_NAME_V2);
+      store.put(normalized);
+
+      const allReq = store.getAll();
+      allReq.onsuccess = () => {
+        const list = (allReq.result as GhostRecordingV2[]) || [];
+        if (list.length > MAX_STORED_GHOSTS) {
+          list.sort((a, b) => (a.updatedAt ?? 0) - (b.updatedAt ?? 0));
+          const excess = list.length - MAX_STORED_GHOSTS;
+          for (let i = 0; i < excess; i++) {
+            const candidate = list[i];
+            if (!keysEqual(candidate, normalized)) {
+              store.delete(makeGhostCompositeKey(candidate));
+            }
+          }
+        }
+      };
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
+
+  db.close();
+  return ok;
+}
+
+/** Backward-compatible v1 helper (reads legacy store) */
 export async function loadGhostRecording(routeId: string): Promise<GhostRecording | null> {
   const db = await openGhostDb();
   if (!db) return null;
-  return new Promise((resolve) => {
+  const rec = await new Promise<GhostRecording | null>((resolve) => {
     try {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const req = tx.objectStore(STORE_NAME).get(routeId);
+      const tx = db.transaction(LEGACY_STORE_NAME, 'readonly');
+      const req = tx.objectStore(LEGACY_STORE_NAME).get(routeId);
       req.onsuccess = () => {
         const val = req.result as GhostRecording | undefined;
         resolve(val && Array.isArray(val.packed) && val.packed.length >= 16 ? val : null);
@@ -61,37 +252,8 @@ export async function loadGhostRecording(routeId: string): Promise<GhostRecordin
       resolve(null);
     }
   });
-}
-
-export async function saveGhostRecording(rec: GhostRecording): Promise<void> {
-  const db = await openGhostDb();
-  if (!db) return;
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      store.put(rec);
-
-      // Evict oldest ghosts if exceeding budget
-      const allReq = store.getAll();
-      allReq.onsuccess = () => {
-        const list = (allReq.result as GhostRecording[]) || [];
-        if (list.length > MAX_STORED_GHOSTS) {
-          list.sort((a, b) => (a.updatedAt ?? 0) - (b.updatedAt ?? 0));
-          const excess = list.length - MAX_STORED_GHOSTS;
-          for (let i = 0; i < excess; i++) {
-            if (list[i].routeId !== rec.routeId) {
-              store.delete(list[i].routeId);
-            }
-          }
-        }
-      };
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
+  db.close();
+  return rec;
 }
 
 /**
@@ -128,12 +290,18 @@ export class GhostRecorder {
     this.nextSampleTime = raceTime + SAMPLE_INTERVAL_SEC;
   }
 
-  public buildRecording(routeId: string, totalTime: number, carId: string): GhostRecording | null {
+  public buildRecordingV2(
+    key: GhostRecordKey,
+    params: { runId: string; totalTime: number; carId: string; tuningId?: string }
+  ): GhostRecordingV2 | null {
     if (this.packed.length < 16 || this.capped) return null;
     return {
-      routeId,
-      totalTime,
-      carId,
+      ...key,
+      laps: Math.max(1, Math.round(key.laps)),
+      runId: params.runId,
+      totalTime: params.totalTime,
+      carId: params.carId,
+      tuningId: params.tuningId ?? 'stock',
       updatedAt: Date.now(),
       packed: this.packed.slice(),
     };
@@ -153,7 +321,7 @@ export class GhostPlayer {
   private readonly _qA = new THREE.Quaternion();
   private readonly _qB = new THREE.Quaternion();
 
-  constructor(recording: GhostRecording) {
+  constructor(recording: Pick<GhostRecording, 'packed'>) {
     this.packed = recording.packed;
     this.count = Math.floor(this.packed.length / 8);
   }
@@ -198,72 +366,67 @@ export class GhostPlayer {
 
     this._pA.set(this.packed[a + 1], this.packed[a + 2], this.packed[a + 3]);
     this._pB.set(this.packed[b + 1], this.packed[b + 2], this.packed[b + 3]);
-    outPos.lerpVectors(this._pA, this._pB, alpha);
-
     this._qA.set(this.packed[a + 4], this.packed[a + 5], this.packed[a + 6], this.packed[a + 7]).normalize();
     this._qB.set(this.packed[b + 4], this.packed[b + 5], this.packed[b + 6], this.packed[b + 7]).normalize();
-    outQuat.slerpQuaternions(this._qA, this._qB, alpha);
+
+    outPos.lerpVectors(this._pA, this._pB, alpha);
+    outQuat.copy(this._qA).slerp(this._qB, alpha);
     return true;
   }
 }
 
 /**
- * Lightweight Holographic Ghost Car Visual (zero extra GLB load, zero physics collision).
+ * Ultra-lightweight holographic Ghost Car mesh (~4 draw calls, zero GLB clone cost on mobile!).
  */
 export class GhostCarVisual {
   public readonly root = new THREE.Group();
   private readonly disposables: (THREE.BufferGeometry | THREE.Material)[] = [];
 
   constructor() {
-    const bodyMat = new THREE.MeshBasicMaterial({
+    const hullMat = new THREE.MeshBasicMaterial({
       color: 0x00f2ff,
       transparent: true,
-      opacity: 0.24,
-      depthWrite: false,
+      opacity: 0.28,
       blending: THREE.AdditiveBlending,
+      depthWrite: false,
     });
     const wireMat = new THREE.MeshBasicMaterial({
-      color: 0x7dd3fc,
-      wireframe: true,
+      color: 0x7ef9ff,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.55,
+      wireframe: true,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const tailMat = new THREE.MeshBasicMaterial({
-      color: 0xfbbf24,
+      color: 0xff2a9d,
       transparent: true,
       opacity: 0.72,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
-      toneMapped: false,
     });
 
-    const chassisGeo = new THREE.BoxGeometry(1.96, 0.56, 4.55);
-    const cabinGeo = new THREE.BoxGeometry(1.48, 0.42, 2.05);
-    const wingGeo = new THREE.BoxGeometry(1.95, 0.08, 0.38);
-    const tailGeo = new THREE.BoxGeometry(1.64, 0.14, 0.08);
+    const bodyGeo = new THREE.BoxGeometry(2.1, 0.52, 4.6);
+    const body = new THREE.Mesh(bodyGeo, hullMat);
+    body.position.set(0, 0.52, 0);
 
-    const chassis = new THREE.Mesh(chassisGeo, bodyMat);
-    chassis.position.set(0, 0.48, 0);
-    const chassisWire = new THREE.Mesh(chassisGeo, wireMat);
-    chassisWire.position.copy(chassis.position);
+    const bodyWire = new THREE.Mesh(bodyGeo, wireMat);
+    bodyWire.position.copy(body.position);
 
-    const cabin = new THREE.Mesh(cabinGeo, bodyMat);
-    cabin.position.set(0, 0.92, 0.15);
-    const cabinWire = new THREE.Mesh(cabinGeo, wireMat);
-    cabinWire.position.copy(cabin.position);
+    const cabinGeo = new THREE.BoxGeometry(1.52, 0.44, 2.05);
+    const cabin = new THREE.Mesh(cabinGeo, hullMat);
+    cabin.position.set(0, 0.94, 0.12);
 
-    const wing = new THREE.Mesh(wingGeo, tailMat);
-    wing.position.set(0, 1.08, 2.08);
+    const tailGeo = new THREE.BoxGeometry(1.86, 0.14, 0.12);
+    const tail = new THREE.Mesh(tailGeo, tailMat);
+    tail.position.set(0, 0.74, 2.34);
 
-    const tailBar = new THREE.Mesh(tailGeo, tailMat);
-    tailBar.position.set(0, 0.62, 2.28);
-
-    this.root.add(chassis, chassisWire, cabin, cabinWire, wing, tailBar);
+    this.root.add(body, bodyWire, cabin, tail);
     this.root.visible = false;
-    this.disposables.push(bodyMat, wireMat, tailMat, chassisGeo, cabinGeo, wingGeo, tailGeo);
+    this.disposables.push(hullMat, wireMat, tailMat, bodyGeo, cabinGeo, tailGeo);
   }
 
   public dispose(): void {
-    for (const d of this.disposables) d.dispose();
+    this.disposables.forEach((d) => d.dispose());
   }
 }

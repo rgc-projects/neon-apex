@@ -25,6 +25,7 @@ export interface MenuCallbacks {
   onToggleOverdrive: () => boolean;
   onToggleHyperNitro: () => boolean;
   onOpenSettings: () => void;
+  onOpenGarage?: () => void;
   onToggleLang: () => void;
   onNotify?: (msg: string) => void;
 }
@@ -56,6 +57,7 @@ export class MenuUI {
   private readonly carListEl = document.getElementById('car-cards')!;
   private readonly carSpecsEl = document.getElementById('car-specs')!;
   private readonly cosmeticBarEl = document.getElementById('cosmetic-bar');
+  private readonly openGarageBtn = document.getElementById('btn-open-garage');
   private readonly trackListEl = document.getElementById('track-cards')!;
   private readonly trackInfoEl = document.getElementById('track-info')!;
   private readonly showcaseCarName = document.getElementById('showcase-car-name')!;
@@ -233,6 +235,7 @@ export class MenuUI {
     // Quick Recommendation Shortcuts
     this.quickPlayBtn?.addEventListener('click', () => this.pickQuickRace());
     this.unconqueredBtn?.addEventListener('click', () => this.pickUnconqueredRoute());
+    this.openGarageBtn?.addEventListener('click', () => this.callbacks.onOpenGarage?.());
 
     // Lap selection
     this.lapButtons.forEach((btn) => {
@@ -754,7 +757,7 @@ export class MenuUI {
         ? `${mRec.totalKm.toFixed(1)} km · ${mInfo.currentXp}/${mInfo.nextLevelXp}`
         : `${mRec.totalKm.toFixed(1)} km · ${t('masteryMax')}`;
 
-    const equipped = cosmeticManager.getEquippedPack();
+    const equipped = cosmeticManager.getEquippedPack(car.id);
     const eqName = i18n.isZh ? equipped.nameZh : equipped.nameEn;
 
     this.cosmeticBarEl.innerHTML = `
@@ -791,12 +794,20 @@ export class MenuUI {
           this.callbacks.onNotify?.(t('cosmeticLockedMsg', { hint }));
           return;
         }
-        cosmeticManager.equip(pack.id);
+        cosmeticManager.equip(pack.id, car.id);
         this.callbacks.onEquipCosmetic(pack.id);
         this.callbacks.onNotify?.(t('cosmeticEquippedMsg', { name: label }));
       });
       row.appendChild(btn);
     }
+  }
+
+  public selectCarExternal(index: number): void {
+    if (index < 0 || index >= CAR_SPECS.length) return;
+    this.selectedCar = index;
+    cosmeticManager.setActiveCarId(CAR_SPECS[index].id);
+    this.syncCarSelectionUI();
+    this.updateSelectionReadout();
   }
 
   private syncCarSelectionUI(): void {

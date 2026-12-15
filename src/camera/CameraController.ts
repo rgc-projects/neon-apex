@@ -15,6 +15,14 @@ export class CameraController {
   private shakeIntensity = 0;
   private menuOrbitAngle = 0.55;
   private menuOrbitVel = 0;
+  private menuPitchOffset = 0;
+  private menuZoomScale = 1.0;
+  private menuFovOverride: number | null = null;
+  private menuAutoRotate = true;
+  private garageFocus = false;
+  private targetOrbitAngle: number | null = null;
+  private targetPitchOffset: number | null = null;
+  private targetZoomScale: number | null = null;
   private menuDragging = false;
   private finishOrbitAngle = 0;
   private initialized = false;
@@ -24,6 +32,7 @@ export class CameraController {
   private readonly _targetLook = new THREE.Vector3();
   private readonly _targetUp = new THREE.Vector3();
   private readonly _hoodPos = new THREE.Vector3();
+  private readonly _menuOffset = new THREE.Vector3();
 
   constructor(aspect: number) {
     this.camera = new THREE.PerspectiveCamera(64, aspect, 0.25, 9800);
@@ -74,58 +83,181 @@ export class CameraController {
 
   public setMenuDragging(dragging: boolean): void {
     this.menuDragging = dragging;
+    if (dragging) {
+      this.targetOrbitAngle = null;
+      this.targetPitchOffset = null;
+    }
   }
 
-  public orbitMenuBy(deltaRad: number): void {
+  public orbitMenuBy(deltaRad: number, deltaPitch = 0): void {
+    this.targetOrbitAngle = null;
+    this.targetPitchOffset = null;
     this.menuOrbitAngle += deltaRad;
     this.menuOrbitVel = deltaRad * 18;
+    if (deltaPitch !== 0) {
+      this.menuPitchOffset = clamp(this.menuPitchOffset + deltaPitch, -1.05, 4.2);
+    }
   }
 
-  public snapMenuShowcase(showcaseOrigin: THREE.Vector3): void {
+  public zoomMenuBy(deltaScale: number): void {
+    this.targetZoomScale = null;
+    this.menuZoomScale = clamp(this.menuZoomScale + deltaScale, 0.68, 1.32);
+  }
+
+  public setMenuAutoRotate(enabled: boolean): void {
+    this.menuAutoRotate = enabled;
+  }
+
+  public isMenuAutoRotate(): boolean {
+    return this.menuAutoRotate;
+  }
+
+  public setGarageFocus(active: boolean): void {
+    this.garageFocus = active;
+    if (active) {
+      this.targetZoomScale = 0.88;
+      this.targetPitchOffset = -0.15;
+    } else {
+      this.menuAutoRotate = true;
+      this.targetOrbitAngle = null;
+      this.targetZoomScale = 1.0;
+      this.targetPitchOffset = 0;
+    }
+  }
+
+  public setMenuFovOverride(fov: number | null): void {
+    this.menuFovOverride = fov === null ? null : clamp(fov, 26, 78);
+    if (this.menuFovOverride !== null) {
+      this.camera.fov = this.menuFovOverride;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  public getMenuFov(): number {
+    return this.menuFovOverride ?? this.camera.fov;
+  }
+
+  public setMenuCameraPreset(preset: 'front34' | 'rear34' | 'side' | 'low' | 'top' | 'hood'): void {
+    // Normalize current angle to nearest equivalent radian so camera takes shortest path
+    const normalizeTarget = (desired: number): number => {
+      const twoPi = Math.PI * 2;
+      const diff = ((((desired - this.menuOrbitAngle) % twoPi) + twoPi + Math.PI) % twoPi) - Math.PI;
+      return this.menuOrbitAngle + diff;
+    };
+    this.menuOrbitVel = 0;
+    // In car-local space: nose faces -Z, rear spoiler faces +Z!
+    if (preset === 'front34') {
+      this.targetOrbitAngle = normalizeTarget(Math.PI - 0.62);
+      this.targetPitchOffset = -0.15;
+      this.targetZoomScale = 0.88;
+    } else if (preset === 'rear34') {
+      this.targetOrbitAngle = normalizeTarget(0.58);
+      this.targetPitchOffset = 0.08;
+      this.targetZoomScale = 0.84;
+    } else if (preset === 'side') {
+      this.targetOrbitAngle = normalizeTarget(Math.PI * 0.5);
+      this.targetPitchOffset = -0.45;
+      this.targetZoomScale = 0.82;
+    } else if (preset === 'top') {
+      this.targetOrbitAngle = normalizeTarget(Math.PI * 0.5);
+      this.targetPitchOffset = 3.9;
+      this.targetZoomScale = 0.78;
+    } else if (preset === 'hood') {
+      this.targetOrbitAngle = normalizeTarget(Math.PI);
+      this.targetPitchOffset = -0.65;
+      this.targetZoomScale = 0.68;
+    } else {
+      // Low stance angle showcasing underglow & wide aero stance
+      this.targetOrbitAngle = normalizeTarget(Math.PI - 0.85);
+      this.targetPitchOffset = -0.92;
+      this.targetZoomScale = 0.86;
+    }
+  }
+
+  public snapMenuShowcase(showcaseOrigin: THREE.Vector3, showcaseQuat?: THREE.Quaternion): void {
     this.menuOrbitVel = 0;
     const isMobLandscape = this.isMobileViewport() && this.camera.aspect >= 1.35;
     const isMobPortrait = window.innerWidth < 760 && window.innerHeight > window.innerWidth;
-    const dist = isMobPortrait ? 9.4 : isMobLandscape ? 6.9 : 8.4;
-    const camX = showcaseOrigin.x + Math.sin(this.menuOrbitAngle) * dist;
-    const camZ = showcaseOrigin.z + Math.cos(this.menuOrbitAngle) * dist;
-    const camY =
-      showcaseOrigin.y +
-      (isMobPortrait ? 2.8 : isMobLandscape ? 2.15 : 2.45) +
-      Math.sin(this.menuOrbitAngle * 0.7) * 0.25;
+    const baseDist = isMobPortrait ? 9.4 : isMobLandscape ? 6.9 : 8.4;
+    const dist = baseDist * this.menuZoomScale;
+    const baseY = isMobPortrait ? 2.8 : isMobLandscape ? 2.15 : 2.45;
+    const relY = Math.max(
+      0.72,
+      baseY + this.menuPitchOffset + Math.sin(this.menuOrbitAngle * 0.7) * 0.2
+    );
+    this._menuOffset.set(
+      Math.sin(this.menuOrbitAngle) * dist,
+      relY,
+      Math.cos(this.menuOrbitAngle) * dist
+    );
+    if (showcaseQuat) this._menuOffset.applyQuaternion(showcaseQuat);
 
-    this.camera.position.set(camX, camY, camZ);
+    this.camera.position.copy(showcaseOrigin).add(this._menuOffset);
     this.camera.up.set(0, 1, 0);
-    const lookYOffset = isMobPortrait ? -0.35 : isMobLandscape ? 0.55 : 0.65;
+    const lookYOffset = this.garageFocus
+      ? isMobPortrait ? 0.1 : 0.72
+      : isMobPortrait ? -0.35 : isMobLandscape ? 0.55 : 0.65;
     this.camera.lookAt(showcaseOrigin.x, showcaseOrigin.y + lookYOffset, showcaseOrigin.z);
 
-    const menuFov = isMobLandscape ? 40 : 44;
+    const menuFov = this.menuFovOverride ?? (isMobLandscape ? 40 : 44);
     this.currentFov = menuFov;
     this.camera.fov = menuFov;
     this.camera.updateProjectionMatrix();
   }
 
-  public updateMenuShowcase(dt: number, showcaseOrigin: THREE.Vector3): void {
+  public updateMenuShowcase(dt: number, showcaseOrigin: THREE.Vector3, showcaseQuat?: THREE.Quaternion): void {
     if (!this.menuDragging) {
-      this.menuOrbitVel = damp(this.menuOrbitVel, 0, 5.5, dt);
-      this.menuOrbitAngle += (0.34 + this.menuOrbitVel) * dt;
+      if (this.targetOrbitAngle !== null) {
+        this.menuOrbitAngle = damp(this.menuOrbitAngle, this.targetOrbitAngle, 6.5, dt);
+        if (Math.abs(this.menuOrbitAngle - this.targetOrbitAngle) < 0.012) {
+          this.menuOrbitAngle = this.targetOrbitAngle;
+          this.targetOrbitAngle = null;
+        }
+      } else {
+        this.menuOrbitVel = damp(this.menuOrbitVel, 0, 5.5, dt);
+        const autoSpeed = this.menuAutoRotate ? (this.garageFocus ? 0.22 : 0.34) : 0;
+        this.menuOrbitAngle += (autoSpeed + this.menuOrbitVel) * dt;
+      }
+      if (this.targetPitchOffset !== null) {
+        this.menuPitchOffset = damp(this.menuPitchOffset, this.targetPitchOffset, 6.5, dt);
+        if (Math.abs(this.menuPitchOffset - this.targetPitchOffset) < 0.01) {
+          this.menuPitchOffset = this.targetPitchOffset;
+          this.targetPitchOffset = null;
+        }
+      }
+      if (this.targetZoomScale !== null) {
+        this.menuZoomScale = damp(this.menuZoomScale, this.targetZoomScale, 6.5, dt);
+        if (Math.abs(this.menuZoomScale - this.targetZoomScale) < 0.008) {
+          this.menuZoomScale = this.targetZoomScale;
+          this.targetZoomScale = null;
+        }
+      }
     }
     const isMobLandscape = this.isMobileViewport() && this.camera.aspect >= 1.35;
     const isMobPortrait = window.innerWidth < 760 && window.innerHeight > window.innerWidth;
-    const dist = isMobPortrait ? 9.4 : isMobLandscape ? 6.9 : 8.4;
-    const camX = showcaseOrigin.x + Math.sin(this.menuOrbitAngle) * dist;
-    const camZ = showcaseOrigin.z + Math.cos(this.menuOrbitAngle) * dist;
-    const camY =
-      showcaseOrigin.y +
-      (isMobPortrait ? 2.8 : isMobLandscape ? 2.15 : 2.45) +
-      Math.sin(this.menuOrbitAngle * 0.7) * 0.25;
+    const baseDist = isMobPortrait ? 9.4 : isMobLandscape ? 6.9 : 8.4;
+    const dist = baseDist * this.menuZoomScale;
+    const baseY = isMobPortrait ? 2.8 : isMobLandscape ? 2.15 : 2.45;
+    const relY = Math.max(
+      0.72,
+      baseY + this.menuPitchOffset + Math.sin(this.menuOrbitAngle * 0.7) * 0.2
+    );
+    this._menuOffset.set(
+      Math.sin(this.menuOrbitAngle) * dist,
+      relY,
+      Math.cos(this.menuOrbitAngle) * dist
+    );
+    if (showcaseQuat) this._menuOffset.applyQuaternion(showcaseQuat);
 
-    this.camera.position.set(camX, camY, camZ);
+    this.camera.position.copy(showcaseOrigin).add(this._menuOffset);
     this.camera.up.set(0, 1, 0);
     // Shift lookAt slightly down in portrait so car shines cleanly in upper showroom window!
-    const lookYOffset = isMobPortrait ? -0.35 : isMobLandscape ? 0.55 : 0.65;
+    const lookYOffset = this.garageFocus
+      ? isMobPortrait ? 0.1 : 0.72
+      : isMobPortrait ? -0.35 : isMobLandscape ? 0.55 : 0.65;
     this.camera.lookAt(showcaseOrigin.x, showcaseOrigin.y + lookYOffset, showcaseOrigin.z);
 
-    const menuFov = isMobLandscape ? 40 : 44;
+    const menuFov = this.menuFovOverride ?? (isMobLandscape ? 40 : 44);
     if (Math.abs(this.camera.fov - menuFov) > 0.1) {
       this.camera.fov = damp(this.camera.fov, menuFov, 6, dt);
       this.camera.updateProjectionMatrix();

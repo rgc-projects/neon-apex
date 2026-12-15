@@ -118,6 +118,15 @@ export class AudioEngine {
     }
   }
 
+  public getMasterAnalyser(): AnalyserNode | null {
+    if (!this.initialized || !this.ctx || !this.masterGain) return null;
+    const analyser = this.ctx.createAnalyser();
+    analyser.fftSize = 256;
+    analyser.smoothingTimeConstant = 0.78;
+    this.masterGain.connect(analyser);
+    return analyser;
+  }
+
   public unlock(): void {
     if (this.initialized) {
       if (this.ctx && this.ctx.state === 'suspended') {

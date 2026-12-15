@@ -1269,6 +1269,7 @@ export class RacerPhysics {
       boostIntensity,
       isSuperNitro: this.isSuperNitro || (!this.isNitroActive && this.overdriveStage >= 1),
       overdriveStage: this.overdriveStage,
+      isAirborne: this.isAirborne,
     });
   }
 

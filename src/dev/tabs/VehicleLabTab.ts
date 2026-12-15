@@ -1,0 +1,415 @@
+import { CAR_SPECS } from '../../config/cars';
+import { i18n } from '../../i18n/i18n';
+import { COSMETIC_PACKS, cosmeticManager } from '../../progression/CosmeticManager';
+import {
+  CALIPER_COLOR_OPTIONS,
+  FLAME_COLOR_OPTIONS,
+  PAINT_FINISH_OPTIONS,
+  PaintFinish,
+  RIM_COLOR_OPTIONS,
+  SPOILER_OPTIONS,
+  SpoilerId,
+  UNDERGLOW_COLOR_OPTIONS,
+  VehicleVisualLoadout,
+} from '../../progression/VehicleVisualLoadout';
+import { lt } from '../LabI18n';
+import { DevHostContext } from '../LabTypes';
+
+type ActionPreset = 'idle' | 'brake' | 'drift' | 'overdrive' | 'nitro' | 'airborne';
+
+export class VehicleLabTab {
+  private action: ActionPreset = 'idle';
+  private wheelSpeedKmh = 40;
+  private steerNorm = 0;
+  private slipDeg = 0;
+  private bodyRollDeg = 0;
+  private bodyPitchDeg = 0;
+  private suspY = 0;
+  private draftLoadout: VehicleVisualLoadout | null = null;
+  private draftCarId = '';
+  private statusToast = '';
+
+  constructor(private readonly host: DevHostContext) {}
+
+  private ensureDraft(): VehicleVisualLoadout {
+    const spec = CAR_SPECS[this.host.getSelectedCarIndex()] ?? CAR_SPECS[0];
+    if (!this.draftLoadout || this.draftCarId !== spec.id) {
+      this.draftCarId = spec.id;
+      this.draftLoadout = cosmeticManager.getLoadout(spec.id);
+    }
+    return this.draftLoadout;
+  }
+
+  private applyDraftToCar(): void {
+    const car = this.host.getPreview();
+    if (!car) return;
+    const draft = this.ensureDraft();
+    const pack = cosmeticManager.getPackById(draft.packId);
+    car.applyVisualLoadout(draft, pack);
+  }
+
+  public applyExternalPose(preset: ActionPreset): void {
+    this.setActionPreset(preset);
+  }
+
+  private setActionPreset(preset: ActionPreset): void {
+    this.action = preset;
+    if (preset === 'idle') {
+      this.wheelSpeedKmh = 25;
+      this.steerNorm = 0.14;
+      this.slipDeg = 0;
+      this.bodyRollDeg = 0;
+      this.bodyPitchDeg = 0;
+      this.suspY = 0;
+    } else if (preset === 'brake') {
+      this.wheelSpeedKmh = 240;
+      this.steerNorm = 0;
+      this.slipDeg = 0;
+      this.bodyRollDeg = 0;
+      this.bodyPitchDeg = 2.6;
+      this.suspY = -0.025;
+    } else if (preset === 'drift') {
+      this.wheelSpeedKmh = 260;
+      this.steerNorm = -0.65;
+      this.slipDeg = 22;
+      this.bodyRollDeg = -3.8;
+      this.bodyPitchDeg = 0.6;
+      this.suspY = -0.01;
+    } else if (preset === 'overdrive') {
+      this.wheelSpeedKmh = 410;
+      this.steerNorm = 0;
+      this.slipDeg = 0;
+      this.bodyRollDeg = 0;
+      this.bodyPitchDeg = -1.6;
+      this.suspY = -0.03;
+    } else if (preset === 'nitro') {
+      this.wheelSpeedKmh = 360;
+      this.steerNorm = 0;
+      this.slipDeg = 0;
+      this.bodyRollDeg = 0;
+      this.bodyPitchDeg = -2.2;
+      this.suspY = -0.015;
+    } else {
+      // Airborne jump showcase
+      this.wheelSpeedKmh = 280;
+      this.steerNorm = 0;
+      this.slipDeg = 0;
+      this.bodyRollDeg = 0;
+      this.bodyPitchDeg = -5.5;
+      this.suspY = 0.24;
+    }
+  }
+
+  public tick(dt: number, forceBoost = 0): void {
+    const car = this.host.getPreview();
+    if (!car) return;
+    car.root.rotation.y += (0 - car.root.rotation.y) * Math.min(1, dt * 10);
+
+    const presetBoost =
+      this.action === 'nitro' ? 1.25 : this.action === 'overdrive' ? 0.92 : 0;
+    car.updateVisuals({
+      dt,
+      speed: this.wheelSpeedKmh / 3.6,
+      steerVisual: this.steerNorm,
+      visualSlipAngle: (this.slipDeg * Math.PI) / 180,
+      bodyRoll: (this.bodyRollDeg * Math.PI) / 180,
+      bodyPitch: (this.bodyPitchDeg * Math.PI) / 180,
+      suspensionY: this.suspY,
+      isBraking: this.action === 'brake',
+      isDrifting: this.action === 'drift',
+      boostIntensity: Math.max(presetBoost, forceBoost),
+      isSuperNitro: this.action === 'overdrive',
+      overdriveStage: this.action === 'overdrive' ? 2 : 0,
+      isAirborne: this.action === 'airborne',
+    });
+  }
+
+  public render(container: HTMLElement): void {
+    const selIdx = this.host.getSelectedCarIndex();
+    const spec = CAR_SPECS[selIdx] ?? CAR_SPECS[0];
+    const draft = this.ensureDraft();
+    const car = this.host.getPreview();
+    const strategy = car?.getMountProfile().wingStrategy ?? 'replace';
+
+    container.innerHTML = '';
+
+    // 1. 5-Car Chassis Cards
+    const secCar = this.makeSection(lt('secChassis'));
+    const carGrid = document.createElement('div');
+    carGrid.className = 'dlab-grid-2';
+    CAR_SPECS.forEach((c, idx) => {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = `dlab-car-card ${idx === selIdx ? 'active' : ''}`;
+      card.innerHTML = `
+        <span class="dlab-dot" style="background:${c.primaryHex};box-shadow:0 0 8px ${c.neonHex}"></span>
+        <span class="dlab-car-meta">
+          <b>${c.name}</b>
+          <small>${i18n.isZh ? c.archetypeZh : c.archetype}</small>
+        </span>
+      `;
+      card.addEventListener('click', () => {
+        this.draftCarId = '';
+        this.draftLoadout = null;
+        this.statusToast = '';
+        this.host.selectCar(idx);
+        setTimeout(() => this.render(container), 25);
+      });
+      carGrid.appendChild(card);
+    });
+    secCar.appendChild(carGrid);
+    container.appendChild(secCar);
+
+    // 2. 3D Spoiler Hot-Swap
+    const secSpoiler = this.makeSection(`${lt('secSpoiler')} · [${strategy}]`);
+    const spRow = document.createElement('div');
+    spRow.className = 'dlab-grid-3';
+    for (const sp of SPOILER_OPTIONS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `dlab-btn ${draft.spoiler === sp.id ? 'active' : ''}`;
+      btn.textContent = i18n.isZh ? sp.nameZh : sp.nameEn;
+      btn.addEventListener('click', () => {
+        draft.spoiler = sp.id as SpoilerId;
+        this.applyDraftToCar();
+        this.host.cameraController.setMenuCameraPreset('rear34');
+        this.render(container);
+      });
+      spRow.appendChild(btn);
+    }
+    secSpoiler.appendChild(spRow);
+    container.appendChild(secSpoiler);
+
+    // 3. Paint Packs & Finish
+    const secPaint = this.makeSection(lt('secFinish'));
+    const packGrid = document.createElement('div');
+    packGrid.className = 'dlab-grid-3';
+    for (const pack of COSMETIC_PACKS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `dlab-swatch-btn ${draft.packId === pack.id ? 'active' : ''}`;
+      btn.innerHTML = `
+        <span class="dlab-dot-sm" style="background:linear-gradient(135deg,${pack.swatchHex},${pack.flameHex})"></span>
+        <span>${i18n.isZh ? pack.nameZh : pack.nameEn}</span>
+      `;
+      btn.addEventListener('click', () => {
+        draft.packId = pack.id;
+        this.applyDraftToCar();
+        this.render(container);
+      });
+      packGrid.appendChild(btn);
+    }
+    secPaint.appendChild(packGrid);
+
+    const finGrid = document.createElement('div');
+    finGrid.className = 'dlab-grid-4';
+    for (const fin of PAINT_FINISH_OPTIONS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `dlab-btn ${draft.finish === fin.id ? 'active' : ''}`;
+      btn.textContent = i18n.isZh ? fin.nameZh : fin.nameEn;
+      btn.addEventListener('click', () => {
+        draft.finish = fin.id as PaintFinish;
+        this.applyDraftToCar();
+        this.render(container);
+      });
+      finGrid.appendChild(btn);
+    }
+    secPaint.appendChild(finGrid);
+    container.appendChild(secPaint);
+
+    // 4. Underglow / Rims / Calipers / Flame Swatch Strips
+    const secCol = this.makeSection(lt('secColors'));
+    secCol.appendChild(
+      this.makeSwatchStrip(i18n.isZh ? '底盘灯' : 'Glow', UNDERGLOW_COLOR_OPTIONS, draft.underglowRgb, (rgb) => {
+        draft.underglowRgb = rgb;
+        this.applyDraftToCar();
+        if (rgb !== null) this.host.cameraController.setMenuCameraPreset('low');
+        this.render(container);
+      })
+    );
+    secCol.appendChild(
+      this.makeSwatchStrip(i18n.isZh ? '轮毂色' : 'Rims', RIM_COLOR_OPTIONS, draft.rimRgb, (rgb) => {
+        draft.rimRgb = rgb;
+        this.applyDraftToCar();
+        this.host.cameraController.setMenuCameraPreset('side');
+        this.render(container);
+      })
+    );
+    secCol.appendChild(
+      this.makeSwatchStrip(i18n.isZh ? '卡钳色' : 'Brakes', CALIPER_COLOR_OPTIONS, draft.caliperRgb, (rgb) => {
+        draft.caliperRgb = rgb;
+        this.applyDraftToCar();
+        this.host.cameraController.setMenuCameraPreset('side');
+        this.render(container);
+      })
+    );
+    secCol.appendChild(
+      this.makeSwatchStrip(i18n.isZh ? '尾焰色' : 'Flame', FLAME_COLOR_OPTIONS, draft.flameRgb, (rgb) => {
+        draft.flameRgb = rgb;
+        this.applyDraftToCar();
+        this.host.getPreview()?.triggerBackfire(0.5);
+        this.host.cameraController.setMenuCameraPreset('rear34');
+        this.render(container);
+      })
+    );
+
+    const saveRow = document.createElement('div');
+    saveRow.className = 'dlab-grid-2';
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'dlab-btn accent';
+    saveBtn.textContent = lt('btnSaveLoadout');
+    saveBtn.addEventListener('click', () => {
+      const ok = cosmeticManager.updateLoadout(spec.id, { ...draft });
+      this.statusToast = ok
+        ? lt('msgSavedLoadout')
+        : (i18n.isZh ? '涂装包尚未解锁，已保存其余项' : 'Pack locked; saved other options');
+      if (!ok) {
+        cosmeticManager.updateLoadout(spec.id, { ...draft, packId: cosmeticManager.getEquippedId(spec.id) });
+      }
+      this.render(container);
+    });
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'dlab-btn';
+    resetBtn.textContent = lt('btnRestoreCar');
+    resetBtn.addEventListener('click', () => {
+      this.draftLoadout = cosmeticManager.getLoadout(spec.id);
+      this.applyDraftToCar();
+      this.statusToast = '';
+      this.render(container);
+    });
+    saveRow.append(saveBtn, resetBtn);
+    secCol.appendChild(saveRow);
+    if (this.statusToast) {
+      const msg = document.createElement('div');
+      msg.className = 'dlab-info';
+      msg.textContent = this.statusToast;
+      secCol.appendChild(msg);
+    }
+    container.appendChild(secCol);
+
+    // 5. Live Vehicle Dynamics & Pose Simulator
+    const secPose = this.makeSection(lt('secActionPose'));
+    const actGrid = document.createElement('div');
+    actGrid.className = 'dlab-grid-3';
+    const presets: [ActionPreset, string][] = [
+      ['idle', lt('actIdle')],
+      ['brake', lt('actBrake')],
+      ['drift', lt('actDrift')],
+      ['overdrive', lt('actOverdrive')],
+      ['nitro', lt('actNitro')],
+      ['airborne', lt('actAirborne')],
+    ];
+    for (const [id, label] of presets) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `dlab-btn ${this.action === id ? 'active' : ''}`;
+      b.textContent = label;
+      b.addEventListener('click', () => {
+        this.setActionPreset(id);
+        this.render(container);
+      });
+      actGrid.appendChild(b);
+    }
+    secPose.appendChild(actGrid);
+
+    secPose.appendChild(this.makeSlider(lt('lblWheelSpeed'), this.wheelSpeedKmh, 0, 440, 5, (v) => (this.wheelSpeedKmh = v), (v) => `${Math.round(v)} km/h`));
+    secPose.appendChild(this.makeSlider(lt('lblSteerAngle'), this.steerNorm, -1, 1, 0.05, (v) => (this.steerNorm = v), (v) => `${Math.round(v * 100)}%`));
+    secPose.appendChild(this.makeSlider(lt('lblSlipAngle'), this.slipDeg, -35, 35, 1, (v) => (this.slipDeg = v), (v) => `${Math.round(v)}°`));
+    secPose.appendChild(this.makeSlider(lt('lblBodyRoll'), this.bodyRollDeg, -6, 6, 0.2, (v) => (this.bodyRollDeg = v), (v) => `${v.toFixed(1)}°`));
+    secPose.appendChild(this.makeSlider(lt('lblBodyPitch'), this.bodyPitchDeg, -6, 6, 0.2, (v) => (this.bodyPitchDeg = v), (v) => `${v.toFixed(1)}°`));
+    secPose.appendChild(this.makeSlider(lt('lblSuspY'), this.suspY, -0.06, 0.35, 0.01, (v) => (this.suspY = v), (v) => `${v.toFixed(2)}m`));
+    container.appendChild(secPose);
+  }
+
+  private makeSection(title: string): HTMLElement {
+    const sec = document.createElement('section');
+    sec.className = 'dlab-sec';
+    const h = document.createElement('div');
+    h.className = 'dlab-sec-title';
+    h.textContent = title;
+    sec.appendChild(h);
+    return sec;
+  }
+
+  private makeSwatchStrip(
+    label: string,
+    opts: readonly { id: string; rgb: number | null; hex: string; nameZh: string; nameEn: string }[],
+    current: number | null,
+    onPick: (rgb: number | null) => void
+  ): HTMLElement {
+    const row = document.createElement('div');
+    row.className = 'dlab-swatch-strip';
+    const lbl = document.createElement('span');
+    lbl.className = 'dlab-strip-lbl';
+    lbl.textContent = label;
+    const dots = document.createElement('div');
+    dots.className = 'dlab-strip-dots';
+    for (const o of opts) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `dlab-color-chip ${current === o.rgb ? 'active' : ''}`;
+      b.title = i18n.isZh ? o.nameZh : o.nameEn;
+      b.style.background =
+        o.id === 'off'
+          ? 'repeating-linear-gradient(45deg,#1e293b,#1e293b 3px,#ef4444 3px,#ef4444 5px)'
+          : o.hex;
+      b.addEventListener('click', () => onPick(o.rgb));
+      dots.appendChild(b);
+    }
+    // Custom free-pick RGB swatch for unlimited lab color testing
+    const picker = document.createElement('input');
+    picker.type = 'color';
+    picker.className = 'dlab-color-picker';
+    picker.title = i18n.isZh ? '自由取色' : 'Custom RGB';
+    picker.value = current !== null ? `#${current.toString(16).padStart(6, '0')}` : '#00f2ff';
+    picker.addEventListener('input', () => {
+      const parsed = parseInt(picker.value.replace('#', ''), 16);
+      if (Number.isFinite(parsed)) onPick(parsed);
+    });
+    dots.appendChild(picker);
+    row.append(lbl, dots);
+    return row;
+  }
+
+  private makeSlider(
+    label: string,
+    val: number,
+    min: number,
+    max: number,
+    step: number,
+    onChange: (v: number) => void,
+    fmt: (v: number) => string
+  ): HTMLElement {
+    const row = document.createElement('label');
+    row.className = 'dlab-slider';
+    const l = document.createElement('span');
+    l.textContent = label;
+    const inp = document.createElement('input');
+    inp.type = 'range';
+    inp.min = String(min);
+    inp.max = String(max);
+    inp.step = String(step);
+    inp.value = String(val);
+    const v = document.createElement('b');
+    v.textContent = fmt(val);
+    inp.addEventListener('input', () => {
+      const n = Number(inp.value);
+      v.textContent = fmt(n);
+      onChange(n);
+    });
+    row.append(l, inp, v);
+    return row;
+  }
+
+  public dispose(): void {
+    this.action = 'idle';
+    this.draftLoadout = null;
+    this.draftCarId = '';
+    this.statusToast = '';
+    // Re-apply persisted player loadout so sandbox previews never leak out of lab
+    this.host.rebuildShowcase();
+  }
+}

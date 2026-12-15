@@ -1,6 +1,15 @@
 import { LICENSE_ROUTE, SECTOR_ROUTE_IDS } from '../race/RaceRoute';
 import { recordsManager, StorageLike } from '../records/RecordsManager';
 import { masteryManager } from './MasteryManager';
+import {
+  ALL_CAR_IDS,
+  CarId,
+  CosmeticStoreV2,
+  createDefaultLoadout,
+  isValidCarId,
+  sanitizeLoadout,
+  VehicleVisualLoadout,
+} from './VehicleVisualLoadout';
 
 export interface CosmeticPack {
   id: string;
@@ -16,10 +25,6 @@ export interface CosmeticPack {
   flameHex: string;
 }
 
-/**
- * Frozen v2.2.0 Lightweight Cosmetic Reward Loop:
- * 3 shared metallic paint + plasma thruster packs, zero extra textures, zero physics advantage.
- */
 export const COSMETIC_PACKS: CosmeticPack[] = [
   {
     id: 'stock',
@@ -95,12 +100,13 @@ export const COSMETIC_PACKS: CosmeticPack[] = [
   },
 ];
 
-interface CosmeticStore {
-  unlocked: string[];
-  equippedId: string;
+interface LegacyCosmeticStoreV1 {
+  unlocked?: string[];
+  equippedId?: string;
 }
 
-const COSMETIC_STORAGE_KEY = 'neon_apex_cosmetics_v1';
+export const COSMETIC_STORAGE_KEY_V1 = 'neon_apex_cosmetics_v1';
+export const COSMETIC_STORAGE_KEY_V2 = 'neon_apex_cosmetics_v2';
 
 function getDefaultStorage(): StorageLike | null {
   try {
@@ -113,7 +119,14 @@ function getDefaultStorage(): StorageLike | null {
 
 export class CosmeticManagerImpl {
   private unlocked = new Set<string>(['stock']);
-  private equippedId = 'stock';
+  private byCar: Record<CarId, VehicleVisualLoadout> = {
+    'apex-v12': createDefaultLoadout(),
+    'phantom-x': createDefaultLoadout(),
+    'drift-k': createDefaultLoadout(),
+    'valkyrie-gt': createDefaultLoadout(),
+    'eclipse-evo': createDefaultLoadout(),
+  };
+  private activeCarId: CarId = 'apex-v12';
   private readonly listeners = new Set<() => void>();
   private readonly storage: StorageLike | null;
 
@@ -123,37 +136,84 @@ export class CosmeticManagerImpl {
     this.syncFromRecords(false);
   }
 
-  private load(): void {
+  private resetDefaults(): void {
     this.unlocked = new Set(['stock']);
-    this.equippedId = 'stock';
+    for (const id of ALL_CAR_IDS) {
+      this.byCar[id] = createDefaultLoadout('stock');
+    }
+  }
+
+  private load(): void {
+    this.resetDefaults();
     if (!this.storage) return;
+
+    // 1. Always merge valid unlocked packs from read-only v1 store
+    let legacyEquipped = 'stock';
     try {
-      const raw = this.storage.getItem(COSMETIC_STORAGE_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as Partial<CosmeticStore>;
-      if (Array.isArray(parsed.unlocked)) {
-        for (const id of parsed.unlocked) {
-          if (COSMETIC_PACKS.some((p) => p.id === id)) {
-            this.unlocked.add(id);
+      const rawV1 = this.storage.getItem(COSMETIC_STORAGE_KEY_V1);
+      if (rawV1) {
+        const parsedV1 = JSON.parse(rawV1) as Partial<LegacyCosmeticStoreV1>;
+        if (Array.isArray(parsedV1.unlocked)) {
+          for (const id of parsedV1.unlocked) {
+            if (COSMETIC_PACKS.some((p) => p.id === id)) {
+              this.unlocked.add(id);
+            }
           }
         }
-      }
-      if (typeof parsed.equippedId === 'string' && this.unlocked.has(parsed.equippedId)) {
-        this.equippedId = parsed.equippedId;
+        if (typeof parsedV1.equippedId === 'string' && this.unlocked.has(parsedV1.equippedId)) {
+          legacyEquipped = parsedV1.equippedId;
+        }
       }
     } catch {
-      // Recover cleanly to stock
+      // Ignore corrupt v1
+    }
+
+    // 2. Load v2 store if present; otherwise migrate legacy global equippedId to all 5 cars
+    let loadedV2 = false;
+    try {
+      const rawV2 = this.storage.getItem(COSMETIC_STORAGE_KEY_V2);
+      if (rawV2) {
+        const parsedV2 = JSON.parse(rawV2) as Partial<CosmeticStoreV2>;
+        if (parsedV2 && parsedV2.schemaVersion === 2) {
+          if (Array.isArray(parsedV2.unlocked)) {
+            for (const id of parsedV2.unlocked) {
+              if (COSMETIC_PACKS.some((p) => p.id === id)) {
+                this.unlocked.add(id);
+              }
+            }
+          }
+          for (const carId of ALL_CAR_IDS) {
+            const rawCar = parsedV2.byCar?.[carId];
+            this.byCar[carId] = rawCar
+              ? sanitizeLoadout(rawCar, this.unlocked)
+              : createDefaultLoadout(legacyEquipped);
+          }
+          loadedV2 = true;
+        }
+      }
+    } catch {
+      loadedV2 = false;
+    }
+
+    if (!loadedV2) {
+      for (const carId of ALL_CAR_IDS) {
+        this.byCar[carId] = createDefaultLoadout(legacyEquipped);
+      }
+      if (legacyEquipped !== 'stock' || this.unlocked.size > 1) {
+        this.save();
+      }
     }
   }
 
   private save(): void {
     if (!this.storage) return;
     try {
-      const data: CosmeticStore = {
+      const data: CosmeticStoreV2 = {
+        schemaVersion: 2,
         unlocked: Array.from(this.unlocked),
-        equippedId: this.equippedId,
+        byCar: { ...this.byCar },
       };
-      this.storage.setItem(COSMETIC_STORAGE_KEY, JSON.stringify(data));
+      this.storage.setItem(COSMETIC_STORAGE_KEY_V2, JSON.stringify(data));
     } catch {
       // Ignore quota failures
     }
@@ -169,33 +229,68 @@ export class CosmeticManagerImpl {
     return () => this.listeners.delete(cb);
   }
 
+  public setActiveCarId(carId: string): void {
+    if (isValidCarId(carId)) {
+      this.activeCarId = carId;
+    }
+  }
+
+  private resolveCarId(carId?: string): CarId {
+    if (carId && isValidCarId(carId)) return carId;
+    return this.activeCarId;
+  }
+
   public isUnlocked(id: string): boolean {
     return this.unlocked.has(id);
   }
 
-  public getEquippedId(): string {
-    return this.equippedId;
+  public getLoadout(carId?: string): VehicleVisualLoadout {
+    const id = this.resolveCarId(carId);
+    return { ...this.byCar[id] };
   }
 
-  public getEquippedPack(): CosmeticPack {
-    return COSMETIC_PACKS.find((p) => p.id === this.equippedId) ?? COSMETIC_PACKS[0];
+  public updateLoadout(carId: string, patch: Partial<VehicleVisualLoadout>): boolean {
+    const id = this.resolveCarId(carId);
+    const current = this.byCar[id];
+    if (patch.packId !== undefined && !this.unlocked.has(patch.packId)) {
+      return false;
+    }
+    const merged = sanitizeLoadout({ ...current, ...patch }, this.unlocked);
+    this.byCar[id] = merged;
+    this.emit();
+    return true;
+  }
+
+  public resetLoadout(carId?: string): void {
+    const id = this.resolveCarId(carId);
+    this.byCar[id] = createDefaultLoadout('stock');
+    this.emit();
+  }
+
+  public getEquippedId(carId?: string): string {
+    return this.byCar[this.resolveCarId(carId)].packId;
+  }
+
+  public getEquippedPack(carId?: string): CosmeticPack {
+    const packId = this.getEquippedId(carId);
+    return COSMETIC_PACKS.find((p) => p.id === packId) ?? COSMETIC_PACKS[0];
   }
 
   public getPackById(id: string): CosmeticPack {
     return COSMETIC_PACKS.find((p) => p.id === id) ?? COSMETIC_PACKS[0];
   }
 
-  public equip(id: string): boolean {
-    if (!this.unlocked.has(id)) return false;
-    if (this.equippedId === id) return true;
-    this.equippedId = id;
+  public equip(packId: string, carId?: string): boolean {
+    if (!this.unlocked.has(packId)) return false;
+    const id = this.resolveCarId(carId);
+    if (this.byCar[id].packId === packId) return true;
+    this.byCar[id] = { ...this.byCar[id], packId };
     this.emit();
     return true;
   }
 
   /**
-   * Re-evaluates cosmetic unlock criteria against Records v2.
-   * Returns any newly unlocked cosmetic IDs so ResultsUI can celebrate them!
+   * Re-evaluates cosmetic unlock criteria against Records v3 & Mastery.
    */
   public syncFromRecords(notify = true): string[] {
     const newlyUnlocked: string[] = [];

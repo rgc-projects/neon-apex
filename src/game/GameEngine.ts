@@ -14,8 +14,9 @@ import {
   GhostCarVisual,
   GhostPlayer,
   GhostRecorder,
-  loadGhostRecording,
-  saveGhostRecording,
+  GhostRecordKey,
+  loadGhostRecordingV2,
+  saveGhostRecordingV2,
 } from '../race/GhostSystem';
 import {
   computeCheckpointTs,
@@ -39,13 +40,14 @@ import { AIDriver } from '../ai/AIDriver';
 import { CameraController } from '../camera/CameraController';
 import { AudioEngine } from '../audio/AudioEngine';
 import { HUD } from '../ui/HUD';
+import { GarageUI } from '../ui/GarageUI';
 import { MenuUI } from '../ui/MenuUI';
 import { ResultsUI } from '../ui/ResultsUI';
 import { SettingsUI } from '../ui/SettingsUI';
 import { TouchControls } from '../ui/TouchControls';
 import { i18n, t } from '../i18n/i18n';
 import { nativeBridge } from '../platform/NativeBridge';
-import { recordsManager } from '../records/RecordsManager';
+import { computeAssistMask, CURRENT_RULESET, recordsManager } from '../records/RecordsManager';
 import {
   drawDistanceToFar,
   GraphicsSettings,
@@ -71,6 +73,7 @@ export class GameEngine {
   private readonly speedLines: SpeedLinesOverlay;
   private readonly hud = new HUD();
   private readonly menuUI: MenuUI;
+  private readonly garageUI: GarageUI;
   private readonly settingsUI: SettingsUI;
   private readonly resultsUI: ResultsUI;
   private readonly touchControls: TouchControls;
@@ -320,7 +323,9 @@ export class GameEngine {
       onSelectCar: (idx) => {
         this.audio.unlock();
         this.selectedCarIndex = idx;
+        cosmeticManager.setActiveCarId(CAR_SPECS[idx].id);
         this.rebuildShowcaseCar();
+        this.garageUI?.syncExternalCarChange();
         const sig = getCarSignature(CAR_SPECS[idx]);
         this.audio.playGarageRevPreview(sig.audio);
         this.showcaseRevTimer = 0.44;
@@ -336,7 +341,7 @@ export class GameEngine {
         this.selectedLaps = route.defaultLaps;
         this.loadRoute(route);
         this.positionShowcaseOnTrack();
-        this.cameraController.snapMenuShowcase(this.showcaseOrigin);
+        this.cameraController.snapMenuShowcase(this.showcaseOrigin, this.showcaseGroup.quaternion);
         this.sceneryBuild?.update(0, 0, this.cameraController.camera.position);
       },
       onEquipCosmetic: () => {
@@ -388,10 +393,62 @@ export class GameEngine {
         this.audio.unlock();
         this.settingsUI.open('graphics');
       },
+      onOpenGarage: () => {
+        this.audio.unlock();
+        this.garageUI.open();
+      },
       onToggleLang: () => {
         this.audio.unlock();
         i18n.toggleLang();
       },
+    });
+
+    this.garageUI = new GarageUI({
+      getSelectedCarIndex: () => this.selectedCarIndex,
+      onSelectCar: (idx) => {
+        this.audio.unlock();
+        this.selectedCarIndex = idx;
+        cosmeticManager.setActiveCarId(CAR_SPECS[idx].id);
+        this.menuUI.selectCarExternal(idx);
+        this.rebuildShowcaseCar();
+        const sig = getCarSignature(CAR_SPECS[idx]);
+        this.audio.playGarageRevPreview(sig.audio);
+        this.showcaseRevTimer = 0.44;
+        this.showcaseCar?.triggerBackfire(0.32);
+      },
+      onLoadoutChanged: (triggerRev) => {
+        this.audio.unlock();
+        this.applyEquippedCosmeticToShowcase();
+        if (triggerRev) {
+          const sig = getCarSignature(CAR_SPECS[this.selectedCarIndex]);
+          this.audio.playGarageRevPreview(sig.audio);
+          this.showcaseRevTimer = 0.42;
+          this.showcaseCar?.triggerBackfire(0.34);
+        }
+      },
+      onCameraPreset: (preset) => {
+        this.cameraController.setMenuCameraPreset(preset);
+      },
+      onToggleAutoRotate: () => {
+        const next = !this.cameraController.isMenuAutoRotate();
+        this.cameraController.setMenuAutoRotate(next);
+        return next;
+      },
+      isAutoRotate: () => this.cameraController.isMenuAutoRotate(),
+      onRevPreview: () => {
+        this.audio.unlock();
+        const sig = getCarSignature(CAR_SPECS[this.selectedCarIndex]);
+        this.audio.playGarageRevPreview(sig.audio);
+        this.showcaseRevTimer = 0.48;
+        this.showcaseCar?.triggerBackfire(0.38);
+      },
+      onOpenChange: (open) => {
+        this.cameraController.setGarageFocus(open);
+        if (open && this.showcaseCar) {
+          this.showcaseCar.root.rotation.y = 0;
+        }
+      },
+      onNotify: (msg) => this.hud.pushCallout(msg, 'cyan'),
     });
     this.menuUI.setTouchEnabled(this.touchControls.enabled);
     this.menuUI.setFullscreen(this.touchControls.isFullscreen());
@@ -501,6 +558,14 @@ export class GameEngine {
 
     this.bindInputs();
     this.bindMenuShowroomDrag(canvas);
+    // Global first-gesture Web Audio unlock so BGM & SFX wake seamlessly on any click/tap/drag
+    const unlockOnce = () => {
+      this.audio.unlock();
+      window.removeEventListener('pointerdown', unlockOnce, true);
+      window.removeEventListener('touchstart', unlockOnce, true);
+    };
+    window.addEventListener('pointerdown', unlockOnce, { capture: true, passive: true });
+    window.addEventListener('touchstart', unlockOnce, { capture: true, passive: true });
     window.addEventListener('resize', this.onResize);
     window.addEventListener('orientationchange', this.onResize);
     window.visualViewport?.addEventListener('resize', this.onResize);
@@ -519,6 +584,85 @@ export class GameEngine {
     this.loop(this.lastTime);
 
     void this.finishBootSequence();
+
+    // Strict zero-byte production stripping: DEV-only F9 Studio Lab 2.0 dynamically imported inside guard
+    if (import.meta.env.DEV) {
+      void import('../dev/DevApexLab').then(({ mountDevApexLab }) =>
+        mountDevApexLab({
+          renderer: this.renderer,
+          scene: this.scene,
+          cameraController: this.cameraController,
+          audio: this.audio,
+          particles: this.particles,
+          speedLines: this.speedLines,
+          hemiLight: this.hemiLight,
+          dirKeyLight: this.dirKeyLight,
+          dirRimLight: this.dirRimLight,
+          showcaseGroup: this.showcaseGroup,
+          showcaseOrigin: this.showcaseOrigin,
+          getState: () => this.state,
+          getPreview: () => (this.state === 'MENU' ? this.showcaseCar : null),
+          getPlayerRacer: () => this.playerRacer,
+          getSpline: () => this.spline ?? null,
+          getTrackWorldGroups: () => ({
+            track: this.trackBuild?.group ?? null,
+            scenery: this.sceneryBuild?.group ?? null,
+            destructibles: this.destructibles?.group ?? null,
+          }),
+          readCalls: () => this.renderer.info.render.calls,
+          readTriangles: () => this.renderer.info.render.triangles,
+          readMemory: () => ({
+            geometries: this.renderer.info.memory.geometries,
+            textures: this.renderer.info.memory.textures,
+            programs: this.renderer.info.programs?.length ?? 0,
+          }),
+          getSelectedCarIndex: () => this.selectedCarIndex,
+          selectCar: (idx: number) => {
+            this.selectedCarIndex = idx;
+            cosmeticManager.setActiveCarId(CAR_SPECS[idx].id);
+            this.menuUI.selectCarExternal(idx);
+            this.rebuildShowcaseCar();
+            this.garageUI.syncExternalCarChange();
+          },
+          rebuildShowcase: () => this.rebuildShowcaseCar(),
+          getSelectedTrackIndex: () => this.selectedTrackIndex,
+          selectTrack: (trackIdx: number) => {
+            this.selectedTrackIndex = trackIdx;
+            this.loadTrack(trackIdx);
+            this.positionShowcaseOnTrack();
+            this.cameraController.snapMenuShowcase(this.showcaseOrigin, this.showcaseGroup.quaternion);
+            this.sceneryBuild?.update(0, 0, this.cameraController.camera.position);
+          },
+          teleportShowcaseT: (tNorm: number) => {
+            if (!this.spline) return;
+            const dist = clamp(tNorm, 0, 0.995) * this.spline.totalLength + 16;
+            const f = this.spline.getFrameAtDistance(dist);
+            this.showcaseOrigin.copy(f.pos).addScaledVector(f.up, 0.05);
+            this.showcaseGroup.position.copy(this.showcaseOrigin);
+            const basis = new THREE.Matrix4().makeBasis(f.right, f.up, f.tangent.clone().negate());
+            this.showcaseGroup.quaternion.setFromRotationMatrix(basis);
+            this.cameraController.snapMenuShowcase(this.showcaseOrigin, this.showcaseGroup.quaternion);
+            this.sceneryBuild?.update(0, 0, this.cameraController.camera.position);
+          },
+          applyTempGraphics: (override) => this.applyGraphicsSettings(override, false),
+          restoreGraphics: () => this.applyGraphicsSettings(settingsManager.settings.graphics, false),
+          getBaseExposure: () => this.baseExposure,
+          launchLiveTestDrive: (specPatch) => {
+            this.audio.unlock();
+            this.startRace();
+            // Instant 0-countdown launch with non-persistent experimental physics multipliers
+            this.countdownTimer = 0.05;
+            if (this.playerRacer) {
+              const mutable = this.playerRacer as unknown as { spec: (typeof CAR_SPECS)[number] };
+              mutable.spec = { ...this.playerRacer.spec, ...specPatch };
+            }
+          },
+          returnToShowcase: () => {
+            this.enterMenu();
+          },
+        })
+      );
+    }
   }
 
   private setBootProgress(pct: number, label: string): void {
@@ -553,14 +697,14 @@ export class GameEngine {
     // 3. Mount real GLB car, snap camera position + final menu FOV immediately, align sky & precompile shaders
     this.setBootProgress(88, t('bootStageShaders'));
     this.rebuildShowcaseCar();
-    this.cameraController.snapMenuShowcase(this.showcaseOrigin);
+    this.cameraController.snapMenuShowcase(this.showcaseOrigin, this.showcaseGroup.quaternion);
     this.sceneryBuild?.update(0, 0, this.cameraController.camera.position);
     this.precompileScene();
 
     // 4. Render 2 real warmed frames behind the curtain so GPU textures/shaders are 100% settled
     await new Promise<void>((resolve) => {
       requestAnimationFrame(() => {
-        this.cameraController.snapMenuShowcase(this.showcaseOrigin);
+        this.cameraController.snapMenuShowcase(this.showcaseOrigin, this.showcaseGroup.quaternion);
         requestAnimationFrame(() => resolve());
       });
     });
@@ -582,6 +726,10 @@ export class GameEngine {
   private handleBackAction(): boolean {
     if (this.settingsUI.isOpen()) {
       this.settingsUI.close();
+      return true;
+    }
+    if (this.garageUI.isOpen()) {
+      this.garageUI.close();
       return true;
     }
     if (this.state === 'MENU') {
@@ -631,6 +779,9 @@ export class GameEngine {
     this.particles.setQuality(g.particles);
     this.speedLines.setQuality(g.particles);
     this.speedLines.resize(w, h);
+    const isLowPreset = g.qualityPreset === 'low';
+    this.showcaseCar?.setLowQualityMode(isLowPreset);
+    this.playerRacer?.model.setLowQualityMode(isLowPreset);
 
     if (!g.showFps) {
       this.hud.updateFps(60, 16.6, false);
@@ -644,6 +795,10 @@ export class GameEngine {
       this.useDirectRender = useDirect;
 
       if (this.composer) {
+        for (const pass of this.composer.passes) {
+          const disposablePass = pass as { dispose?: () => void };
+          disposablePass.dispose?.();
+        }
         this.composer.dispose();
         this.composer = null;
       }
@@ -782,10 +937,14 @@ export class GameEngine {
 
   private applyEquippedCosmeticToShowcase(): void {
     if (!this.showcaseCar) return;
-    const pack = cosmeticManager.getEquippedPack();
-    this.showcaseCar.applyCosmeticOverride(pack.primaryColor, pack.secondaryColor, pack.neonColor);
+    const spec = CAR_SPECS[this.selectedCarIndex];
+    cosmeticManager.setActiveCarId(spec.id);
+    const loadout = cosmeticManager.getLoadout(spec.id);
+    const pack = cosmeticManager.getPackById(loadout.packId);
+    this.showcaseCar.applyVisualLoadout(loadout, pack);
+    this.showcaseCar.setLowQualityMode(settingsManager.settings.graphics.qualityPreset === 'low');
     if (this.showcaseRingMesh) {
-      const ringColor = pack.neonColor ?? CAR_SPECS[this.selectedCarIndex].neonColor;
+      const ringColor = loadout.underglowRgb ?? pack.neonColor ?? spec.neonColor;
       const mat = this.showcaseRingMesh.material as THREE.MeshBasicMaterial;
       mat.color.setHex(ringColor).lerp(new THREE.Color(0xffffff), 0.35).multiplyScalar(1.08);
     }
@@ -1010,7 +1169,7 @@ export class GameEngine {
     this.trackBuild?.setCountdownState(0);
     this.showcaseGroup.visible = true;
     this.positionShowcaseOnTrack();
-    this.cameraController.snapMenuShowcase(this.showcaseOrigin);
+    this.cameraController.snapMenuShowcase(this.showcaseOrigin, this.showcaseGroup.quaternion);
     this.sceneryBuild?.update(0, 0, this.cameraController.camera.position);
     this.menuUI.setVisible(true);
     this.hud.setVisible(false);
@@ -1022,6 +1181,7 @@ export class GameEngine {
   }
 
   private startRace(): void {
+    this.garageUI.close();
     document.body.classList.add('in-race');
     this.clearRacers();
     this.particles.clear();
@@ -1033,14 +1193,18 @@ export class GameEngine {
     const isSoloSector = route.kind === 'sector';
     const raceLaps = isSoloSector ? 1 : this.selectedLaps || route.defaultLaps;
     const playerSpec = CAR_SPECS[this.selectedCarIndex];
-    const cosmetic = cosmeticManager.getEquippedPack();
+    cosmeticManager.setActiveCarId(playerSpec.id);
+    const playerLoadout = cosmeticManager.getLoadout(playerSpec.id);
+    const cosmetic = cosmeticManager.getPackById(playerLoadout.packId);
+    const isLowPreset = settingsManager.settings.graphics.qualityPreset === 'low';
     this.audio.setCarAudioProfile(getCarSignature(playerSpec).audio);
     this.overrunPopCooldown = 0;
 
     if (isSoloSector) {
       // Solo Sector Time Trial / License Test on closed parent spline (no AI clutter)
       const model = new CarModel(playerSpec, undefined, undefined, true);
-      model.applyCosmeticOverride(cosmetic.primaryColor, cosmetic.secondaryColor, cosmetic.neonColor);
+      model.applyVisualLoadout(playerLoadout, cosmetic);
+      model.setLowQualityMode(isLowPreset);
       this.scene.add(model.root);
       const racer = new RacerPhysics({
         id: 'player',
@@ -1083,7 +1247,8 @@ export class GameEngine {
       gridOrder.forEach((slot, gridIdx) => {
         if (slot.isPlayer) {
           const model = new CarModel(playerSpec, undefined, undefined, true);
-          model.applyCosmeticOverride(cosmetic.primaryColor, cosmetic.secondaryColor, cosmetic.neonColor);
+          model.applyVisualLoadout(playerLoadout, cosmetic);
+          model.setLowQualityMode(isLowPreset);
           this.scene.add(model.root);
           const racer = new RacerPhysics({
             id: 'player',
@@ -1145,7 +1310,29 @@ export class GameEngine {
     const ghostEligible = isSoloSector || this.spline.totalLength <= 6500;
     const token = ++this.ghostLoadToken;
     if (ghostEligible) {
-      void loadGhostRecording(route.id).then((rec) => {
+      const ghostKey: GhostRecordKey = {
+        trackId: route.trackId,
+        routeId: route.id,
+        direction: route.direction,
+        mode: route.mode,
+        laps: raceLaps,
+        rulesetVersion: CURRENT_RULESET,
+        view: 'overall',
+      };
+      const bestRec = recordsManager.getRouteRecord({
+        trackId: route.trackId,
+        routeId: route.id,
+        direction: route.direction,
+        mode: route.mode,
+        laps: raceLaps,
+        rulesetVersion: CURRENT_RULESET,
+      });
+      const expectedRunId = bestRec?.overall.bestRace?.runId ?? null;
+      const expectedTimeSec = bestRec?.overall.bestRace?.timeSec ?? null;
+      void loadGhostRecordingV2(ghostKey, {
+        expectedRunId,
+        legacyExpectedTimeSec: expectedTimeSec,
+      }).then((rec) => {
         if (token !== this.ghostLoadToken || !rec) return;
         if (this.state !== 'COUNTDOWN' && this.state !== 'RACING') return;
         this.ghostPlayer = new GhostPlayer(rec);
@@ -1304,6 +1491,8 @@ export class GameEngine {
       } else if (e.code === 'Escape') {
         if (this.settingsUI.isOpen()) {
           this.settingsUI.close();
+        } else if (this.garageUI.isOpen()) {
+          this.garageUI.close();
         } else if (this.state === 'MENU') {
           this.menuUI.closeOpenModal();
         } else if (this.state === 'RACING' || this.state === 'PAUSED') {
@@ -1328,20 +1517,37 @@ export class GameEngine {
   private bindMenuShowroomDrag(canvas: HTMLCanvasElement): void {
     let dragging = false;
     let lastX = 0;
+    let lastY = 0;
 
     canvas.addEventListener('pointerdown', (e) => {
       if (this.state !== 'MENU') return;
       dragging = true;
       lastX = e.clientX;
+      lastY = e.clientY;
       this.cameraController.setMenuDragging(true);
     });
 
     window.addEventListener('pointermove', (e) => {
       if (!dragging || this.state !== 'MENU') return;
       const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
       lastX = e.clientX;
-      this.cameraController.orbitMenuBy(-dx * 0.0085);
+      lastY = e.clientY;
+      const allowPitch = this.garageUI.isOpen() || (import.meta.env.DEV && document.body.classList.contains('devlab-open'));
+      const pitchDelta = allowPitch ? dy * 0.008 : 0;
+      this.cameraController.orbitMenuBy(-dx * 0.0085, pitchDelta);
     });
+
+    canvas.addEventListener(
+      'wheel',
+      (e) => {
+        const allowZoom = this.garageUI.isOpen() || (import.meta.env.DEV && document.body.classList.contains('devlab-open'));
+        if (this.state !== 'MENU' || !allowZoom) return;
+        e.preventDefault();
+        this.cameraController.zoomMenuBy(Math.sign(e.deltaY) * 0.06);
+      },
+      { passive: false }
+    );
 
     const stop = () => {
       if (!dragging) return;
@@ -1493,16 +1699,27 @@ export class GameEngine {
   }
 
   private updateMenuState(dt: number): void {
+    if (import.meta.env.DEV && document.body.classList.contains('devlab-open')) {
+      const timeScale = Number(document.body.dataset.devlabTimescale ?? '1');
+      const scaledDt = dt * (Number.isFinite(timeScale) ? clamp(timeScale, 0, 2) : 1);
+      this.cameraController.updateMenuShowcase(dt, this.showcaseOrigin, this.showcaseGroup.quaternion);
+      if (scaledDt > 0) this.particles.update(scaledDt);
+      return;
+    }
     if (this.showcaseRevTimer > 0) {
       this.showcaseRevTimer = Math.max(0, this.showcaseRevTimer - dt);
     }
     if (this.showcaseCar) {
-      this.showcaseCar.root.rotation.y += dt * 0.42;
+      if (!this.garageUI.isOpen()) {
+        this.showcaseCar.root.rotation.y += dt * 0.42;
+      } else {
+        this.showcaseCar.root.rotation.y = damp(this.showcaseCar.root.rotation.y, 0, 8, dt);
+      }
       const revBoost = this.showcaseRevTimer > 0 ? clamp(this.showcaseRevTimer / 0.32, 0, 1) * 0.82 : 0;
       this.showcaseCar.updateVisuals({
         dt,
-        speed: 14,
-        steerVisual: Math.sin(this.elapsed * 0.8) * 0.35,
+        speed: this.garageUI.isOpen() ? 4 : 14,
+        steerVisual: this.garageUI.isOpen() ? 0.16 : Math.sin(this.elapsed * 0.8) * 0.35,
         visualSlipAngle: 0,
         bodyRoll: 0,
         bodyPitch: revBoost > 0 ? -0.024 * revBoost : 0,
@@ -1513,7 +1730,7 @@ export class GameEngine {
         isSuperNitro: false,
       });
     }
-    this.cameraController.updateMenuShowcase(dt, this.showcaseOrigin);
+    this.cameraController.updateMenuShowcase(dt, this.showcaseOrigin, this.showcaseGroup.quaternion);
     this.speedLines.update(dt, 0, false, false, false, false);
   }
 
@@ -1740,6 +1957,7 @@ export class GameEngine {
         }
         const smokeProb = (r.isPlayer ? rSig.vfx.smokeChance : 0.22) * rateScale;
         if (Math.random() < smokeProb) {
+          const smokeHex = (r.isPlayer ? r.model.getCustomSmokeHex() : null) ?? rSig.vfx.smokeTint;
           if (isMob) {
             // Alternate left/right rear tire on mobile so smoke puffs never double-stack on the same frame!
             this.smokeWheelToggle = !this.smokeWheelToggle;
@@ -1747,11 +1965,11 @@ export class GameEngine {
               this.smokeWheelToggle ? this._wheelL : this._wheelR,
               r.worldForward,
               r.frame.up,
-              rSig.vfx.smokeTint
+              smokeHex
             );
           } else {
-            this.particles.emitTireSmoke(this._wheelL, r.worldForward, r.frame.up, rSig.vfx.smokeTint);
-            this.particles.emitTireSmoke(this._wheelR, r.worldForward, r.frame.up, rSig.vfx.smokeTint);
+            this.particles.emitTireSmoke(this._wheelL, r.worldForward, r.frame.up, smokeHex);
+            this.particles.emitTireSmoke(this._wheelR, r.worldForward, r.frame.up, smokeHex);
           }
         }
       }
@@ -1766,7 +1984,8 @@ export class GameEngine {
         r.model.getExhaustWorldPositions(this._exL, this._exR);
         if (Math.random() < (r.isPlayer ? 0.82 : 0.32) * rateScale) {
           const blueFlame = r.isSuperNitro || (!r.isNitroActive && r.overdriveStage >= 1);
-          const exhaustHex = blueFlame ? rSig.vfx.superExhaustHex : rSig.vfx.exhaustHex;
+          const customFlame = r.isPlayer ? r.model.getCustomFlameHex() : null;
+          const exhaustHex = customFlame ?? (blueFlame ? rSig.vfx.superExhaustHex : rSig.vfx.exhaustHex);
           this.particles.emitNitroExhaust(this._exL, r.worldForward, blueFlame, exhaustHex);
           this.particles.emitNitroExhaust(this._exR, r.worldForward, blueFlame, exhaustHex);
         }
@@ -1774,13 +1993,14 @@ export class GameEngine {
       if (r.isPlayer) {
         r.model.getExhaustWorldPositions(this._exL, this._exR);
         const superTrail = r.isSuperNitro || (!r.isNitroActive && r.overdriveStage === 2);
+        const customFlame = r.model.getCustomFlameHex();
         this.particles.updatePlayerTrails(
           this._exL,
           this._exR,
           r.worldUp,
           !boostLockedInDrift && boosting,
           superTrail,
-          superTrail ? rSig.vfx.superTrailHex : rSig.vfx.trailHex,
+          customFlame ?? (superTrail ? rSig.vfx.superTrailHex : rSig.vfx.trailHex),
           simDt
         );
 
@@ -1996,12 +2216,20 @@ export class GameEngine {
       ? evaluateSectorMedal(route, playerFinish, p.completedDrifts, p.heavyWallHits)
       : { medal: null, licensePassed: false };
 
+    const assistMask = computeAssistMask({
+      speedAssist: Boolean(settingsManager.settings.controls.speedAssist),
+      allowDriftNitro: this.allowDriftNitro,
+      enableStraightOverdrive: this.enableStraightOverdrive,
+      enableHyperNitro: this.enableHyperNitro,
+    });
+    const finalLaps = isSoloSector ? 1 : p.totalLaps;
+
     const recordRes = recordsManager.submitRouteResult({
       trackId: route.trackId,
       routeId: route.id,
       direction: route.direction,
       mode: route.mode,
-      laps: isSoloSector ? 1 : p.totalLaps,
+      laps: finalLaps,
       rank: p.rank,
       totalTime: playerFinish,
       bestLapTime: bestLap,
@@ -2011,6 +2239,7 @@ export class GameEngine {
       carId: p.spec.id,
       assistProfile: settingsManager.settings.controls.steeringAssist,
       speedAssist: Boolean(settingsManager.settings.controls.speedAssist),
+      assistMask,
       tuningId: 'stock',
     });
 
@@ -2025,14 +2254,46 @@ export class GameEngine {
       wonOrGold,
     });
 
-    // Save personal best ghost recording asynchronously into IndexedDB
-    let ghostSaved = false;
-    if ((isSoloSector || this.spline.totalLength <= 6500) && (recordRes.isNewBestRace || recordRes.previousBestRace === null)) {
+    // Save personal best v2 ghost recordings asynchronously; show "Ghost Saved" ONLY after tx commit!
+    if ((isSoloSector || this.spline.totalLength <= 6500) && (recordRes.isNewBestRaceOverall || recordRes.isNewBestRaceStock)) {
       this.ghostRecorder.capture(playerFinish, p.worldPos, p.model.root.quaternion, true);
-      const ghostRec = this.ghostRecorder.buildRecording(route.id, playerFinish, p.spec.id);
-      if (ghostRec) {
-        ghostSaved = true;
-        void saveGhostRecording(ghostRec);
+      const saveTasks: Promise<boolean>[] = [];
+      if (recordRes.isNewBestRaceOverall) {
+        const overallRec = this.ghostRecorder.buildRecordingV2(
+          {
+            trackId: route.trackId,
+            routeId: route.id,
+            direction: route.direction,
+            mode: route.mode,
+            laps: finalLaps,
+            rulesetVersion: CURRENT_RULESET,
+            view: 'overall',
+          },
+          { runId: recordRes.runId, totalTime: playerFinish, carId: p.spec.id, tuningId: 'stock' }
+        );
+        if (overallRec) saveTasks.push(saveGhostRecordingV2(overallRec));
+      }
+      if (recordRes.isNewBestRaceStock) {
+        const stockRec = this.ghostRecorder.buildRecordingV2(
+          {
+            trackId: route.trackId,
+            routeId: route.id,
+            direction: route.direction,
+            mode: route.mode,
+            laps: finalLaps,
+            rulesetVersion: CURRENT_RULESET,
+            view: 'stock',
+          },
+          { runId: recordRes.runId, totalTime: playerFinish, carId: p.spec.id, tuningId: 'stock' }
+        );
+        if (stockRec) saveTasks.push(saveGhostRecordingV2(stockRec));
+      }
+      if (saveTasks.length > 0) {
+        void Promise.all(saveTasks).then((flags) => {
+          if (flags.some(Boolean)) {
+            this.resultsUI.markGhostSaved();
+          }
+        });
       }
     }
 
@@ -2071,7 +2332,7 @@ export class GameEngine {
       masteryLevel: masteryRes.newLevel,
       masteryLeveledUp: masteryRes.leveledUp,
       masteryTitle: i18n.isZh ? masteryRes.info.titleZh : masteryRes.info.titleEn,
-      ghostSaved,
+      ghostSaved: false,
     };
 
     this.resultsUI.show(results);
@@ -2081,13 +2342,24 @@ export class GameEngine {
     cancelAnimationFrame(this.animFrameId);
     window.removeEventListener('resize', this.onResize);
     this.clearRacers();
+    if (this.showcaseCar) {
+      this.showcaseGroup.remove(this.showcaseCar.root);
+      this.showcaseCar.dispose();
+      this.showcaseCar = null;
+    }
     this.trackBuild?.dispose();
     this.sceneryBuild?.dispose();
     this.destructibles?.dispose();
     this.ghostVisual?.dispose();
     this.particles.dispose();
     this.skidMarks.dispose();
-    this.composer?.dispose();
+    if (this.composer) {
+      for (const pass of this.composer.passes) {
+        const disposablePass = pass as { dispose?: () => void };
+        disposablePass.dispose?.();
+      }
+      this.composer.dispose();
+    }
     this.renderTarget?.dispose();
     this.audio.dispose();
     this.renderer.dispose();
