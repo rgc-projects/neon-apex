@@ -64,7 +64,7 @@ public class RgcAdsPlugin extends Plugin {
                 .withMediaId(positiveId(BuildConfig.TAPADN_MEDIA_ID))
                 .withMediaName(BuildConfig.TAPADN_MEDIA_NAME)
                 .withMediaKey(BuildConfig.TAPADN_MEDIA_KEY)
-                .enableDebug(true)
+                .enableDebug(BuildConfig.DEBUG)
                 .withCustomController(new TapAdCustomController() {
                     @Override public boolean isCanUseLocation() { return false; }
                     @Override public boolean isCanUsePhoneState() { return false; }
