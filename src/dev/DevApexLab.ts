@@ -2142,6 +2142,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
 
   const renderShell = (): void => {
     const autoSpin = host.cameraController.isMenuAutoRotate();
+    const wheelSpin = vehicleTab.isWheelSpinning();
     const noBloom = sceneTab.isNoBloomSimActive();
     const bgMode = studioStage.getMode();
     const mem = host.readMemory();
@@ -2228,6 +2229,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
               <span class="dlab-dock-sep"></span>
               <button id="dlab-dock-hotspots" class="dlab-btn ${hotspots.active ? 'active' : ''}" type="button">📍 ${lt('hotspots')}</button>
               <button id="dlab-top-spin" class="dlab-btn ${autoSpin ? 'active' : ''}" type="button">${autoSpin ? lt('topSpinOn') : lt('topSpinOff')}</button>
+              <button id="dlab-top-wheel-spin" class="dlab-btn ${wheelSpin ? 'active' : ''}" type="button">${wheelSpin ? lt('topWheelOn') : lt('topWheelOff')}</button>
               <button id="dlab-top-gizmo" class="dlab-btn ${socketTab.gizmoEnabled ? 'active' : ''}" type="button">${lt('topGizmoOn')}</button>
               <button id="dlab-top-bbox" class="dlab-btn ${socketTab.bboxEnabled ? 'active' : ''}" type="button">${lt('topBboxOn')}</button>
               <button id="dlab-top-nobloom" class="dlab-btn ${noBloom ? 'accent' : ''}" type="button">${lt('topNoBloom')}</button>
@@ -2320,6 +2322,10 @@ export function mountDevApexLab(host: DevHostContext): () => void {
       host.cameraController.setMenuAutoRotate(!host.cameraController.isMenuAutoRotate());
       renderShell();
     });
+    root.querySelector('#dlab-top-wheel-spin')?.addEventListener('click', () => {
+      vehicleTab.toggleWheelSpin();
+      renderShell();
+    });
     root.querySelector('#dlab-top-gizmo')?.addEventListener('click', () => {
       socketTab.toggleGizmos();
       renderShell();
@@ -2358,7 +2364,14 @@ export function mountDevApexLab(host: DevHostContext): () => void {
     root.querySelectorAll<HTMLButtonElement>('[data-cam]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const p = btn.dataset.cam as 'front34' | 'rear34' | 'side' | 'low' | 'top' | 'hood';
-        if (p) host.cameraController.setMenuCameraPreset(p);
+        if (p) {
+          host.cameraController.setMenuCameraPreset(p);
+          const spinBtn = root.querySelector('#dlab-top-spin');
+          if (spinBtn) {
+            spinBtn.classList.remove('active');
+            spinBtn.textContent = lt('topSpinOff');
+          }
+        }
       });
     });
 
@@ -2498,6 +2511,19 @@ export function mountDevApexLab(host: DevHostContext): () => void {
     else if (activeTab === 'vfx-audio') vfxAudioTab.render(bodyEl);
     else if (activeTab === 'socket') socketTab.render(bodyEl);
     else sceneTab.render(bodyEl);
+
+    const autoSpinBtn = root.querySelector('#dlab-top-spin');
+    if (autoSpinBtn) {
+      const spinning = host.cameraController.isMenuAutoRotate();
+      autoSpinBtn.classList.toggle('active', spinning);
+      autoSpinBtn.textContent = spinning ? lt('topSpinOn') : lt('topSpinOff');
+    }
+    const wheelBtn = root.querySelector('#dlab-top-wheel-spin');
+    if (wheelBtn) {
+      const ws = vehicleTab.isWheelSpinning();
+      wheelBtn.classList.toggle('active', ws);
+      wheelBtn.textContent = ws ? lt('topWheelOn') : lt('topWheelOff');
+    }
 
     syncStageHud();
 

@@ -6308,7 +6308,7 @@ body.garage-driving .rotate-hint-banner { display:none !important; }
   #menu-overlay .mob-tab-active > * { flex-shrink:0; }
   .menu-center-bottom { flex:none; }
   .menu-body .mobile-menu-tabs { flex:none; }
-  .garage-cam-bar { display:grid; grid-template-columns:repeat(10,minmax(0,1fr)); gap:2px; }
+  .garage-cam-bar { display:grid; grid-template-columns:repeat(11,minmax(0,1fr)); gap:2px; }
   .garage-cam-btn { padding:1px; white-space:normal; overflow-wrap:anywhere; line-height:1.1; }
 }
 

@@ -106,6 +106,8 @@ export interface GarageCallbacks {
   onCameraPreset: (preset: GarageCameraPreset) => void;
   onToggleAutoRotate: () => boolean;
   isAutoRotate: () => boolean;
+  onToggleWheelSpin: () => boolean;
+  isWheelSpinEnabled: () => boolean;
   onTestDrive: (visual: VehicleVisualLoadout, mech: VehicleMechanicalLoadout, restore?: () => void) => void;
   onRevPreview: () => void;
   onExhaustPreview: () => void;
@@ -319,9 +321,9 @@ export class GarageUI {
     document.body.classList.add('garage-open');
     document.getElementById('menu-overlay')?.setAttribute('inert', '');
     this.callbacks.onOpenChange(true);
-    this.renderAll();
     const cat = CATEGORIES.find((c) => c.id === this.activeCategory);
     if (cat) this.callbacks.onCameraPreset(cat.cam);
+    this.renderAll();
   }
 
   public close(): void {
@@ -359,7 +361,10 @@ export class GarageUI {
     slot: K, value: VehicleVisualLoadout[K], cam?: GarageCameraPreset, triggerRev = false
   ): void {
     this.setPreview({ ...this.getActiveLoadout(), [slot]: value }, this.getActiveMech(), triggerRev);
-    if (cam) this.callbacks.onCameraPreset(cam);
+    if (cam) {
+      this.callbacks.onCameraPreset(cam);
+      this.camBarEl.querySelector('#btn-garage-auto-spin')?.classList.toggle('active', this.callbacks.isAutoRotate());
+    }
     this.renderBody();
   }
 
@@ -435,6 +440,7 @@ export class GarageUI {
         if (firstCat) {
           this.activeCategory = firstCat.id;
           this.callbacks.onCameraPreset(firstCat.cam);
+          this.camBarEl.querySelector('#btn-garage-auto-spin')?.classList.toggle('active', this.callbacks.isAutoRotate());
         }
         this.renderModes();
         this.renderCategoryRail();
@@ -464,6 +470,7 @@ export class GarageUI {
         this.renderCategoryRail();
         this.renderBody();
         this.callbacks.onCameraPreset(cat.cam);
+        this.camBarEl.querySelector('#btn-garage-auto-spin')?.classList.toggle('active', this.callbacks.isAutoRotate());
       });
       this.catRailEl.appendChild(btn);
     }
@@ -858,6 +865,7 @@ export class GarageUI {
           this.bodyEl.scrollTop = 0;
           this.catRailEl.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
           this.callbacks.onCameraPreset(cat.cam);
+        this.camBarEl.querySelector('#btn-garage-auto-spin')?.classList.toggle('active', this.callbacks.isAutoRotate());
         });
         row.append(badge, link);
       }
@@ -898,12 +906,16 @@ export class GarageUI {
       btn.type = 'button';
       btn.className = 'garage-cam-btn';
       label(btn, p.label, t(`cam_${p.id}`));
-      btn.addEventListener('click', () => this.callbacks.onCameraPreset(p.id));
+      btn.addEventListener('click', () => {
+        this.callbacks.onCameraPreset(p.id);
+        this.renderCameraBar();
+      });
       this.camBarEl.appendChild(btn);
     }
 
     const spinBtn = document.createElement('button');
     spinBtn.type = 'button';
+    spinBtn.id = 'btn-garage-auto-spin';
     spinBtn.className = `garage-cam-btn ${this.callbacks.isAutoRotate() ? 'active' : ''}`;
     label(spinBtn, t('garageAutoSpin'), t('cam_spin'));
     spinBtn.addEventListener('click', () => {
@@ -911,6 +923,19 @@ export class GarageUI {
       spinBtn.classList.toggle('active', on);
     });
     this.camBarEl.appendChild(spinBtn);
+
+    const wheelBtn = document.createElement('button');
+    wheelBtn.type = 'button';
+    wheelBtn.id = 'btn-garage-wheel-spin';
+    const wheelsSpinning = this.callbacks.isWheelSpinEnabled();
+    wheelBtn.className = `garage-cam-btn ${wheelsSpinning ? 'active' : ''}`;
+    label(wheelBtn, wheelsSpinning ? t('garageWheelSpinOn') : t('garageWheelSpinOff'), t('cam_wheel'));
+    wheelBtn.addEventListener('click', () => {
+      const on = this.callbacks.onToggleWheelSpin();
+      wheelBtn.classList.toggle('active', on);
+      label(wheelBtn, on ? t('garageWheelSpinOn') : t('garageWheelSpinOff'), t('cam_wheel'));
+    });
+    this.camBarEl.appendChild(wheelBtn);
 
     const revBtn = document.createElement('button');
     revBtn.type = 'button';

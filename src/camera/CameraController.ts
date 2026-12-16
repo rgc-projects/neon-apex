@@ -111,6 +111,7 @@ export class CameraController {
   public setMenuDragging(dragging: boolean): void {
     this.menuDragging = dragging;
     if (dragging) {
+      if (this.garageFocus) this.menuAutoRotate = false;
       this.targetOrbitAngle = null;
       this.targetPitchOffset = null;
     }
@@ -145,6 +146,7 @@ export class CameraController {
   public setGarageFocus(active: boolean): void {
     this.garageFocus = active;
     if (active) {
+      this.menuAutoRotate = false;
       this.targetZoomScale = 0.88;
       this.targetPitchOffset = -0.15;
     } else {
@@ -157,6 +159,7 @@ export class CameraController {
 
   public setMenuCameraPreset(preset: 'front34' | 'rear34' | 'side' | 'low' | 'top' | 'hood'): void {
     if (import.meta.env.DEV) this.studioLocked = false;
+    this.menuAutoRotate = false;
     // Normalize current angle to nearest equivalent radian so camera takes shortest path
     const normalizeTarget = (desired: number): number => {
       const twoPi = Math.PI * 2;

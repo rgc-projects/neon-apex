@@ -174,6 +174,7 @@ export class GameEngine {
   private startRevRpm = 0.18;
   private finishSlowMoTimer = 0;
   private showcaseRevTimer = 0;
+  private garageWheelSpin = false;
   private overrunPopCooldown = 0;
   private elapsed = 0;
   private lastTime = performance.now();
@@ -508,6 +509,11 @@ export class GameEngine {
         return next;
       },
       isAutoRotate: () => this.cameraController.isMenuAutoRotate(),
+      onToggleWheelSpin: () => {
+        this.garageWheelSpin = !this.garageWheelSpin;
+        return this.garageWheelSpin;
+      },
+      isWheelSpinEnabled: () => this.garageWheelSpin,
       onTestDrive: async (visual, mech, restore) => {
         if (!import.meta.env.DEV || this.state !== 'MENU') return;
         this.audio.unlock();
@@ -2141,8 +2147,8 @@ export class GameEngine {
       const revBoost = this.exhaustPreviewTimer > 0 ? 1.05 : clamp(this.showcaseRevTimer / 0.32, 0, 1) * 0.82;
       this.showcaseCar.updateVisuals({
         dt,
-        speed: this.garageUI.isOpen() ? 4 : 14,
-        steerVisual: this.garageUI.isOpen() ? 0.16 : Math.sin(this.elapsed * 0.8) * 0.35,
+        speed: this.garageUI.isOpen() ? (this.garageWheelSpin ? 10 : 0) : 14,
+        steerVisual: this.garageUI.isOpen() ? 0 : Math.sin(this.elapsed * 0.8) * 0.35,
         visualSlipAngle: 0,
         bodyRoll: 0,
         bodyPitch: revBoost > 0 ? -0.024 * revBoost : 0,

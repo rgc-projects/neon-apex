@@ -49,7 +49,7 @@ export type VehicleSubTab = 'aero' | 'wheels' | 'paint' | 'effects' | 'pose';
 export class VehicleLabTab {
   private subTab: VehicleSubTab = 'aero';
   private action: ActionPreset = 'idle';
-  private wheelSpeedKmh = 40;
+  private wheelSpeedKmh = 0;
   private steerNorm = 0;
   private slipDeg = 0;
   private bodyRollDeg = 0;
@@ -186,6 +186,15 @@ export class VehicleLabTab {
     this.host.cameraController.setMenuCameraPreset(this.ensureDraft().exhaustStyle === 'dual-side-exit' ? 'side' : 'rear34');
   }
 
+  public isWheelSpinning(): boolean {
+    return this.wheelSpeedKmh > 0.5;
+  }
+
+  public toggleWheelSpin(): boolean {
+    this.wheelSpeedKmh = this.wheelSpeedKmh > 0.5 ? 0 : 36;
+    return this.wheelSpeedKmh > 0.5;
+  }
+
   public applyExternalPose(preset: ActionPreset): void {
     this.setActionPreset(preset);
   }
@@ -193,8 +202,8 @@ export class VehicleLabTab {
   private setActionPreset(preset: ActionPreset): void {
     this.action = preset;
     if (preset === 'idle') {
-      this.wheelSpeedKmh = 25;
-      this.steerNorm = 0.14;
+      this.wheelSpeedKmh = 0;
+      this.steerNorm = 0;
       this.slipDeg = 0;
       this.bodyRollDeg = 0;
       this.bodyPitchDeg = 0;
