@@ -1833,7 +1833,7 @@ export class GameEngine {
     this.startRevRpm = 0.16;
     this.finishSlowMoTimer = 0;
 
-    // Personal Best Ghost Car: async load for short circuits & all solo sector/license runs (non-blocking)
+    // Personal Best Ghost Car: only in Solo Sector Time Trial / License runs (never cluttering 6-car AI grids)
     this.ghostRecorder.reset();
     this.ghostPlayer = null;
     if (!this.ghostVisual) {
@@ -1842,7 +1842,7 @@ export class GameEngine {
     }
     this.ghostVisual.root.visible = false;
     const showGhost = settingsManager.settings.controls.showGhost ?? true;
-    const ghostEligible = !isFreeSolo && showGhost && (isSoloSector || this.spline.totalLength <= 6500);
+    const ghostEligible = !isFreeSolo && showGhost && isSoloSector;
     const token = ++this.ghostLoadToken;
     if (ghostEligible) {
       const ghostKey: GhostRecordKey = {
@@ -1872,10 +1872,12 @@ export class GameEngine {
         if (this.state !== 'COUNTDOWN' && this.state !== 'RACING') return;
         this.ghostPlayer = new GhostPlayer(rec);
         if (this.ghostVisual) {
-          this.ghostVisual.root.visible = true;
+          this.ghostVisual.setCarModel(rec.carId || rawPlayerSpec.id);
           this.ghostPlayer.sampleAt(0, this._ghostPos, this._ghostQuat);
           this.ghostVisual.root.position.copy(this._ghostPos);
           this.ghostVisual.root.quaternion.copy(this._ghostQuat);
+          // Stay faded out on the starting grid (distance=0) until ghost separates > 5m
+          this.ghostVisual.update(0, 0);
         }
         this.hud.pushCallout(t('hudGhostActive'), 'cyan');
       });
@@ -2622,10 +2624,14 @@ export class GameEngine {
       if (this.ghostPlayer && this.ghostVisual) {
         const allowGhost = settingsManager.settings.controls.showGhost ?? true;
         const active = allowGhost && this.ghostPlayer.sampleAt(player.raceTime, this._ghostPos, this._ghostQuat);
-        this.ghostVisual.root.visible = active;
         if (active) {
           this.ghostVisual.root.position.copy(this._ghostPos);
           this.ghostVisual.root.quaternion.copy(this._ghostQuat);
+          const distToCar = player.worldPos.distanceTo(this._ghostPos);
+          const distToCam = this.cameraController.camera.position.distanceTo(this._ghostPos);
+          this.ghostVisual.update(player.raceTime, Math.min(distToCar, distToCam));
+        } else {
+          this.ghostVisual.root.visible = false;
         }
       }
     }

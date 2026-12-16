@@ -1,6 +1,9 @@
 import * as THREE from 'three';
+import { CAR_SPECS } from '../config/cars';
 import { CURRENT_RULESET, makeRecordKey, RecordKeyParts, RecordView } from '../records/RecordsManager';
 import { RaceMode, RulesetVersion, TrackDirection } from '../types';
+import { getModelMountProfile } from '../vehicle/ModelMountProfiles';
+import { supercarAssets } from '../vehicle/SupercarLoader';
 
 export interface GhostSample {
   t: number;
@@ -382,57 +385,198 @@ export class GhostPlayer {
 }
 
 /**
- * Ultra-lightweight holographic Ghost Car mesh (~4 draw calls, zero GLB clone cost on mobile!).
+ * AAA Two-Pass Fresnel Holographic Ghost Car (Gran Turismo / Forza Horizon / Trackmania style):
+ * - Reuses the real cached GLB supercar BufferGeometries (zero extra GPU geometry VRAM!)
+ * - Pass 1 (depth pre-pass, colorWrite=false) prevents internal mesh transparency sorting glitches
+ * - Pass 2 (view-space Fresnel rim + subtle scanlines, NormalBlending so Bloom never blows out to white)
+ * - Smooth proximity fade (< 5m invisible -> 14m full opacity) so it NEVER clips your car at the start line or while overtaking!
  */
 export class GhostCarVisual {
   public readonly root = new THREE.Group();
-  private readonly disposables: (THREE.BufferGeometry | THREE.Material)[] = [];
+  private readonly shellSlot = new THREE.Group();
+  private readonly depthMat: THREE.MeshBasicMaterial;
+  private readonly holoMat: THREE.ShaderMaterial;
+  private readonly fallbackDisposables: THREE.BufferGeometry[] = [];
+  private activeCarId = '';
+  private loadSeq = 0;
 
   constructor() {
-    const hullMat = new THREE.MeshBasicMaterial({
-      color: 0x00f2ff,
-      transparent: true,
-      opacity: 0.28,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const wireMat = new THREE.MeshBasicMaterial({
-      color: 0x7ef9ff,
-      transparent: true,
-      opacity: 0.55,
-      wireframe: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const tailMat = new THREE.MeshBasicMaterial({
-      color: 0xff2a9d,
-      transparent: true,
-      opacity: 0.72,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
+    this.depthMat = new THREE.MeshBasicMaterial({
+      colorWrite: false,
+      depthWrite: true,
+      depthTest: true,
+      side: THREE.FrontSide,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
     });
 
-    const bodyGeo = new THREE.BoxGeometry(2.1, 0.52, 4.6);
-    const body = new THREE.Mesh(bodyGeo, hullMat);
-    body.position.set(0, 0.52, 0);
+    this.holoMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      depthFunc: THREE.LessEqualDepth,
+      blending: THREE.NormalBlending,
+      side: THREE.FrontSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uFade: { value: 0 },
+        uCoreColor: { value: new THREE.Color(0x0d5c82) },
+        uRimColor: { value: new THREE.Color(0x56f7ff) },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vNormalView;
+        varying vec3 vViewDir;
+        varying float vWorldY;
+        void main() {
+          vec4 worldPos = modelMatrix * vec4(position, 1.0);
+          vec4 mvPos = viewMatrix * worldPos;
+          vNormalView = normalize(normalMatrix * normal);
+          vViewDir = normalize(-mvPos.xyz);
+          vWorldY = worldPos.y;
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uFade;
+        uniform vec3 uCoreColor;
+        uniform vec3 uRimColor;
+        varying vec3 vNormalView;
+        varying vec3 vViewDir;
+        varying float vWorldY;
+        void main() {
+          if (uFade <= 0.005) discard;
+          float ndv = clamp(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.0, 1.0);
+          float fresnel = pow(1.0 - ndv, 2.0);
+          float scan = 0.90 + 0.10 * sin(vWorldY * 36.0 - uTime * 4.2);
+          vec3 col = mix(uCoreColor, uRimColor, clamp(fresnel * 1.25, 0.0, 1.0)) * scan;
+          float alpha = clamp(0.16 + fresnel * 0.72, 0.0, 0.84) * uFade;
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+    });
 
-    const bodyWire = new THREE.Mesh(bodyGeo, wireMat);
-    bodyWire.position.copy(body.position);
-
-    const cabinGeo = new THREE.BoxGeometry(1.52, 0.44, 2.05);
-    const cabin = new THREE.Mesh(cabinGeo, hullMat);
-    cabin.position.set(0, 0.94, 0.12);
-
-    const tailGeo = new THREE.BoxGeometry(1.86, 0.14, 0.12);
-    const tail = new THREE.Mesh(tailGeo, tailMat);
-    tail.position.set(0, 0.74, 2.34);
-
-    this.root.add(body, bodyWire, cabin, tail);
+    this.root.add(this.shellSlot);
+    this.mountFallbackShell();
     this.root.visible = false;
-    this.disposables.push(hullMat, wireMat, tailMat, bodyGeo, cabinGeo, tailGeo);
+  }
+
+  private clearShell(): void {
+    this.shellSlot.clear();
+    for (const g of this.fallbackDisposables) g.dispose();
+    this.fallbackDisposables.length = 0;
+  }
+
+  private mountFallbackShell(): void {
+    this.clearShell();
+    // Sleek low-profile coupe silhouette (only shown transiently before GLB resolves)
+    const hull = new THREE.BoxGeometry(1.96, 0.44, 4.45);
+    const cabin = new THREE.BoxGeometry(1.38, 0.36, 1.9);
+    this.fallbackDisposables.push(hull, cabin);
+
+    const makePair = (geo: THREE.BufferGeometry, y: number, z: number) => {
+      const depthMesh = new THREE.Mesh(geo, this.depthMat);
+      depthMesh.position.set(0, y, z);
+      depthMesh.renderOrder = 20;
+      const holoMesh = new THREE.Mesh(geo, this.holoMat);
+      holoMesh.position.set(0, y, z);
+      holoMesh.renderOrder = 21;
+      this.shellSlot.add(depthMesh, holoMesh);
+    };
+    makePair(hull, 0.48, 0);
+    makePair(cabin, 0.86, 0.14);
+  }
+
+  private mountTemplate(template: THREE.Group, modelFile: string): void {
+    this.clearShell();
+    const profile = getModelMountProfile(modelFile);
+
+    // Measure aligned template bounds identically to CarModel so tires kiss asphalt
+    const probe = template.clone(true);
+    const wrapper = new THREE.Group();
+    probe.rotation.y = profile.rotY;
+    probe.scale.setScalar(profile.scale);
+    wrapper.add(probe);
+    wrapper.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(probe);
+    if (!bounds.isEmpty()) {
+      const cx = (bounds.min.x + bounds.max.x) * 0.5;
+      const cz = (bounds.min.z + bounds.max.z) * 0.5;
+      wrapper.position.set(-cx, -bounds.min.y, profile.centerZOffset - cz);
+      wrapper.updateMatrixWorld(true);
+    }
+
+    const depthRoot = new THREE.Group();
+    const holoRoot = new THREE.Group();
+    const mat4 = new THREE.Matrix4();
+
+    probe.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
+      const name = obj.name.toLowerCase();
+      if (name.includes('shadow_plane') || name.includes('shadow')) return;
+
+      // Bake each sub-mesh's local-to-car matrix into a lightweight shell mesh sharing the cached BufferGeometry
+      mat4.copy(obj.matrixWorld);
+      const dMesh = new THREE.Mesh(obj.geometry, this.depthMat);
+      dMesh.matrixAutoUpdate = false;
+      dMesh.matrix.copy(mat4);
+      dMesh.frustumCulled = false;
+      dMesh.renderOrder = 20;
+      depthRoot.add(dMesh);
+
+      const hMesh = new THREE.Mesh(obj.geometry, this.holoMat);
+      hMesh.matrixAutoUpdate = false;
+      hMesh.matrix.copy(mat4);
+      hMesh.frustumCulled = false;
+      hMesh.renderOrder = 21;
+      holoRoot.add(hMesh);
+    });
+
+    this.shellSlot.add(depthRoot, holoRoot);
+  }
+
+  public setCarModel(carId: string): void {
+    const spec = CAR_SPECS.find((c) => c.id === carId) ?? CAR_SPECS[0];
+    if (!spec || this.activeCarId === spec.id) return;
+    this.activeCarId = spec.id;
+    const seq = ++this.loadSeq;
+
+    const cached = supercarAssets.getCachedSync(spec.modelFile);
+    if (cached) {
+      this.mountTemplate(cached, spec.modelFile);
+      return;
+    }
+    void supercarAssets
+      .loadModel(spec.modelFile)
+      .then((tpl) => {
+        if (seq !== this.loadSeq) return;
+        this.mountTemplate(tpl, spec.modelFile);
+      })
+      .catch(() => {
+        // Keep sleek fallback shell
+      });
+  }
+
+  /**
+   * Update hologram animation and smooth proximity fade so ghost NEVER clips the player car or camera.
+   * Returns whether the ghost should remain visible this frame.
+   */
+  public update(timeSec: number, minDistanceMeters: number): boolean {
+    const fadeStart = 5.0;
+    const fadeFull = 14.5;
+    const t = Math.max(0, Math.min(1, (minDistanceMeters - fadeStart) / (fadeFull - fadeStart)));
+    const smooth = t * t * (3 - 2 * t);
+    this.holoMat.uniforms.uTime.value = timeSec;
+    this.holoMat.uniforms.uFade.value = smooth;
+    this.root.visible = smooth > 0.01;
+    return this.root.visible;
   }
 
   public dispose(): void {
-    this.disposables.forEach((d) => d.dispose());
+    this.loadSeq++;
+    this.clearShell();
+    this.depthMat.dispose();
+    this.holoMat.dispose();
   }
 }
