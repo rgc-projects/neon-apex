@@ -8,6 +8,7 @@ import { performanceManager } from '../progression/PerformanceManager';
 import { liveProfile } from '../progression/ProfileRepository';
 import { createDefaultLoadout, type CarId } from '../progression/VehicleVisualLoadout';
 import { createDefaultMechanicalLoadout } from '../progression/VehicleMechanicalLoadout';
+import { uiIcon } from './components/UiIcons';
 
 type DealerFilter = 'all' | 'unowned' | PerformanceClass;
 
@@ -38,11 +39,13 @@ export interface DealershipCallbacks {
   onNotify?: (msg: string) => void;
 }
 
+/**
+ * Dedicated 3D Car Dealership Showroom integrated below the Unified Global Nav Shell (`#app-shell-bar`).
+ */
 export class DealershipUI {
   private readonly root: HTMLDivElement;
   private readonly countBadgeEl: HTMLElement;
   private readonly filterRowEl: HTMLElement;
-  private readonly crPillEl: HTMLElement;
   private readonly specCardEl: HTMLElement;
   private readonly stripEl: HTMLElement;
 
@@ -55,20 +58,13 @@ export class DealershipUI {
     this.root = document.createElement('div');
     this.root.id = 'dealership-overlay';
     this.root.className = 'dealership-overlay hidden';
-    this.root.setAttribute('role', 'dialog');
-    this.root.setAttribute('aria-modal', 'true');
+    this.root.setAttribute('role', 'region');
+    this.root.setAttribute('aria-label', 'Car Dealership');
     this.root.innerHTML = `
-      <header class="dealer-topbar">
-        <div class="dealer-top-left">
-          <button id="btn-dealer-close" class="dealer-back-btn" type="button">← <span data-dealer-back></span></button>
-          <div class="dealer-title-wrap">
-            <h2 class="dealer-title" data-dealer-title></h2>
-            <span id="dealer-count-badge" class="dealer-count-badge"></span>
-          </div>
-        </div>
+      <div class="dealer-subbar">
         <div id="dealer-filter-row" class="dealer-filter-row" role="tablist"></div>
-        <span id="dealer-cr-pill" class="menu-cr-pill">💰 80,000 CR</span>
-      </header>
+        <span id="dealer-count-badge" class="dealer-count-badge"></span>
+      </div>
       <div class="dealer-stage-mid">
         <aside id="dealer-spec-card" class="dealer-spec-card glass-panel"></aside>
       </div>
@@ -80,11 +76,8 @@ export class DealershipUI {
 
     this.countBadgeEl = this.root.querySelector('#dealer-count-badge')!;
     this.filterRowEl = this.root.querySelector('#dealer-filter-row')!;
-    this.crPillEl = this.root.querySelector('#dealer-cr-pill')!;
     this.specCardEl = this.root.querySelector('#dealer-spec-card')!;
     this.stripEl = this.root.querySelector('#dealer-car-strip')!;
-
-    this.root.querySelector('#btn-dealer-close')!.addEventListener('click', () => this.close(true));
 
     currencyManager.subscribe(() => {
       if (this.openState) this.render();
@@ -110,7 +103,6 @@ export class DealershipUI {
   public open(initialCarIndex?: number): void {
     const curIdx = this.callbacks.getSelectedCarIndex();
     this.returnCarIndex = curIdx;
-    // If opening Dealership directly and player has unowned cars, default focus to first unowned car so shop shines immediately!
     if (initialCarIndex !== undefined && initialCarIndex >= 0 && initialCarIndex < CAR_SPECS.length) {
       this.browsingIndex = initialCarIndex;
     } else {
@@ -128,18 +120,18 @@ export class DealershipUI {
     this.render();
   }
 
-  public close(restoreOwnedIfUnowned = true): void {
+  /**
+   * Closes Dealership. When `restoreReturnCar` is true, always restores the player's
+   * previously active car if they only browsed without clicking "Drive This" or purchasing.
+   */
+  public close(restoreReturnCar = true): void {
     if (!this.openState) return;
     this.openState = false;
     this.root.classList.add('hidden');
     document.body.classList.remove('dealership-open');
     this.callbacks.onOpenChange(false);
-    if (restoreOwnedIfUnowned) {
-      const curCar = CAR_SPECS[this.browsingIndex];
-      const owned = liveProfile ? liveProfile.isCarOwned(curCar.id) : true;
-      if (!owned) {
-        this.callbacks.onPreviewCar(this.returnCarIndex);
-      }
+    if (restoreReturnCar && this.browsingIndex !== this.returnCarIndex) {
+      this.callbacks.onPreviewCar(this.returnCarIndex);
     }
   }
 
@@ -152,17 +144,8 @@ export class DealershipUI {
   }
 
   private render(): void {
-    const backEl = this.root.querySelector('[data-dealer-back]');
-    if (backEl) backEl.textContent = t('dealerBack');
-    const titleEl = this.root.querySelector('[data-dealer-title]');
-    if (titleEl) titleEl.textContent = `🛒 ${t('dealerTitle')}`;
-
     const ownedCount = CAR_SPECS.filter((c) => this.isOwned(c.id)).length;
     this.countBadgeEl.textContent = t('dealerOwnedCount', { own: ownedCount, total: CAR_SPECS.length });
-
-    const bal = currencyManager.getBalance();
-    this.crPillEl.textContent = `💰 ${formatCreditsCompact(bal, i18n.isZh)}`;
-    this.crPillEl.title = formatCredits(bal);
 
     this.renderFilters();
     this.renderSpecCard();
@@ -227,7 +210,7 @@ export class DealershipUI {
     const kmh = Math.round(activeEval.effectiveSpec.maxSpeed * 3.6);
 
     const progressHtml = owned
-      ? `<div class="dealer-owned-banner">✓ ${entry.freeStarter ? t('shopStarterTag') : t('shopOwnedTag')} · ${
+      ? `<div class="dealer-owned-banner">${uiIcon('check', 13)} ${entry.freeStarter ? t('shopStarterTag') : t('shopOwnedTag')} · ${
           activeEval.pi !== stockEval.pi
             ? t('rankPromoted', {
                 from: `${stockEval.carClass} ${stockEval.pi}`,
@@ -240,7 +223,7 @@ export class DealershipUI {
           return `
             <div class="car-shop-progress ${canAfford ? 'ready' : ''}">
               <div class="car-shop-prog-head">
-                <span>${canAfford ? '🔓 ' + t('shopProgressReady') : '🔒 ' + t('shopProgressNeed', { need: formatCredits(entry.price - bal) })}</span>
+                <span class="ico-inline">${canAfford ? uiIcon('unlock', 12) : uiIcon('lock', 12)} ${canAfford ? t('shopProgressReady') : t('shopProgressNeed', { need: formatCredits(entry.price - bal) })}</span>
                 <span class="mono">${pct}%</span>
               </div>
               <div class="car-shop-prog-track"><div class="car-shop-prog-fill" style="width:${pct}%"></div></div>
@@ -276,16 +259,16 @@ export class DealershipUI {
         ${statBar(t('statNitro'), activeEval.ratings.nitro)}
       </div>
       <div class="dealer-util-row">
-        <button id="btn-dealer-rev" class="dealer-util-btn" type="button">🔥 ${t('dealerRev')}</button>
-        <button id="btn-dealer-drive" class="dealer-util-btn" type="button">🏁 ${t('dealerTestDrive')}</button>
+        <button id="btn-dealer-rev" class="dealer-util-btn" type="button">${uiIcon('flame', 14)} ${t('dealerRev')}</button>
+        <button id="btn-dealer-drive" class="dealer-util-btn" type="button">${uiIcon('flag', 14)} ${t('dealerTestDrive')}</button>
       </div>
       <div class="dealer-primary-row">
         ${
           owned
-            ? `<button id="btn-dealer-equip" class="dealer-cta owned" type="button">🏎 ${t('dealerDriveThis')}</button>
-               <button id="btn-dealer-garage" class="dealer-cta secondary" type="button">🎨 ${t('btnCustomizeCar')}</button>`
+            ? `<button id="btn-dealer-equip" class="dealer-cta owned" type="button">${uiIcon('play', 14)} ${t('dealerDriveThis')}</button>
+               <button id="btn-dealer-garage" class="dealer-cta secondary" type="button">${uiIcon('wrench', 14)} ${t('btnCustomizeCar')}</button>`
             : `<button id="btn-dealer-buy" class="dealer-cta ${canAfford ? 'buy' : 'locked'}" type="button">
-                 ${canAfford ? '🔓' : '🔒'} ${t('dealerBuyCta', { price: formatCredits(entry.price) })}
+                 ${canAfford ? uiIcon('unlock', 14) : uiIcon('lock', 14)} ${t('dealerBuyCta', { price: formatCredits(entry.price) })}
                </button>`
         }
       </div>
@@ -345,7 +328,7 @@ export class DealershipUI {
         <div class="dealer-card-top">
           <span class="car-rank-pill" data-rank="${dispEval.carClass}">${dispEval.carClass} ${dispEval.pi}</span>
           <span class="car-shop-tag ${owned ? 'owned' : canBuy ? 'can-buy' : 'locked'}">
-            ${owned ? (entry.freeStarter ? '★ ' + t('shopStarterTag') : '✓ ' + t('shopOwnedTag')) : `${canBuy ? '🔓' : '🔒'} ${formatCreditsCompact(entry.price, i18n.isZh)}`}
+            ${owned ? (entry.freeStarter ? t('shopStarterTag') : t('shopOwnedTag')) : `${formatCreditsCompact(entry.price, i18n.isZh)}`}
           </span>
         </div>
         <img class="dealer-card-img" src="${import.meta.env.BASE_URL}images/cars/${car.id}.webp" alt="" />

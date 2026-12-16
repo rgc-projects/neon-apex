@@ -50,6 +50,7 @@ import { buildMatchedAIGrid } from '../ai/AILoadoutMatcher';
 import { CameraController } from '../camera/CameraController';
 import { AudioEngine } from '../audio/AudioEngine';
 import { HUD } from '../ui/HUD';
+import { AppShellNav, type ShellPage } from '../ui/AppShellNav';
 import { DealershipUI } from '../ui/DealershipUI';
 import { GarageUI } from '../ui/GarageUI';
 import { MenuUI } from '../ui/MenuUI';
@@ -105,6 +106,7 @@ export class GameEngine {
   private readonly audio = new AudioEngine();
   private readonly speedLines: SpeedLinesOverlay;
   private readonly hud = new HUD();
+  private readonly appShell: AppShellNav;
   private readonly menuUI: MenuUI;
   private readonly dealershipUI?: DealershipUI;
   private readonly garageUI?: GarageUI;
@@ -417,6 +419,15 @@ export class GameEngine {
       this.syncPauseHyperNitroLabel();
     });
 
+    // Wire Persistent Global Navigation Shell
+    this.appShell = new AppShellNav({
+      onNavigate: (page) => this.navigateToShellPage(page),
+      onOpenSettings: () => {
+        this.audio.unlock();
+        this.settingsUI.open('graphics');
+      },
+    });
+
     // Wire UI
     this.menuUI = new MenuUI({
       onSelectCar: (idx) => {
@@ -491,14 +502,15 @@ export class GameEngine {
         this.settingsUI.open('graphics');
       },
       onOpenGarage: () => {
-        this.audio.unlock();
-        this.dealershipUI?.close(false);
-        this.garageUI?.open();
+        this.navigateToShellPage('customize');
       },
       onOpenDealership: () => {
-        this.audio.unlock();
-        this.garageUI?.close();
-        this.dealershipUI?.open();
+        this.navigateToShellPage('dealership');
+      },
+      onSubPageChange: (page) => {
+        if (!this.dealershipUI?.isOpen() && !this.garageUI?.isOpen()) {
+          this.appShell.setActivePage(page);
+        }
       },
       onCarPurchased: () => {
         this.audio.unlock();
@@ -506,6 +518,7 @@ export class GameEngine {
         this.showcaseRevTimer = 0.56;
         this.showcaseCar?.triggerBackfire(0.45);
         this.garageUI?.syncExternalCarChange();
+        this.appShell.syncDynamicBadges();
       },
       onToggleLang: () => {
         this.audio.unlock();
@@ -544,7 +557,7 @@ export class GameEngine {
         cosmeticManager.setActiveCarId(CAR_SPECS[idx].id);
         this.menuUI.selectCarExternal(idx);
         this.rebuildShowcaseCar();
-        this.garageUI?.open();
+        this.navigateToShellPage('customize');
       },
       onRevPreview: () => {
         this.audio.unlock();
@@ -590,13 +603,19 @@ export class GameEngine {
         document.getElementById('app')!.append(bar);
       },
       onOpenChange: (open) => {
-        this.menuUI.setVisible(!open);
+        this.menuUI.setVisible(!open && !this.garageUI?.isOpen());
         this.frameGarage(false);
         if (open) {
+          this.appShell.setActivePage('dealership');
           this.showroomStage.setMode('bay');
           if (this.showcaseCar) this.showcaseCar.root.rotation.y = 0.35;
-        } else if (!this.garageUI?.isOpen() && !(import.meta.env.DEV && document.body.classList.contains('devlab-open'))) {
-          this.showroomStage.setMode('track');
+        } else {
+          if (!this.garageUI?.isOpen()) {
+            this.appShell.setActivePage('lobby');
+            if (!(import.meta.env.DEV && document.body.classList.contains('devlab-open'))) {
+              this.showroomStage.setMode('track');
+            }
+          }
         }
       },
       onNotify: (msg) => {
@@ -722,13 +741,20 @@ export class GameEngine {
           this.exhaustPreviewTimer = 0;
           this.particles.clear();
         }
+        this.menuUI.setVisible(!open && !this.dealershipUI?.isOpen());
         this.cameraController.setGarageFocus(open);
         this.frameGarage(open);
         if (open) {
+          this.appShell.setActivePage('customize');
           this.showroomStage.setMode(this.garageBackdropPref);
           if (this.showcaseCar) this.showcaseCar.root.rotation.y = 0;
-        } else if (!(import.meta.env.DEV && document.body.classList.contains('devlab-open'))) {
-          this.showroomStage.setMode('track');
+        } else {
+          if (!this.dealershipUI?.isOpen()) {
+            this.appShell.setActivePage('lobby');
+            if (!(import.meta.env.DEV && document.body.classList.contains('devlab-open'))) {
+              this.showroomStage.setMode('track');
+            }
+          }
         }
       },
       onRequestBuyCar: (carId) => {
@@ -1811,6 +1837,8 @@ export class GameEngine {
     this.cameraController.snapMenuShowcase(this.showcaseOrigin, this.showcaseGroup.quaternion);
     this.sceneryBuild?.update(0, 0, this.cameraController.camera.position);
     this.frameGarage(false);
+    this.appShell.setVisible(true);
+    this.appShell.setActivePage('lobby');
     this.menuUI.setVisible(true);
     this.hud.setVisible(false);
     this.hud.showCountdown(null);
@@ -1828,6 +1856,43 @@ export class GameEngine {
       this.garageDriveDraft = undefined;
       restore?.();
       this.garageUI?.suspendForDrive(false);
+    }
+  }
+
+  private navigateToShellPage(page: ShellPage): void {
+    if (this.state !== 'MENU') return;
+    this.audio.unlock();
+    if (page !== 'dealership' && this.dealershipUI?.isOpen()) {
+      this.dealershipUI.close(true);
+    }
+    if (page !== 'customize' && this.garageUI?.isOpen()) {
+      this.garageUI.close();
+    }
+    if (page === 'lobby') {
+      this.menuUI.setVisible(true);
+      this.menuUI.closeAllSubPages(false);
+      this.appShell.setActivePage('lobby');
+    } else if (page === 'tracks') {
+      this.menuUI.setVisible(true);
+      this.menuUI.openTrackAtlas();
+      this.appShell.setActivePage('tracks');
+    } else if (page === 'garage') {
+      this.menuUI.setVisible(true);
+      this.menuUI.openMyGarage();
+      this.appShell.setActivePage('garage');
+    } else if (page === 'achievements') {
+      this.menuUI.setVisible(true);
+      this.menuUI.openAchievements();
+      this.appShell.setActivePage('achievements');
+    } else if (page === 'dealership') {
+      this.menuUI.closeAllSubPages(false);
+      this.dealershipUI?.open();
+      this.appShell.setActivePage('dealership');
+    } else if (page === 'customize') {
+      this.menuUI.closeAllSubPages(false);
+      this.menuUI.setVisible(false);
+      this.garageUI?.open();
+      this.appShell.setActivePage('customize');
     }
   }
 
@@ -1856,6 +1921,7 @@ export class GameEngine {
     this.settlementId = 'run_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,10);
     this.garageUI?.close();
     this.dealershipUI?.close(false);
+    this.appShell.setVisible(false);
     this.cameraController.camera.clearViewOffset();
     this.showroomStage.setMode('track');
     document.body.classList.add('in-race');

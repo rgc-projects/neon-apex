@@ -65,11 +65,15 @@ body.devlab-pg-drawer-open #hud-overlay .hud-bottom-left {
   pointer-events: none !important;
 }
 
+body.devlab-open .app-shell-bar {
+  display: none !important;
+}
+
 #dev-apex-lab-pill {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  top: calc(56px + env(safe-area-inset-top));
+  top: calc(var(--shell-h, 52px) + env(safe-area-inset-top) + 8px);
   z-index: 9400;
   display: inline-flex;
   align-items: center;
@@ -104,6 +108,7 @@ body:has(#achievements-modal:not(.hidden)) #dev-apex-lab-pill,
 body:has(#car-shop-modal:not(.hidden)) #dev-apex-lab-pill,
 body.garage-open #dev-apex-lab-pill,
 body.dealership-open #dev-apex-lab-pill,
+body.shell-subpage #dev-apex-lab-pill,
 #dev-apex-lab-pill:disabled,
 body.devlab-open #dev-apex-lab-pill,
 body.devlab-driving #dev-apex-lab-pill {

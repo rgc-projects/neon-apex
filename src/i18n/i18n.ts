@@ -792,6 +792,13 @@ const ZH = {
   dealerDriveThis: '设为出战',
   dealerBuyCta: '购入超跑 · {price}',
   dealerEmptyFilter: '当前筛选条件下暂无车型（已全部收集！）',
+  shellLobby: '大厅',
+  shellTracks: '赛道',
+  shellBackLobby: '返回大厅',
+  shellAllRoutesCta: '全部 {n} 条赛道 · 点击选图',
+  shellWorldsCount: '{worlds} 大世界 · {routes} 条赛道',
+  garageSwitchCar: '切换车辆',
+  garageOwnedShort: '已入库',
 } as const;
 
 export type I18nKey = keyof typeof ZH;
@@ -1584,6 +1591,13 @@ const EN: Record<I18nKey, string> = {
   dealerDriveThis: 'Drive This Car',
   dealerBuyCta: 'Purchase · {price}',
   dealerEmptyFilter: 'No vehicles in this filter (All collected!)',
+  shellLobby: 'Lobby',
+  shellTracks: 'Tracks',
+  shellBackLobby: 'Lobby',
+  shellAllRoutesCta: 'All {n} Routes · Browse',
+  shellWorldsCount: '{worlds} Worlds · {routes} Routes',
+  garageSwitchCar: 'Switch Vehicle',
+  garageOwnedShort: 'Owned',
 };
 
 const CAR_EN_DESC: Record<string, { subtitle: string; desc: string }> = {

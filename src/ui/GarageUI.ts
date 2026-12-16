@@ -1,5 +1,5 @@
-import { createVehicleSelectorCard } from './components/VehicleSelectorCard';
 import { liveryControls, paintChannel, presetCards } from './components/LiveryControls';
+import { uiIcon, type UiIconName } from './components/UiIcons';
 import { VehiclePerformanceStrip } from './components/VehiclePerformanceStrip';
 import { performanceManager } from '../progression/PerformanceManager';
 import {
@@ -131,9 +131,8 @@ export interface GarageCallbacks {
  */
 export class GarageUI {
   private readonly root: HTMLElement;
-  private readonly carPillsEl: HTMLElement;
-  private readonly titleEl: HTMLElement;
-  private readonly crPillEl: HTMLElement;
+  private readonly carSwitchHostEl: HTMLElement;
+  private readonly carDropdownEl: HTMLElement;
   private readonly modeRowEl: HTMLElement;
   private readonly catRailEl: HTMLElement;
   private readonly bodyEl: HTMLElement;
@@ -141,11 +140,12 @@ export class GarageUI {
   private readonly buyBtn: HTMLButtonElement;
   private readonly undoBtn: HTMLButtonElement;
   private readonly driveBtn: HTMLButtonElement;
+  private readonly shareBtn: HTMLButtonElement;
   private readonly camBarEl: HTMLElement;
   private readonly resetBtn: HTMLButtonElement;
-  private readonly closeBtn: HTMLButtonElement;
 
   private openState = false;
+  private carMenuOpen = false;
   private toast = document.createElement('div');
   private toastTimer = 0;
   private activeMode: WorkshopMode = 'performance';
@@ -161,28 +161,18 @@ export class GarageUI {
       this.root = document.createElement('div');
       this.root.id = 'garage-overlay';
       this.root.className = 'garage-overlay hidden';
-      this.root.setAttribute('role', 'dialog');
-      this.root.setAttribute('aria-modal', 'false');
+      this.root.setAttribute('role', 'region');
+      this.root.setAttribute('aria-label', 'Customization Workshop');
       document.getElementById('app')?.appendChild(this.root);
     }
 
     this.root.innerHTML = `
       <aside class="garage-drawer garage-v2-drawer">
-        <div class="garage-header">
-          <div class="garage-title-wrap">
-            <span class="accent-bar"></span>
-            <div>
-              <div id="garage-car-title" class="garage-car-title"></div>
-              <div class="garage-sub" data-i18n="garageSubtitle"></div>
-            </div>
-          </div>
-          <div class="garage-head-actions">
-            <span id="garage-cr-pill" class="garage-cr-pill"></span>
-            <button id="btn-garage-reset" class="garage-icon-btn" type="button" data-i18n="garageReset"></button>
-            <button id="btn-garage-close" class="garage-close-btn" type="button">✕</button>
-          </div>
+        <div class="garage-v3-carbar">
+          <div id="garage-car-switcher" class="garage-car-switcher"></div>
+          <button id="btn-garage-reset" class="garage-icon-btn garage-reset-btn" type="button" data-i18n="garageReset"></button>
         </div>
-        <div id="garage-car-pills" class="garage-car-pills"></div>
+        <div id="garage-car-dropdown" class="garage-car-dropdown hidden" role="listbox"></div>
         <div id="garage-tabs" class="garage-tabs garage-v2-modes" role="tablist"></div>
         <div class="garage-v2-workspace">
           <nav id="garage-cat-rail" class="garage-cat-rail"></nav>
@@ -190,19 +180,21 @@ export class GarageUI {
         </div>
       </aside>
       <div class="garage-stage-top">
-        <div id="garage-perf-strip"></div>
-        <div class="garage-actions">
-          <button id="btn-garage-buy-preview" type="button"></button>
-          <button id="btn-garage-revert-preview" type="button"></button>
-          <button id="btn-garage-test-drive" type="button"></button>
+        <div class="garage-telemetry-bar">
+          <div id="garage-perf-strip"></div>
+          <div class="garage-actions">
+            <button id="btn-garage-buy-preview" type="button"></button>
+            <button id="btn-garage-revert-preview" type="button"></button>
+            <button id="btn-garage-test-drive" type="button"></button>
+            <button id="btn-garage-share" type="button"></button>
+          </div>
         </div>
       </div>
       <div id="garage-cam-bar" class="garage-cam-bar"></div>
     `;
 
-    this.carPillsEl = this.root.querySelector('#garage-car-pills')!;
-    this.titleEl = this.root.querySelector('#garage-car-title')!;
-    this.crPillEl = this.root.querySelector('#garage-cr-pill')!;
+    this.carSwitchHostEl = this.root.querySelector('#garage-car-switcher')!;
+    this.carDropdownEl = this.root.querySelector('#garage-car-dropdown')!;
     this.modeRowEl = this.root.querySelector('#garage-tabs')!;
     this.catRailEl = this.root.querySelector('#garage-cat-rail')!;
     this.bodyEl = this.root.querySelector('#garage-body')!;
@@ -210,14 +202,20 @@ export class GarageUI {
     this.buyBtn = this.root.querySelector('#btn-garage-buy-preview')!;
     this.undoBtn = this.root.querySelector('#btn-garage-revert-preview')!;
     this.driveBtn = this.root.querySelector('#btn-garage-test-drive')!;
+    this.shareBtn = this.root.querySelector('#btn-garage-share')!;
     this.camBarEl = this.root.querySelector('#garage-cam-bar')!;
     this.resetBtn = this.root.querySelector('#btn-garage-reset') as HTMLButtonElement;
-    this.closeBtn = this.root.querySelector('#btn-garage-close') as HTMLButtonElement;
     this.toast.className = 'garage-toast hidden';
     this.toast.setAttribute('role', 'status');
     this.root.appendChild(this.toast);
 
-    this.closeBtn.addEventListener('click', () => this.close());
+    document.addEventListener('pointerdown', (e) => {
+      if (!this.carMenuOpen) return;
+      const target = e.target as Node | null;
+      if (target && (this.carDropdownEl.contains(target) || this.carSwitchHostEl.contains(target))) return;
+      this.setCarMenuOpen(false);
+    });
+
     this.resetBtn.addEventListener('click', () => {
       this.setPreview(createDefaultLoadout(), createDefaultMechanicalLoadout(), true);
       this.renderBody();
@@ -246,44 +244,32 @@ export class GarageUI {
       this.renderAll();
     });
     this.driveBtn.addEventListener('click', () => this.callbacks.onTestDrive(this.getActiveLoadout(), this.getActiveMech()));
-    {
-      const share = document.createElement('button');
-      share.id = 'btn-garage-share';
-      share.type = 'button';
-      share.dataset.i18n = 'shareOpen';
-      share.textContent = t('shareOpen');
-      share.onclick = async () => {
-        const { openSharePanel } = await import('./components/SharePanel');
-        const carId = this.getCurrentSpec().id;
-        if (!this.openState || !isValidCarId(carId)) return;
-        const current = { carId, visual:this.getActiveLoadout(), mech:this.getActiveMech() };
-        const show = (build: Build) => {
-          if (build.carId !== this.getCurrentSpec().id) this.callbacks.onSelectCar(CAR_SPECS.findIndex(c=>c.id===build.carId));
-          this.setPreview(build.visual,build.mech);
-          this.renderAll();
-        };
-        const restore = () => show(current);
-        openSharePanel(this.root.querySelector('.garage-drawer')!,current,{
-          preview:show, restore,
-          applied:(_,message) => {
-            this.clearPreview(true);
-            const newly = liveProfile?.evaluateAchievements() ?? [];
-            if (newly.length) this.callbacks.onAchievementsUnlocked?.(newly);
-            this.renderAll();
-            this.notify(message);
-          },
-          drive:build => this.callbacks.onTestDrive(build.visual,build.mech,restore),
-        });
+    this.shareBtn.addEventListener('click', async () => {
+      const { openSharePanel } = await import('./components/SharePanel');
+      const carId = this.getCurrentSpec().id;
+      if (!this.openState || !isValidCarId(carId)) return;
+      const current = { carId, visual: this.getActiveLoadout(), mech: this.getActiveMech() };
+      const show = (build: Build) => {
+        if (build.carId !== this.getCurrentSpec().id) this.callbacks.onSelectCar(CAR_SPECS.findIndex(c => c.id === build.carId));
+        this.setPreview(build.visual, build.mech);
+        this.renderAll();
       };
-      this.driveBtn.after(share);
-    }
+      const restore = () => show(current);
+      openSharePanel(this.root.querySelector('.garage-drawer')!, current, {
+        preview: show, restore,
+        applied: (_, message) => {
+          this.clearPreview(true);
+          const newly = liveProfile?.evaluateAchievements() ?? [];
+          if (newly.length) this.callbacks.onAchievementsUnlocked?.(newly);
+          this.renderAll();
+          this.notify(message);
+        },
+        drive: build => this.callbacks.onTestDrive(build.visual, build.mech, restore),
+      });
+    });
     i18n.subscribe(() => { if (this.openState) this.renderAll(); });
     currencyManager.subscribe(() => {
-      if (this.openState) {
-        const bal = currencyManager.getBalance();
-        this.crPillEl.textContent = '💰 ' + formatCreditsCompact(bal, i18n.isZh);
-        this.crPillEl.title = formatCredits(bal);
-      }
+      if (this.openState) this.updateStrip();
     });
     liveProfile?.onShopChange(() => {
       if (this.openState) this.renderAll();
@@ -351,6 +337,7 @@ export class GarageUI {
 
   public close(): void {
     if (!this.openState) return;
+    this.setCarMenuOpen(false);
     this.clearPreview(true);
     this.openState = false;
     this.root.classList.add('hidden');
@@ -358,6 +345,12 @@ export class GarageUI {
     document.getElementById('menu-overlay')?.removeAttribute('inert');
     this.toast.classList.add('hidden');
     this.callbacks.onOpenChange(false);
+  }
+
+  private setCarMenuOpen(open: boolean): void {
+    this.carMenuOpen = open;
+    this.carDropdownEl.classList.toggle('hidden', !open);
+    this.carSwitchHostEl.querySelector('.gcs-center')?.classList.toggle('open', open);
   }
 
   public syncExternalCarChange(): void {
@@ -403,18 +396,12 @@ export class GarageUI {
 
   private renderAll(): void {
     const idx = this.callbacks.getSelectedCarIndex();
-    const spec = CAR_SPECS[idx] ?? CAR_SPECS[0];
-    this.titleEl.textContent = spec.name;
-    const bal = currencyManager.getBalance();
-    this.crPillEl.textContent = `💰 ${formatCreditsCompact(bal, i18n.isZh)}`;
-    this.crPillEl.title = formatCredits(bal);
-    const subEl = this.root.querySelector('.garage-sub');
-    if (subEl) subEl.textContent = t('garageSubtitle');
-    this.resetBtn.textContent = t('garageReset');
+    this.resetBtn.innerHTML = `${uiIcon('reset', 13)} <span>${t('garageReset')}</span>`;
+    this.resetBtn.title = t('garageReset');
     this.undoBtn.textContent = t('garageRevertPreview');
-    this.driveBtn.textContent = '🏁 ' + t('garageDrive');
-    this.closeBtn.setAttribute('aria-label', t('garageClose'));
-    this.renderCarPills(idx);
+    this.driveBtn.innerHTML = `${uiIcon('flag', 13)} ${t('garageDrive')}`;
+    this.shareBtn.innerHTML = `${uiIcon('share', 13)} ${t('shareOpen')}`;
+    this.renderCarSwitcher(idx);
     this.renderModes();
     this.renderCategoryRail();
     this.renderBody();
@@ -422,38 +409,82 @@ export class GarageUI {
     this.renderCameraBar();
   }
 
-  private renderCarPills(selectedIdx: number): void {
-    this.carPillsEl.replaceChildren();
-    CAR_SPECS.forEach((c, idx) => {
-      const owned = liveProfile ? liveProfile.isCarOwned(c.id) : true;
-      const btn = createVehicleSelectorCard(
-        c,
-        'garage-car-pill' + (idx === selectedIdx ? ' active' : '') + (owned ? '' : ' locked')
-      );
-      if (!owned) {
-        const badge = document.createElement('span');
-        badge.className = 'garage-pill-lock';
-        badge.textContent = `🔒 ${formatCreditsCompact(getCarShopEntry(c.id).price, i18n.isZh)}`;
-        btn.appendChild(badge);
-      }
+  private renderCarSwitcher(selectedIdx: number): void {
+    const car = CAR_SPECS[selectedIdx] ?? CAR_SPECS[0];
+    const loadout = this.getActiveLoadout();
+    const mech = this.getActiveMech();
+    const ev = evaluateCarPerformance(car, loadout, mech);
+    const owned = liveProfile ? liveProfile.isCarOwned(car.id) : true;
+
+    this.carSwitchHostEl.innerHTML = `
+      <button type="button" class="gcs-step" data-dir="-1" aria-label="Previous car">${uiIcon('chevronLeft', 15)}</button>
+      <button type="button" class="gcs-center ${this.carMenuOpen ? 'open' : ''}" aria-haspopup="listbox" aria-expanded="${this.carMenuOpen}">
+        <img class="gcs-thumb" src="${import.meta.env.BASE_URL}images/cars/${car.id}.webp" alt="" />
+        <span class="gcs-info">
+          <b class="gcs-name">${car.name}</b>
+          <span class="gcs-meta">
+            <span class="car-rank-pill" data-rank="${ev.carClass}">${ev.carClass} ${ev.pi}</span>
+            <span class="gcs-idx mono">${selectedIdx + 1}/${CAR_SPECS.length}${owned ? '' : ' · 🔒'}</span>
+          </span>
+        </span>
+        <span class="gcs-caret">${uiIcon('chevronDown', 14)}</span>
+      </button>
+      <button type="button" class="gcs-step" data-dir="1" aria-label="Next car">${uiIcon('chevronRight', 15)}</button>
+    `;
+
+    const switchTo = (nextIdx: number) => {
+      const wrapped = (nextIdx + CAR_SPECS.length) % CAR_SPECS.length;
+      if (wrapped === this.callbacks.getSelectedCarIndex()) return;
+      this.setCarMenuOpen(false);
+      this.clearPreview(false);
+      this.callbacks.onSelectCar(wrapped);
+      this.renderAll();
+    };
+
+    this.carSwitchHostEl.querySelectorAll<HTMLButtonElement>('.gcs-step').forEach((btn) => {
       btn.addEventListener('click', () => {
-        if (idx === this.callbacks.getSelectedCarIndex()) return;
-        this.clearPreview(false);
-        this.callbacks.onSelectCar(idx);
-        this.renderAll();
+        const dir = Number(btn.dataset.dir) || 1;
+        switchTo(selectedIdx + dir);
       });
-      this.carPillsEl.appendChild(btn);
     });
-    this.carPillsEl.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    this.carSwitchHostEl.querySelector('.gcs-center')?.addEventListener('click', () => {
+      this.setCarMenuOpen(!this.carMenuOpen);
+    });
+
+    this.carDropdownEl.innerHTML = '';
+    CAR_SPECS.forEach((c, idx) => {
+      const isOwned = liveProfile ? liveProfile.isCarOwned(c.id) : true;
+      const cLoad = cosmeticManager.getLoadout(c.id);
+      const cMech = performanceManager.getLoadout(c.id, cLoad);
+      const cEv = evaluateCarPerformance(c, cLoad, cMech);
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.role = 'option';
+      item.className = `gcd-item ${idx === selectedIdx ? 'active' : ''} ${isOwned ? '' : 'locked'}`;
+      item.setAttribute('aria-selected', String(idx === selectedIdx));
+      item.innerHTML = `
+        <img class="gcd-thumb" src="${import.meta.env.BASE_URL}images/cars/${c.id}.webp" alt="" />
+        <span class="gcd-main">
+          <b>${c.name}</b>
+          <small>${i18n.getCarArchetype(c)}</small>
+        </span>
+        <span class="car-rank-pill" data-rank="${cEv.carClass}">${cEv.carClass} ${cEv.pi}</span>
+        <span class="gcd-state ${isOwned ? 'owned' : 'locked'}">
+          ${isOwned ? uiIcon('check', 12) + ' ' + t('garageOwnedShort') : uiIcon('lock', 12) + ' ' + formatCreditsCompact(getCarShopEntry(c.id).price, i18n.isZh)}
+        </span>
+      `;
+      item.addEventListener('click', () => switchTo(idx));
+      this.carDropdownEl.appendChild(item);
+    });
   }
 
   private renderModes(): void {
-    const modes: { id: WorkshopMode; icon: string; label: string }[] = [
-      { id: 'performance', icon: '🔧', label: t('garageModePerf') },
-      { id: 'tuning', icon: '🎛', label: t('garageModeTune') },
-      { id: 'aero', icon: '🪽', label: t('garageModeAero') },
-      { id: 'wheels', icon: '⚙', label: t('garageModeWheels') },
-      { id: 'paint', icon: '🎨', label: t('garageModePaint') },
+    const modes: { id: WorkshopMode; icon: UiIconName; label: string }[] = [
+      { id: 'performance', icon: 'wrench', label: t('garageModePerf') },
+      { id: 'tuning', icon: 'sliders', label: t('garageModeTune') },
+      { id: 'aero', icon: 'aero', label: t('garageModeAero') },
+      { id: 'wheels', icon: 'wheel', label: t('garageModeWheels') },
+      { id: 'paint', icon: 'paint', label: t('garageModePaint') },
     ];
     this.modeRowEl.innerHTML = '';
     for (const m of modes) {
@@ -463,7 +494,7 @@ export class GarageUI {
       btn.dataset.mode = m.id;
       btn.className = `garage-tab-btn ${this.activeMode === m.id ? 'active' : ''}`;
       btn.setAttribute('aria-selected', String(this.activeMode === m.id));
-      btn.innerHTML = `<span>${m.icon}</span> ${m.label}`;
+      btn.innerHTML = `${uiIcon(m.icon, 13)} <span>${m.label}</span>`;
       btn.addEventListener('click', () => {
         this.activeMode = m.id;
         this.bodyEl.scrollTop = 0;

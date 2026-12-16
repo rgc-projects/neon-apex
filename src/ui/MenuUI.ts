@@ -1,4 +1,6 @@
 import { createVehicleSelectorCard } from './components/VehicleSelectorCard';
+import { buildTrackPosterSvg, getTrackBiomeMeta } from './components/TrackPosterArt';
+import { uiIcon } from './components/UiIcons';
 import { AchievementsModal } from './AchievementsModal';
 import { CAR_SPECS } from '../config/cars';
 import { TRACK_CONFIGS } from '../config/tracks';
@@ -39,6 +41,7 @@ export interface MenuCallbacks {
   onOpenGarage?: () => void;
   onOpenDealership?: (initialCarIndex?: number) => void;
   onCarPurchased?: (carId: CarId) => void;
+  onSubPageChange?: (page: 'lobby' | 'tracks' | 'garage' | 'achievements') => void;
   onToggleLang: () => void;
   onNotify?: (msg: string) => void;
 }
@@ -90,7 +93,7 @@ export class MenuUI {
   private readonly carShopCloseBtn = document.getElementById('btn-close-car-shop');
   private readonly carShopCancelBtn = document.getElementById('btn-car-shop-cancel');
   private readonly carShopConfirmBtn = document.getElementById('btn-car-shop-confirm') as HTMLButtonElement | null;
-  private readonly achievementsModal = new AchievementsModal();
+  private readonly achievementsModal: AchievementsModal;
   private pendingBuyCarId: CarId | null = null;
   private readonly trackListEl = document.getElementById('track-cards');
   private readonly trackInfoEl = document.getElementById('track-info');
@@ -99,7 +102,7 @@ export class MenuUI {
   private readonly rewardMulPillEl = document.getElementById('menu-reward-mul-pill');
   private readonly launchSubEl = document.getElementById('launch-sub')!;
   private readonly langBtn = document.getElementById('btn-menu-lang')!;
-  private readonly settingsBtn = document.getElementById('btn-menu-settings')!;
+  private readonly settingsBtn = document.getElementById('btn-menu-settings');
   private readonly fullscreenBtn = document.getElementById('btn-menu-fullscreen')!;
   private readonly audioBtn = document.getElementById('btn-menu-audio')!;
   private readonly touchBtn = document.getElementById('btn-menu-touch')!;
@@ -142,6 +145,9 @@ export class MenuUI {
   private readonly heroBadgeEl = document.getElementById('hero-track-badge')!;
   private readonly heroSubEl = document.getElementById('hero-track-sub')!;
   private readonly heroBlueprintBox = document.getElementById('hero-blueprint-box')!;
+  private readonly heroPosterHostEl = document.getElementById('hero-poster-host');
+  private readonly heroBiomeTagEl = document.getElementById('hero-biome-tag');
+  private readonly hubAllTracksTxtEl = document.getElementById('hub-all-tracks-txt');
   private readonly heroSvgEl = document.getElementById('hero-track-svg')!;
   private readonly heroQuickChipsEl = document.getElementById('hero-quick-chips')!;
   private readonly sidebarCatTabsEl = document.getElementById('sidebar-cat-tabs');
@@ -179,6 +185,17 @@ export class MenuUI {
   private currentHyperNitro = false;
 
   constructor(private readonly callbacks: MenuCallbacks) {
+    this.achievementsModal = new AchievementsModal((open) => {
+      if (open) {
+        this.setModsPopoverOpen(false);
+        this.setGarageDrawerOpen(false, false);
+        this.closeCatalog(false);
+        this.callbacks.onSubPageChange?.('achievements');
+      } else if (this.isOnLobbyOnly()) {
+        this.callbacks.onSubPageChange?.('lobby');
+      }
+    });
+    this.mountVectorIcons();
     this.loadFavorites();
     liveProfile?.onRestore(() => {
       this.loadFavorites();
@@ -376,7 +393,16 @@ export class MenuUI {
 
     // Full-Catalog Circuit Browser triggers & controls
     this.openCatalogBtn.addEventListener('click', () => this.openCatalog());
-    this.heroBlueprintBox.addEventListener('click', () => this.openCatalog());
+    this.openCatalogBtn.addEventListener('keydown', (e) => {
+      if (e.code === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        this.openCatalog();
+      }
+    });
+    this.heroBlueprintBox.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.openCatalog();
+    });
     this.closeCatalogBtn.addEventListener('click', () => this.closeCatalog());
     this.catalogModal.addEventListener('click', (e) => {
       if (e.target === this.catalogModal) this.closeCatalog();
@@ -392,7 +418,7 @@ export class MenuUI {
 
     // Header actions & race switches
     this.langBtn.addEventListener('click', () => this.callbacks.onToggleLang());
-    this.settingsBtn.addEventListener('click', () => this.callbacks.onOpenSettings());
+    this.settingsBtn?.addEventListener('click', () => this.callbacks.onOpenSettings());
     this.startBtn.addEventListener('click', () => {
       const car = CAR_SPECS[this.selectedCar];
       const owned = liveProfile ? liveProfile.isCarOwned(car.id) : true;
@@ -589,14 +615,76 @@ export class MenuUI {
     return false;
   }
 
-  private setGarageDrawerOpen(open: boolean): void {
+  private mountVectorIcons(): void {
+    const setIco = (el: Element | null | undefined, name: Parameters<typeof uiIcon>[0], size = 14) => {
+      if (el) el.innerHTML = uiIcon(name, size);
+    };
+    setIco(this.controlsBtn.querySelector('.icon'), 'keyboard', 14);
+    setIco(this.langBtn.querySelector('.icon'), 'globe', 14);
+    setIco(this.touchBtn.querySelector('.icon'), 'touch', 14);
+    setIco(this.fullscreenBtn.querySelector('.icon'), 'fullscreen', 14);
+    setIco(this.audioBtn.querySelector('.icon'), 'volume', 14);
+    const searchIco = document.querySelector('#circuit-catalog-modal .search-ico');
+    setIco(searchIco, 'search', 15);
+    const prevBtn = this.prevTrackBtn;
+    if (prevBtn) prevBtn.innerHTML = uiIcon('chevronLeft', 15);
+    const nextBtn = this.nextTrackBtn;
+    if (nextBtn) nextBtn.innerHTML = uiIcon('chevronRight', 15);
+  }
+
+  private isOnLobbyOnly(): boolean {
+    const drawerOpen = Boolean(this.garageDrawerEl && !this.garageDrawerEl.classList.contains('hidden'));
+    const catalogOpen = !this.catalogModal.classList.contains('hidden');
+    return !drawerOpen && !catalogOpen && !this.achievementsModal.isOpen();
+  }
+
+  public openTrackAtlas(): void {
+    this.setModsPopoverOpen(false);
+    this.setGarageDrawerOpen(false, false);
+    this.achievementsModal.close();
+    this.openCatalog();
+  }
+
+  public openMyGarage(): void {
+    this.setModsPopoverOpen(false);
+    this.closeCatalog(false);
+    this.achievementsModal.close();
+    this.setGarageDrawerOpen(true, true);
+  }
+
+  public openAchievements(): void {
+    this.setModsPopoverOpen(false);
+    this.setGarageDrawerOpen(false, false);
+    this.closeCatalog(false);
+    this.achievementsModal.open();
+  }
+
+  public closeAllSubPages(notifyLobby = false): void {
+    this.setModsPopoverOpen(false);
+    this.setGarageDrawerOpen(false, false);
+    this.closeCatalog(false);
+    this.achievementsModal.close();
+    this.controlsModal.classList.add('hidden');
+    if (notifyLobby) {
+      this.callbacks.onSubPageChange?.('lobby');
+    }
+  }
+
+  private setGarageDrawerOpen(open: boolean, notifyShell = true): void {
     if (!this.garageDrawerEl) return;
+    if (open) {
+      this.closeCatalog(false);
+      this.achievementsModal.close();
+    }
     this.garageDrawerEl.classList.toggle('hidden', !open);
     this.hubGarageBtn?.classList.toggle('active', open);
     this.hubActiveCarCard?.classList.toggle('open', open);
     if (open) {
       this.syncCarShopStates();
       this.carListEl.querySelector('.selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    if (notifyShell) {
+      this.callbacks.onSubPageChange?.(open ? 'garage' : 'lobby');
     }
   }
 
@@ -900,21 +988,28 @@ export class MenuUI {
   }
 
   private openCatalog(): void {
+    this.setModsPopoverOpen(false);
+    this.setGarageDrawerOpen(false, false);
     this.catalogCategory = this.sidebarCategory;
     this.renderCatalogTabs();
     this.renderCatalogGrid();
     this.catalogModal.classList.remove('hidden');
+    this.callbacks.onSubPageChange?.('tracks');
   }
 
-  private closeCatalog(): void {
+  private closeCatalog(notifyShell = true): void {
+    if (this.catalogModal.classList.contains('hidden')) return;
     this.catalogModal.classList.add('hidden');
+    if (notifyShell) {
+      this.callbacks.onSubPageChange?.('lobby');
+    }
   }
 
   public setVisible(visible: boolean): void {
     this.root.classList.toggle('active', visible);
     if (!visible) {
       this.setModsPopoverOpen(false);
-      this.setGarageDrawerOpen(false);
+      this.setGarageDrawerOpen(false, false);
       this.closeCarShopModal();
       this.achievementsModal.close();
       this.controlsModal.classList.add('hidden');
@@ -924,7 +1019,7 @@ export class MenuUI {
 
   public setMuted(muted: boolean): void {
     this.currentMuted = muted;
-    this.audioBtn.querySelector('.icon')!.textContent = muted ? '🔇' : '🔊';
+    this.audioBtn.querySelector('.icon')!.innerHTML = uiIcon(muted ? 'volumeMute' : 'volume', 14);
     this.audioBtn.querySelector('.label')!.textContent = muted ? t('btnAudioOff') : t('btnAudioOn');
     this.audioBtn.classList.toggle('muted', muted);
   }
@@ -937,7 +1032,7 @@ export class MenuUI {
 
   public setFullscreen(isFull: boolean): void {
     this.currentFullscreen = isFull;
-    this.fullscreenBtn.querySelector('.icon')!.textContent = isFull ? '🗗' : '⛶';
+    this.fullscreenBtn.querySelector('.icon')!.innerHTML = uiIcon('fullscreen', 14);
     this.fullscreenBtn.querySelector('.label')!.textContent = isFull ? t('btnExitFullscreen') : t('btnFullscreen');
     this.fullscreenBtn.classList.toggle('active-toggle', isFull);
   }
@@ -1208,8 +1303,20 @@ export class MenuUI {
             : i18n.getDifficultyLabel(tr.difficulty);
     this.heroBadgeEl.className = `card-badge ${diffClass}`;
     this.heroSubEl.textContent = this.getRouteSub(meta);
-    this.heroFavBtn.textContent = isFav ? '★' : '☆';
+    this.heroFavBtn.innerHTML = uiIcon(isFav ? 'starFill' : 'star', 14);
     this.heroFavBtn.classList.toggle('active', isFav);
+
+    const biome = getTrackBiomeMeta(tr);
+    if (this.heroPosterHostEl) {
+      this.heroPosterHostEl.innerHTML = buildTrackPosterSvg(tr, `hero_${tr.id}`);
+    }
+    if (this.heroBiomeTagEl) {
+      this.heroBiomeTagEl.textContent = i18n.isZh ? biome.tagZh : biome.tagEn;
+      this.heroBiomeTagEl.style.setProperty('--biome-accent', tr.accentColorHex);
+    }
+    if (this.hubAllTracksTxtEl) {
+      this.hubAllTracksTxtEl.innerHTML = `${uiIcon('map', 12)} <span>${t('shellAllRoutesCta', { n: this.routeMetas.length })}</span> ${uiIcon('chevronRight', 13)}`;
+    }
 
     this.heroSvgEl.innerHTML = this.renderBlueprintSvgHtml(meta, 4.2);
     this.heroSvgEl.style.filter = `drop-shadow(0 0 8px ${tr.accentColorHex}88)`;
@@ -1217,12 +1324,12 @@ export class MenuUI {
     const medal = this.getRouteMedalIcon(meta);
     const stats = recordsManager.getTrophyStats(TRACK_CONFIGS.map((c) => c.id));
     if (this.trackTrophyPillEl) {
-      this.trackTrophyPillEl.textContent = t('pbTrophyCount', { gold: stats.gold, total: stats.total });
+      this.trackTrophyPillEl.innerHTML = `${uiIcon('trophy', 12)} <span>${stats.gold}/${stats.total}</span>`;
       this.trackTrophyPillEl.classList.toggle('has-gold', stats.gold > 0);
     }
 
     const lenLabel = this.formatLen(meta.lengthMeters);
-    const estChip = `<span class="hero-chip">⏱ ${t('estTimeMin', { m: meta.route.estimatedMinutes })}</span>`;
+    const estChip = `<span class="hero-chip">${uiIcon('clock', 11)} ${t('estTimeMin', { m: meta.route.estimatedMinutes })}</span>`;
 
     let pbChip = '';
     if (meta.route.mode === 'time-trial' || meta.route.mode === 'license') {
@@ -1485,14 +1592,17 @@ export class MenuUI {
       const diffClass = this.diffClassFor(tr.difficulty);
       const cardMedal = this.getRouteMedalIcon(meta);
 
+      const biome = getTrackBiomeMeta(tr);
       const card = document.createElement('div');
-      card.className = `catalog-card ${isSelected ? 'selected' : ''}`;
+      card.className = `catalog-card scenic-track-card ${isSelected ? 'selected' : ''}`;
       card.dataset.trackId = meta.route.id;
       card.tabIndex = 0;
       card.setAttribute('role', 'button');
       card.style.setProperty('--track-accent', tr.accentColorHex);
       card.innerHTML = `
-        <div class="catalog-card-blueprint">
+        <div class="catalog-card-poster">
+          ${buildTrackPosterSvg(tr, `cat_${meta.route.id}_${meta.index}`)}
+          <div class="catalog-poster-scrim"></div>
           <div class="catalog-bp-bar">
             <div class="catalog-card-top-badges">
               <span class="card-badge ${diffClass}">${
@@ -1504,27 +1614,32 @@ export class MenuUI {
                       ? t('catReverse')
                       : i18n.getDifficultyLabel(tr.difficulty)
               }</span>
+              <span class="catalog-biome-pill">${i18n.isZh ? biome.tagZh : biome.tagEn}</span>
               ${cardMedal ? `<span class="catalog-trophy-tag">${cardMedal}</span>` : ''}
               ${isSelected ? `<span class="catalog-selected-tag">${t('catalogSelected')}</span>` : ''}
             </div>
-            <button type="button" class="catalog-fav-btn ${isFav ? 'active' : ''}" aria-label="${t('btnFavTrack')}" title="${t('btnFavTrack')}">${isFav ? '★' : '☆'}</button>
+            <button type="button" class="catalog-fav-btn ${isFav ? 'active' : ''}" aria-label="${t('btnFavTrack')}" title="${t('btnFavTrack')}">${uiIcon(isFav ? 'starFill' : 'star', 14)}</button>
           </div>
-          <div class="catalog-bp-stage">
-            <svg class="catalog-card-svg" viewBox="0 0 100 80">
-              ${this.renderBlueprintSvgHtml(meta, 3.8)}
-            </svg>
+          <div class="catalog-poster-bottom">
+            <div class="catalog-poster-titles">
+              <div class="catalog-card-title">${this.getRouteTitle(meta)}</div>
+              <div class="catalog-card-sub">${this.getRouteSub(meta)}</div>
+            </div>
+            <div class="catalog-bp-inset">
+              <svg class="catalog-card-svg" viewBox="0 0 100 80">
+                ${this.renderBlueprintSvgHtml(meta, 4.4)}
+              </svg>
+            </div>
           </div>
         </div>
         <div class="catalog-card-body">
-          <div class="catalog-card-title">${this.getRouteTitle(meta)}</div>
-          <div class="catalog-card-sub">${this.getRouteSub(meta)}</div>
           <div class="catalog-card-desc">${this.getRouteDesc(meta)}</div>
           <div class="catalog-card-chips">
-            <span class="meta-pill">📏 ${this.formatLen(meta.lengthMeters)}</span>
-            <span class="meta-pill">⏱ ${t('estTimeMin', { m: meta.route.estimatedMinutes })}</span>
-            <span class="meta-pill">📐 ${tr.maxBankDeg}°</span>
-            ${meta.route.targetTimes ? `<span class="meta-pill pb">🥇 ${formatTime(meta.route.targetTimes.gold)}</span>` : ''}
-            ${meta.hyperZoneCount > 0 ? `<span class="meta-pill hyper">⚡ ${t('catalogHyperChip', { n: meta.hyperZoneCount })}</span>` : ''}
+            <span class="meta-pill accent-pill">${uiIcon('ruler', 12)} ${this.formatLen(meta.lengthMeters)}</span>
+            <span class="meta-pill">${uiIcon('clock', 12)} ${t('estTimeMin', { m: meta.route.estimatedMinutes })}</span>
+            <span class="meta-pill">${uiIcon('angle', 12)} ${tr.maxBankDeg}°</span>
+            ${meta.route.targetTimes ? `<span class="meta-pill pb">${uiIcon('trophy', 12)} ${formatTime(meta.route.targetTimes.gold)}</span>` : ''}
+            ${meta.hyperZoneCount > 0 ? `<span class="meta-pill hyper">${uiIcon('bolt', 12)} ${t('catalogHyperChip', { n: meta.hyperZoneCount })}</span>` : ''}
           </div>
         </div>
       `;

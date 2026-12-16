@@ -18,7 +18,7 @@ export class AchievementsModal {
   private readonly gridEl = document.getElementById('ach-grid');
   private activeTab: FilterTab = 'all';
 
-  constructor() {
+  constructor(private readonly onOpenChange?: (open: boolean) => void) {
     this.closeBtn?.addEventListener('click', () => this.close());
     this.root?.addEventListener('click', (e) => {
       if (e.target === this.root) this.close();
@@ -39,10 +39,13 @@ export class AchievementsModal {
     if (!this.root) return;
     this.render();
     this.root.classList.remove('hidden');
+    this.onOpenChange?.(true);
   }
 
   public close(): void {
-    this.root?.classList.add('hidden');
+    if (!this.root || this.root.classList.contains('hidden')) return;
+    this.root.classList.add('hidden');
+    this.onOpenChange?.(false);
   }
 
   public render(): void {

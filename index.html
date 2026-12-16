@@ -48,121 +48,111 @@
     <!-- Live FPS / Frame-Time Telemetry Badge -->
     <div id="fps-badge" class="fps-badge hidden mono">60 FPS · 16.6ms</div>
 
+    <!-- Persistent Unified Global Navigation Shell (All Top-Level Pages) -->
+    <header id="app-shell-bar" class="app-shell-bar" role="banner">
+      <div class="shell-left">
+        <button id="shell-back-btn" class="shell-back-btn hidden" type="button">
+          <span id="shell-back-ico" class="shell-ico-slot"></span>
+          <span id="shell-back-label">返回大厅</span>
+        </button>
+        <button id="shell-brand-btn" class="shell-brand-btn" type="button" aria-label="NEON APEX">
+          <span class="shell-brand-title">NEON<span>APEX</span></span>
+        </button>
+      </div>
+      <nav id="shell-nav-tabs" class="shell-nav-tabs" role="tablist" aria-label="Primary Navigation"></nav>
+      <div class="shell-right">
+        <button id="shell-cr-btn" class="shell-cr-btn" type="button" title="Credits">
+          <span id="shell-cr-ico" class="shell-ico-slot"></span>
+          <span id="shell-cr-val" class="mono">80,000 CR</span>
+        </button>
+        <button id="tap-account" type="button" hidden></button>
+        <button id="shell-settings-btn" class="shell-settings-btn" type="button" data-i18n-title="btnSettingsTitle" title="画质、操控、音频与语言设置">
+          <span id="shell-settings-ico" class="shell-ico-slot"></span>
+          <span id="shell-settings-label" data-i18n="btnSettings">设置</span>
+        </button>
+      </div>
+    </header>
+
     <!-- Main Menu Overlay — AAA 3D Showroom Hub -->
     <div id="menu-overlay" class="overlay active hub-menu-overlay">
-      <header class="menu-header hub-header">
-        <div class="brand-lockup">
-          <div class="brand-tag" data-i18n="brandTag">未来街机大奖赛 · 2099</div>
-          <h1 class="brand-title">NEON<span>APEX</span></h1>
-        </div>
-        <div class="header-actions hub-header-right">
-          <span id="track-trophy-pill" class="track-trophy-pill" title="Gold Trophies">🏆 0/11</span>
-          <button id="menu-cr-pill" class="menu-cr-pill menu-cr-btn" type="button" title="Credits">💰 80,000 CR</button>
-          <button id="tap-account" type="button" hidden></button>
-          <button id="btn-menu-settings" class="cyber-icon-btn settings-trigger-btn" type="button" data-i18n-title="btnSettingsTitle" title="画质、操控、音频与语言设置">
-            <span class="icon">⚙</span>
-            <span class="label" data-i18n="btnSettings">设置</span>
+      <div class="menu-body hub-body">
+        <!-- Top-Left Minimal Active Vehicle Badge (click to open My Garage) -->
+        <div class="hub-top-left-stack">
+          <button id="hub-active-car-card" class="hub-active-car-card glass-panel" type="button">
+            <div class="hub-car-head">
+              <span id="showcase-car-name" class="hub-car-name">APEX-V12</span>
+              <span id="hub-car-rank" class="car-rank-pill lg" data-rank="A">A 762</span>
+            </div>
+            <div class="hub-car-meta">
+              <span id="hub-car-sub">均衡型 · 360 km/h</span>
+              <span id="hub-car-mastery" class="hub-car-mastery">★ Lv.1</span>
+            </div>
+            <div class="hub-car-foot">
+              <span class="hub-car-hint" data-i18n="hubClickToSwitch">点击换车</span>
+              <span id="track-trophy-pill" class="track-trophy-pill" title="Gold Trophies">0/11</span>
+            </div>
           </button>
         </div>
-      </header>
 
-      <div class="menu-body hub-body">
-        <!-- Top-Left Minimal Active Vehicle Badge (click to open My Garage Drawer) -->
-        <button id="hub-active-car-card" class="hub-active-car-card glass-panel" type="button">
-          <div class="hub-car-head">
-            <span id="showcase-car-name" class="hub-car-name">APEX-V12</span>
-            <span id="hub-car-rank" class="car-rank-pill lg" data-rank="A">A 762</span>
-          </div>
-          <div class="hub-car-meta">
-            <span id="hub-car-sub">均衡型 · 360 km/h</span>
-            <span id="hub-car-mastery" class="hub-car-mastery">★ Lv.1</span>
-          </div>
-          <div class="hub-car-hint" data-i18n="hubClickToSwitch">点击换车</div>
-        </button>
-
-        <!-- Bottom-Left Hub Navigation Dock -->
+        <!-- Bottom-Left Minimal Utility Strip -->
         <section id="hub-left-dock" class="hub-left-dock">
-          <nav class="hub-nav-grid" aria-label="Showroom Hub Navigation">
-            <button id="btn-hub-garage" class="hub-nav-tile" type="button">
-              <span class="hub-nav-ico">🏎</span>
-              <span class="hub-nav-txt">
-                <b data-i18n="hubNavGarage">车库</b>
-                <small id="hub-garage-sub">1/5</small>
-              </span>
-            </button>
-            <button id="btn-open-dealer" class="hub-nav-tile dealer-tile" type="button">
-              <span class="hub-nav-ico">🛒</span>
-              <span class="hub-nav-txt">
-                <b data-i18n="hubNavDealer">车行</b>
-                <small id="hub-dealer-sub" data-i18n="dealerTitle">超跑车行</small>
-              </span>
-              <span id="hub-dealer-dot" class="hub-notify-dot hidden" aria-hidden="true"></span>
-            </button>
-            <button id="btn-open-garage" class="hub-nav-tile" type="button" data-i18n-title="btnCustomizeCarTitle">
-              <span class="hub-nav-ico">🎨</span>
-              <span class="hub-nav-txt">
-                <b data-i18n="hubNavCustomize">改装</b>
-                <small data-i18n="garageModePerf">性能</small>
-              </span>
-            </button>
-            <button id="menu-ach-pill" class="hub-nav-tile ach-tile" type="button" data-i18n-title="achPillTitle">
-              <span class="hub-nav-ico">🎖</span>
-              <span class="hub-nav-txt">
-                <b data-i18n="hubNavAchievements">成就</b>
-                <small id="hub-ach-sub">0/18</small>
-              </span>
-            </button>
-          </nav>
-
-          <!-- Low-profile secondary utility controls -->
           <div class="hub-util-row">
             <button id="btn-menu-audio" class="hub-util-btn" type="button" data-i18n-title="btnAudioTitle" title="切换静音 (M)">
-              <span class="icon">🔊</span>
+              <span class="icon"></span>
               <span class="label" data-i18n="btnAudioOn">声音: 开</span>
             </button>
             <button id="btn-menu-controls" class="hub-util-btn" type="button" data-i18n-title="btnControlsTitle" title="驾驶技巧与操作指南">
-              <span class="icon">⌨</span>
+              <span class="icon"></span>
               <span class="label" data-i18n="btnControls">指南</span>
             </button>
             <button id="btn-menu-lang" class="hub-util-btn" type="button" data-i18n-title="btnLangTitle" title="切换语言 / Switch to English">
-              <span class="icon">🌐</span>
+              <span class="icon"></span>
               <span class="label" data-i18n="btnLang">EN</span>
             </button>
             <button id="btn-menu-touch" class="hub-util-btn" type="button" data-i18n-title="btnTouchTitle" title="开启 / 关闭触屏按键">
-              <span class="icon">📱</span>
+              <span class="icon"></span>
               <span class="label" data-i18n="btnTouchOff">触屏: 关</span>
             </button>
             <button id="btn-menu-fullscreen" class="hub-util-btn" type="button" data-i18n-title="btnFullscreenTitle" title="进入 / 退出全屏模式">
-              <span class="icon">⛶</span>
+              <span class="icon"></span>
               <span class="label" data-i18n="btnFullscreen">全屏</span>
             </button>
           </div>
         </section>
 
-        <!-- Bottom-Right Compact Race Command Card (Golden Mobile Thumb Zone!) -->
+        <!-- Bottom-Right Scenic Race Command Card (Golden Mobile Thumb Zone!) -->
         <section id="hub-race-card" class="hub-race-card glass-panel">
-          <div class="hub-race-track-row">
-            <div class="hub-track-mini-bp" id="hero-blueprint-box" data-i18n-title="blueprintBoxTitle">
-              <svg id="hero-track-svg" class="hero-track-svg" viewBox="0 0 100 80"></svg>
-            </div>
-            <div class="hub-track-info-col">
-              <div class="track-hero-name-row">
-                <span id="hero-track-name" class="hero-track-name">霓虹湾岸高速</span>
-                <span id="hero-track-badge" class="card-badge">中等</span>
+          <div class="hub-track-banner-wrap">
+            <div id="btn-open-catalog" class="hub-track-banner" role="button" tabindex="0" data-i18n-title="btnCatalogTitle">
+              <div id="hero-poster-host" class="hub-track-poster-bg"></div>
+              <div class="hub-track-banner-scrim"></div>
+              <div class="hub-track-banner-inner">
+                <div class="hub-track-banner-top">
+                  <span id="hero-biome-tag" class="hub-biome-tag">赛博都市高架 · 夜景</span>
+                  <span id="hero-track-badge" class="card-badge">中等</span>
+                </div>
+                <div class="hub-track-banner-mid">
+                  <div class="hub-track-title-col">
+                    <div id="hero-track-name" class="hero-track-name">霓虹湾岸高速</div>
+                    <div id="hero-track-sub" class="hero-track-sub">NEON BAYSHORE EXPWY</div>
+                  </div>
+                  <div class="hub-track-mini-bp" id="hero-blueprint-box" data-i18n-title="blueprintBoxTitle">
+                    <svg id="hero-track-svg" class="hero-track-svg" viewBox="0 0 100 80"></svg>
+                  </div>
+                </div>
+                <div class="hub-track-banner-foot">
+                  <div id="hero-quick-chips" class="hero-quick-chips"></div>
+                  <span id="hub-all-tracks-cta" class="hub-all-tracks-cta">
+                    <span id="hub-all-tracks-txt">全部 27 条赛道</span>
+                    <span id="track-total-count" class="hidden">27</span>
+                  </span>
+                </div>
               </div>
-              <div id="hero-track-sub" class="hero-track-sub">NEON BAYSHORE EXPWY</div>
-              <div id="hero-quick-chips" class="hero-quick-chips"></div>
             </div>
-            <div class="hub-track-ctrls">
-              <div class="hub-track-step-pair">
-                <button id="btn-prev-track" class="hero-step-btn" type="button" data-i18n-aria="btnPrevTrack" data-i18n-title="btnPrevTrack">◀</button>
-                <button id="btn-hero-fav" class="fav-star-btn" type="button" data-i18n-aria="btnFavTrack" data-i18n-title="btnFavTrack">☆</button>
-                <button id="btn-next-track" class="hero-step-btn" type="button" data-i18n-aria="btnNextTrack" data-i18n-title="btnNextTrack">▶</button>
-              </div>
-              <button id="btn-open-catalog" class="catalog-trigger-btn hub-swap-track-btn" type="button" data-i18n-title="btnCatalogTitle">
-                <span>🌐 <span data-i18n="hubSwapTrack">换赛道</span></span>
-                <span id="track-total-count" class="catalog-count">27</span>
-              </button>
+            <div class="hub-track-step-rail">
+              <button id="btn-prev-track" class="hero-step-btn" type="button" data-i18n-aria="btnPrevTrack" data-i18n-title="btnPrevTrack">◀</button>
+              <button id="btn-hero-fav" class="fav-star-btn" type="button" data-i18n-aria="btnFavTrack" data-i18n-title="btnFavTrack">☆</button>
+              <button id="btn-next-track" class="hero-step-btn" type="button" data-i18n-aria="btnNextTrack" data-i18n-title="btnNextTrack">▶</button>
             </div>
           </div>
 
