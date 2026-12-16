@@ -7,10 +7,12 @@ export type RewardOutcome = 'credited' | 'unavailable' | 'skipped' | 'failed' | 
 
 export class RewardedAdService {
   private sdk?: RgcGameSdk;
+  private plugin?: RewardedPlugin;
   private repo?: ProfileRepository;
   private spaceId = '';
   private nextLaunch = 0;
   private pending = false;
+  private _lastError = '';
   private readonly listeners = new Set<() => void>();
   private unbind?: () => void;
 
@@ -18,6 +20,7 @@ export class RewardedAdService {
     return !!this.spaceId && !!this.repo?.healthy && !!this.sdk?.config.getBoolean('adsEnabled', false);
   }
   get busy() { return this.pending; }
+  get lastError() { return this._lastError; }
   get cooldownSec() { return Math.max(0, Math.ceil((this.nextLaunch - Date.now()) / 1000)); }
   subscribe(listener: () => void) {
     this.listeners.add(listener);
@@ -29,6 +32,7 @@ export class RewardedAdService {
     repo: ProfileRepository, setAdActive: (active: boolean) => void) {
     if (!plugin || sdk.platform.id !== 'capacitor' || !repo.healthy || this.sdk) return;
     this.sdk = sdk;
+    this.plugin = plugin;
     this.repo = repo;
     const config = await plugin.isConfigured().catch(() => null);
     if (this.sdk !== sdk || !config?.configured || !config.spaceId) return;
@@ -63,18 +67,23 @@ export class RewardedAdService {
     if (this.cooldownSec) return 'cooldown';
     const slots = repo.slots;
     this.pending = true;
+    this._lastError = '';
     this.nextLaunch = Date.now() + minIntervalMs;
     try {
       const result = await sdk.ads.showRewarded(scene, this.spaceId);
       if (result.rewarded !== true) {
         if (result.reason === 'incomplete') return 'skipped';
-        console.warn('[RgcAds]', result.reason);
+        const diag = await this.plugin?.getLastError?.().catch(() => null);
+        this._lastError = diag?.code ? `${diag.code}${diag.message ? `: ${diag.message}` : ''}` : String(result.reason ?? '');
+        console.warn('[RgcAds]', result.reason, this._lastError);
         return 'failed';
       }
       // Do not transfer an in-flight reward across login, logout or page teardown.
       if (this.sdk !== sdk || repo.slots !== slots) return 'saveFailed';
       return repo.grantAdReward(scene, runId) ? 'credited' : 'saveFailed';
     } catch {
+      const diag = await this.plugin?.getLastError?.().catch(() => null);
+      this._lastError = diag?.code ? `${diag.code}${diag.message ? `: ${diag.message}` : ''}` : '';
       return 'failed';
     } finally {
       this.pending = false;
@@ -85,8 +94,10 @@ export class RewardedAdService {
     this.unbind?.();
     this.unbind = undefined;
     this.sdk = undefined;
+    this.plugin = undefined;
     this.repo = undefined;
     this.spaceId = '';
+    this._lastError = '';
     this.listeners.clear();
   }
 }

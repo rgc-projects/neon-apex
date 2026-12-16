@@ -2,6 +2,8 @@ package top.gcrdev.neonapex;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Base64;
 import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSArray;
@@ -19,6 +21,7 @@ import com.taptap.sdk.cloudsave.internal.TapCloudSaveRequestCallback;
 import com.taptap.sdk.core.TapTapRegion;
 import com.taptap.sdk.core.TapTapSdk;
 import com.taptap.sdk.core.TapTapSdkOptions;
+import com.taptap.sdk.initializer.api.TapInitCallback;
 import com.taptap.sdk.kit.internal.callback.TapTapCallback;
 import com.taptap.sdk.kit.internal.exception.TapTapException;
 import com.taptap.sdk.login.Scopes;
@@ -29,41 +32,126 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @CapacitorPlugin(name = "TapSdk")
 public class TapSdkPlugin extends Plugin {
     private static final int MAX_BYTES = 512 * 1024;
-    private static boolean initialized;
+    private static final long INIT_TIMEOUT_MS = 10_000L;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final int STATE_IDLE = 0;
+    private static final int STATE_INITIALIZING = 1;
+    private static final int STATE_READY = 2;
+    private static int initState = STATE_IDLE;
+    private static final List<InitWaiter> WAITERS = new ArrayList<>();
+    private static final TapInitCallback INIT_CALLBACK = new TapInitCallback() {
+        @Override public void onInitSuccess() {
+            MAIN.post(() -> {
+                initState = STATE_READY;
+                List<InitWaiter> pending = new ArrayList<>(WAITERS);
+                WAITERS.clear();
+                for (InitWaiter waiter : pending) waiter.succeed();
+            });
+        }
+
+        @Override public void onInitFail(int code, String message) {
+            MAIN.post(() -> {
+                initState = STATE_IDLE;
+                TapTapSdk.removeInitCallback(this);
+                String reason = message == null || message.isEmpty() ? ("TapSDK init failed: " + code) : message;
+                List<InitWaiter> pending = new ArrayList<>(WAITERS);
+                WAITERS.clear();
+                for (InitWaiter waiter : pending) waiter.fail(reason);
+            });
+        }
+    };
+
     private boolean registered;
     private final TapCloudSaveCallback status = code ->
         notifyListeners("cloudSaveStatus", new JSObject().put("code", code));
+
+    private interface ErrorHandler { void onError(String message); }
+
+    private static final class InitWaiter {
+        private final AtomicBoolean done = new AtomicBoolean();
+        private final Runnable onReady;
+        private final ErrorHandler onFail;
+        private final Runnable timeout;
+
+        InitWaiter(Runnable onReady, ErrorHandler onFail) {
+            this.onReady = onReady;
+            this.onFail = onFail;
+            this.timeout = () -> {
+                WAITERS.remove(this);
+                fail("TapSDK init timed out");
+            };
+        }
+
+        void succeed() {
+            if (!done.compareAndSet(false, true)) return;
+            MAIN.removeCallbacks(timeout);
+            onReady.run();
+        }
+
+        void fail(String reason) {
+            if (!done.compareAndSet(false, true)) return;
+            MAIN.removeCallbacks(timeout);
+            onFail.onError(reason);
+        }
+    }
 
     private boolean configured() {
         return !BuildConfig.TAPSDK_CLIENT_ID.isEmpty() && !BuildConfig.TAPSDK_CLIENT_TOKEN.isEmpty();
     }
 
-    private void ensureInitialized() {
-        synchronized (TapSdkPlugin.class) {
-            if (!configured()) throw new IllegalStateException("TapSDK unavailable");
-            if (!initialized) {
-                TapTapSdk.init(getContext().getApplicationContext(), new TapTapSdkOptions(
-                    BuildConfig.TAPSDK_CLIENT_ID, BuildConfig.TAPSDK_CLIENT_TOKEN, TapTapRegion.CN));
-                initialized = true;
-            }
-            if (!registered) {
-                TapTapCloudSave.registerCloudSaveCallback(status);
-                registered = true;
-            }
+    private void registerCloudCallbackIfNeeded() {
+        if (!registered) {
+            TapTapCloudSave.registerCloudSaveCallback(status);
+            registered = true;
         }
     }
 
+    private void whenReady(Runnable onReady, ErrorHandler onFail) {
+        MAIN.post(() -> {
+            if (!configured()) {
+                onFail.onError("TapSDK unavailable");
+                return;
+            }
+            if (initState == STATE_READY) {
+                registerCloudCallbackIfNeeded();
+                onReady.run();
+                return;
+            }
+            InitWaiter waiter = new InitWaiter(() -> {
+                registerCloudCallbackIfNeeded();
+                onReady.run();
+            }, onFail);
+            WAITERS.add(waiter);
+            MAIN.postDelayed(waiter.timeout, INIT_TIMEOUT_MS);
+            if (initState == STATE_IDLE) {
+                initState = STATE_INITIALIZING;
+                try {
+                    TapTapSdk.addInitCallback(INIT_CALLBACK);
+                    TapTapSdk.init(getContext().getApplicationContext(), new TapTapSdkOptions(
+                        BuildConfig.TAPSDK_CLIENT_ID, BuildConfig.TAPSDK_CLIENT_TOKEN, TapTapRegion.CN));
+                } catch (Exception e) {
+                    initState = STATE_IDLE;
+                    TapTapSdk.removeInitCallback(INIT_CALLBACK);
+                    List<InitWaiter> pending = new ArrayList<>(WAITERS);
+                    WAITERS.clear();
+                    for (InitWaiter item : pending) item.fail("TapSDK init failed");
+                }
+            }
+        });
+    }
+
     @Override protected void handleOnDestroy() {
-        synchronized (TapSdkPlugin.class) {
+        MAIN.post(() -> {
             if (registered) TapTapCloudSave.unregisterCloudSaveCallback(status);
             registered = false;
-        }
+        });
         super.handleOnDestroy();
     }
 
@@ -80,20 +168,29 @@ public class TapSdkPlugin extends Plugin {
     }
 
     @PluginMethod public void getCurrentAccount(PluginCall call) {
-        try {
-            if (configured()) ensureInitialized();
-            call.resolve(account(configured() ? TapTapLogin.getCurrentTapAccount() : null));
-        } catch (Exception e) {
-            call.reject("TapTap session unavailable");
+        if (!configured()) {
+            call.resolve(account(null));
+            return;
         }
+        whenReady(() -> {
+            try {
+                call.resolve(account(TapTapLogin.getCurrentTapAccount()));
+            } catch (Exception e) {
+                call.reject("TapTap session unavailable");
+            }
+        }, err -> call.reject(err));
     }
 
     @PluginMethod public void login(PluginCall call) {
         AtomicBoolean settled = new AtomicBoolean();
-        getActivity().runOnUiThread(() -> {
+        whenReady(() -> {
+            Activity activity = getActivity();
+            if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+                if (settled.compareAndSet(false, true)) call.reject("TapTap login unavailable");
+                return;
+            }
             try {
-                ensureInitialized();
-                TapTapLogin.loginWithScopes(getActivity(), new String[]{ Scopes.SCOPE_PUBLIC_PROFILE },
+                TapTapLogin.loginWithScopes(activity, new String[]{ Scopes.SCOPE_PUBLIC_PROFILE },
                     new TapTapCallback<TapTapAccount>() {
                         @Override public void onSuccess(TapTapAccount value) {
                             if (settled.compareAndSet(false, true)) call.resolve(account(value));
@@ -108,17 +205,20 @@ public class TapSdkPlugin extends Plugin {
             } catch (Exception e) {
                 if (settled.compareAndSet(false, true)) call.reject("TapTap login unavailable");
             }
+        }, err -> {
+            if (settled.compareAndSet(false, true)) call.reject(err);
         });
     }
 
     @PluginMethod public void logout(PluginCall call) {
-        try {
-            ensureInitialized();
-            TapTapLogin.logout();
-            call.resolve(account(null));
-        } catch (Exception e) {
-            call.reject("TapTap logout failed");
-        }
+        whenReady(() -> {
+            try {
+                TapTapLogin.logout();
+                call.resolve(account(null));
+            } catch (Exception e) {
+                call.reject("TapTap logout failed");
+            }
+        }, err -> call.reject(err));
     }
 
     private static JSObject metadata(ArchiveData a) {
@@ -170,13 +270,14 @@ public class TapSdkPlugin extends Plugin {
 
     private void request(PluginCall call, Operation op) {
         Request callback = new Request(call);
-        try {
-            ensureInitialized();
-            if (TapTapLogin.getCurrentTapAccount() == null) callback.onRequestError(300001, "Login required");
-            else op.run(callback);
-        } catch (Exception e) {
-            callback.finish(null, "ARCHIVE", "TapTap archive request failed");
-        }
+        whenReady(() -> {
+            try {
+                if (TapTapLogin.getCurrentTapAccount() == null) callback.onRequestError(300001, "Login required");
+                else op.run(callback);
+            } catch (Exception e) {
+                callback.finish(null, "ARCHIVE", "TapTap archive request failed");
+            }
+        }, err -> callback.finish(null, "INIT", err));
     }
 
     private String required(PluginCall call, String field) {

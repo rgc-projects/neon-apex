@@ -9,6 +9,7 @@ export type RewardedPlugin = {
   isConfigured(): Promise<{ configured: boolean; spaceId: string }>;
   preloadRewarded(options: { adUnitId: string }): Promise<{ cached: boolean }>;
   showRewarded(options: { adUnitId: string }): Promise<{ rewarded: boolean; code?: number; message?: string }>;
+  getLastError?(): Promise<{ code?: string; message?: string }>;
 };
 
 /**

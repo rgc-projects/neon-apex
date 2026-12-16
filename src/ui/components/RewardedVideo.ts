@@ -10,7 +10,9 @@ async function watch(scene: RewardScene, runId?: string) {
   toast.className = 'reward-toast';
   toast.textContent = result === 'credited' ? t('adCredits', { cr: AD_REWARD_CR })
     : result === 'cooldown' ? t('adCooldown', { seconds: ads.cooldownSec })
-    : result === 'saveFailed' ? t('adSaveFailed') : result === 'skipped' ? t('adSkipped') : t('adFailed');
+    : result === 'saveFailed' ? t('adSaveFailed')
+    : result === 'skipped' ? t('adSkipped')
+    : (ads.lastError ? `${t('adFailed')} [${ads.lastError}]` : t('adFailed'));
   document.querySelector('.reward-toast')?.remove();
   document.body.append(toast);
   window.setTimeout(() => toast.remove(), 2200);

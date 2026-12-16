@@ -32,6 +32,8 @@ public class RgcAdsPlugin extends Plugin {
     private Playback playback;
     private boolean destroyed;
     private boolean paused;
+    private String lastErrorCode = "";
+    private String lastErrorMessage = "";
 
     private static long positiveId(String value) {
         try { return Math.max(0, Long.parseLong(value.trim())); }
@@ -46,6 +48,13 @@ public class RgcAdsPlugin extends Plugin {
     @PluginMethod
     public void isConfigured(PluginCall call) {
         call.resolve(new JSObject().put("configured", configured()).put("spaceId", BuildConfig.TAPADN_REWARDED_SPACE_ID));
+    }
+
+    @PluginMethod
+    public void getLastError(PluginCall call) {
+        ui.post(() -> call.resolve(new JSObject()
+            .put("code", lastErrorCode)
+            .put("message", lastErrorMessage)));
     }
 
     // No SDK access during plugin registration or configuration probes. JS gates both entry points on consent.
@@ -67,7 +76,7 @@ public class RgcAdsPlugin extends Plugin {
                     @Override public boolean isCanUseSensor() { return false; }
                     @Override public boolean alist() { return false; }
                     @Override public boolean isCanUseWriteExternal() { return false; }
-                    @Override public boolean isCanUseAndroidId() { return false; }
+                    @Override public boolean isCanUseAndroidId() { return true; }
                     @Override public boolean isCanUseOaid() { return true; }
                     @Override public boolean isCanCollectOaid() { return true; }
                 });
@@ -135,10 +144,13 @@ public class RgcAdsPlugin extends Plugin {
             ui.postDelayed(loading.timeout, 12_000);
             adNative.loadRewardVideoAd(builder.build(), loading);
         } catch (RuntimeException | LinkageError e) {
-            if (loading != null) loading.fail("LOAD_ERROR", "Rewarded video load failed");
+            String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            if (loading != null) loading.fail("LOAD_ERROR", msg);
             else {
+                lastErrorCode = "INIT_ERROR";
+                lastErrorMessage = msg;
                 activeShowCall = null;
-                call.reject("Rewarded video unavailable", "INIT_ERROR");
+                call.reject(msg, "INIT_ERROR");
             }
         }
     }
@@ -177,12 +189,14 @@ public class RgcAdsPlugin extends Plugin {
             if (loading != this) return;
             ui.removeCallbacks(timeout);
             loading = null;
-            Log.w("RgcAds", "Rewarded video load failed: " + code);
-            for (PluginCall waiter : waiters) waiter.reject(message, code);
+            lastErrorCode = code == null ? "" : code;
+            lastErrorMessage = message == null ? "" : message;
+            Log.w("RgcAds", "Rewarded video load failed: " + lastErrorCode + " " + lastErrorMessage);
+            for (PluginCall waiter : waiters) waiter.reject(lastErrorMessage, lastErrorCode);
             waiters.clear();
             PluginCall show = activeShowCall;
             activeShowCall = null;
-            if (show != null) show.reject(message, code);
+            if (show != null) show.reject(lastErrorMessage, lastErrorCode);
         }
     }
 
@@ -191,7 +205,7 @@ public class RgcAdsPlugin extends Plugin {
         playback = current;
         cachedAd = null;
         Activity activity = getActivity();
-        if (activity == null || activity.isFinishing() || activity.isDestroyed() || !activity.hasWindowFocus()) {
+        if (paused || destroyed || activity == null || activity.isFinishing() || activity.isDestroyed()) {
             current.finish("NOT_FOREGROUND");
             return;
         }
@@ -237,6 +251,8 @@ public class RgcAdsPlugin extends Plugin {
             playback = null;
             try {
                 if (error != null) {
+                    lastErrorCode = error;
+                    lastErrorMessage = "Playback failed";
                     Log.w("RgcAds", "Rewarded video failed: " + error);
                     activeShowCall.reject("Rewarded video failed", error);
                 } else {
