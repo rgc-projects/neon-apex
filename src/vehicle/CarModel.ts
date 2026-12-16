@@ -5,6 +5,7 @@ import { CosmeticPack } from '../progression/CosmeticManager';
 import {
   BodyKitId,
   CamberPreset,
+  ExhaustStyleId,
   HeadlightTintId,
   PaintFinish,
   RimStyleId,
@@ -24,6 +25,8 @@ import {
   WheelMountDescriptor,
 } from './ModelMountProfiles';
 import { sharedPartPool } from './SharedPartPool';
+import { ChassisPaint } from './ChassisPaint';
+import { buildExhaustPart, ExhaustHandle } from './ExhaustBuilder';
 import { buildSpoilerPart, PartHandle } from './SpoilerBuilder';
 import { supercarAssets } from './SupercarLoader';
 import {
@@ -63,6 +66,8 @@ export class CarModel {
   private readonly fixedAeroSlot = new THREE.Group();
   private readonly bodyKitSlot = new THREE.Group();
   private readonly spoilerSlot = new THREE.Group();
+  private readonly exhaustSlot = new THREE.Group();
+  private exhaust!: ExhaustHandle;
 
   private frontLeftPivot: THREE.Object3D | null = null;
   private frontRightPivot: THREE.Object3D | null = null;
@@ -70,7 +75,7 @@ export class CarModel {
   private wheelRigs: WheelRigRuntime[] = [];
   private sidewalls: ReturnType<typeof buildTireSidewallPart> | null = null;
   private readonly sidewallSlot = new THREE.Group();
-  private readonly pearl = { value: 0 };
+  private readonly paint = new ChassisPaint();
   declare private readonly wheelMounts: WheelMountDescriptor[];
   private steeringWheelNode: THREE.Object3D | null = null;
   private rearWingBlade: THREE.Object3D | null = null;
@@ -119,14 +124,13 @@ export class CarModel {
   private readonly nitroFlameGroup = new THREE.Group();
   private readonly flameInnerMats: THREE.MeshBasicMaterial[] = [];
   private readonly flameOuterMats: THREE.MeshBasicMaterial[] = [];
-  private readonly flameCones: THREE.Mesh[] = [];
+  private readonly flameCones: THREE.InstancedMesh<THREE.ConeGeometry, THREE.MeshBasicMaterial>[] = [];
+  private readonly cone = new THREE.Object3D();
   private readonly nitroPointLight: THREE.PointLight;
 
   // Local anchor positions (refined dynamically once wheel centers are detached)
   private readonly rearLeftContact = new THREE.Vector3(-0.96, 0.06, 1.56);
   private readonly rearRightContact = new THREE.Vector3(0.96, 0.06, 1.56);
-  private readonly exhaustLeftLocal = new THREE.Vector3(-0.36, 0.34, 2.46);
-  private readonly exhaustRightLocal = new THREE.Vector3(0.36, 0.34, 2.46);
   private readonly hoodCamLocal = new THREE.Vector3(0, 1.18, -0.35);
 
   private readonly disposables: (THREE.BufferGeometry | THREE.Material)[] = [];
@@ -157,7 +161,10 @@ export class CarModel {
   /** Applies a full per-car Visual Loadout cleanly with zero GLB reload and strict part disposal */
   public applyVisualLoadout(loadout: VehicleVisualLoadout, pack: CosmeticPack): void {
     if (this.disposed) return;
-    this.paintMat.color.setHex(pack.primaryColor ?? this.spec.primaryColor);
+    this.paintMat.color.setHex(loadout.primaryRgb ?? pack.primaryColor ?? this.spec.primaryColor);
+    this.paint.setLivery(loadout.liveryPattern,
+      loadout.liverySecondaryRgb ?? pack.secondaryColor ?? this.spec.secondaryColor,
+      loadout.liveryAccentRgb ?? pack.neonColor ?? this.spec.neonColor, loadout.raceNumber);
     this.secondaryPaintMat.color.setHex(pack.secondaryColor ?? this.spec.secondaryColor);
     this.setPaintFinish(loadout.finish);
     this.setRimColor(loadout.rimRgb);
@@ -167,6 +174,7 @@ export class CarModel {
     this.customFlameHex = loadout.flameRgb ?? null;
     this.customSmokeHex = loadout.smokeRgb;
     this.setSpoiler(loadout.spoiler);
+    this.setExhaustStyle(loadout.exhaustStyle ?? 'stock');
     this.setBodyKit(loadout.bodyKit ?? 'stock');
     this.setRimStyle(loadout.rimStyle ?? 'stock');
     this.setTireStyle(loadout.tireStyle ?? 'stock');
@@ -176,65 +184,8 @@ export class CarModel {
   }
 
   public setPaintFinish(finish: PaintFinish): void {
-    this.pearl.value = finish === 'iridescent' ? 1 : 0;
-    const apply = (mat: THREE.MeshStandardMaterial, isSecondary: boolean): void => {
-      const phys = mat as THREE.MeshPhysicalMaterial;
-      const hasClearcoat = 'clearcoat' in phys;
-      const hasIridescence = 'iridescence' in phys;
-      if (hasIridescence) {
-        phys.iridescence = 0.0;
-      }
-      if (finish === 'matte') {
-        mat.metalness = isSecondary ? 0.24 : 0.28;
-        mat.roughness = isSecondary ? 0.68 : 0.64;
-        mat.envMapIntensity = 0.72;
-        if (hasClearcoat) {
-          phys.clearcoat = 0.0;
-          phys.clearcoatRoughness = 0.65;
-        }
-      } else if (finish === 'satin') {
-        mat.metalness = isSecondary ? 0.56 : 0.62;
-        mat.roughness = isSecondary ? 0.38 : 0.34;
-        mat.envMapIntensity = 1.25;
-        if (hasClearcoat) {
-          phys.clearcoat = 0.35;
-          phys.clearcoatRoughness = 0.28;
-        }
-      } else if (finish === 'metallic') {
-        mat.metalness = isSecondary ? 0.92 : 0.96;
-        mat.roughness = isSecondary ? 0.14 : 0.11;
-        mat.envMapIntensity = 2.15;
-        if (hasClearcoat) {
-          phys.clearcoat = 1.0;
-          phys.clearcoatRoughness = 0.03;
-        }
-      } else if (finish === 'iridescent') {
-        mat.metalness = isSecondary ? 0.84 : 0.9;
-        mat.roughness = isSecondary ? 0.16 : 0.12;
-        mat.envMapIntensity = 2.25;
-        if (hasClearcoat) {
-          phys.clearcoat = 1.0;
-          phys.clearcoatRoughness = 0.03;
-        }
-        if (hasIridescence) {
-          phys.iridescence = isSecondary ? 0.65 : 1.0;
-          phys.iridescenceIOR = 1.38;
-          phys.iridescenceThicknessRange = [180, 520];
-        }
-      } else {
-        // Factory stock clearcoat
-        mat.metalness = isSecondary ? 0.78 : 0.84;
-        mat.roughness = isSecondary ? 0.19 : 0.15;
-        mat.envMapIntensity = isSecondary ? 1.6 : 1.85;
-        if (hasClearcoat) {
-          phys.clearcoat = isSecondary ? 0.9 : 1.0;
-          phys.clearcoatRoughness = isSecondary ? 0.08 : 0.04;
-        }
-      }
-      if (hasClearcoat) mat.needsUpdate = true;
-    };
-    apply(this.paintMat, false);
-    apply(this.secondaryPaintMat, true);
+    this.paint.setFinish(finish, this.paintMat, false);
+    this.paint.setFinish(finish, this.secondaryPaintMat, true);
   }
 
   public setRimColor(rgb: number | null): void {
@@ -450,6 +401,9 @@ export class CarModel {
     wheels: THREE.Group;
     sidewalls: THREE.Group;
     spoiler: THREE.Group;
+    exhaust: THREE.Group;
+    flames: THREE.Group;
+    nozzles: () => ExhaustHandle['nozzles'];
     solids: readonly THREE.Group[];
     profile: ModelMountProfile;
     materials: Readonly<Record<'paint' | 'rim' | 'caliper' | 'carbon' | 'glass' | 'brakeLight' | 'turnSignal' | 'disc' | 'tire', THREE.MeshStandardMaterial>>;
@@ -479,8 +433,6 @@ export class CarModel {
   ) {
     this.profile = getModelMountProfile(spec.modelFile);
     this.hoodCamLocal.set(...this.profile.hoodCam);
-    this.exhaustLeftLocal.set(-0.36, this.profile.exhaust.y, this.profile.exhaust.z + 0.06);
-    this.exhaustRightLocal.set(0.36, this.profile.exhaust.y, this.profile.exhaust.z + 0.06);
     this.defaultRimHex = spec.modelFile === 'eclipse-concept.glb' ? 0x5c6675 : 0xcfd6df;
     this.defaultCaliperHex = overrideAccent ?? spec.neonColor;
     this.lowQualityMode = settingsManager.settings.graphics.qualityPreset === 'low';
@@ -532,20 +484,7 @@ export class CarModel {
           envMapIntensity: 1.6,
         });
 
-    if (mobileGpu) {
-      // Compile once for every finish; changing pearl is a uniform write on StandardMaterial.
-      for (const mat of [this.paintMat, this.secondaryPaintMat]) {
-        mat.onBeforeCompile = shader => {
-          shader.uniforms.apexPearl = this.pearl;
-          shader.fragmentShader = 'uniform float apexPearl;\n' + shader.fragmentShader.replace(
-            '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-            float grazing = 1.0 - abs(dot(normal, normalize(vViewPosition)));
-            vec3 pearl = mix(vec3(0.02, 0.46, 0.68), vec3(0.7, 0.08, 0.9), grazing);
-            diffuseColor.rgb = mix(diffuseColor.rgb, pearl, apexPearl * grazing * grazing * 0.78);`);
-        };
-      }
-    }
-
+    this.paint.install(this.paintMat, this.chassis, spec.id);
     // Dry-Weave Satin Motorsport Carbon Fiber
     this.carbonMat = new THREE.MeshStandardMaterial({
       color: 0x181b24,
@@ -762,13 +701,16 @@ export class CarModel {
     this.setBodyKit('stock');
     this.setSpoiler('stock');
     this.nitroPointLight = new THREE.PointLight(0xff9a3c, 0, 15, 1.6);
-    this.buildNitroThrusters();
+    this.chassis.add(this.exhaustSlot, this.nitroFlameGroup);
+    this.setExhaustStyle('stock');
+    this.mountNitroLight();
 
     if (import.meta.env.DEV) {
       this.wheelMounts = [];
       this.inspection = {
         wheelMounts: this.wheelMounts, wheels: this.wheelContainer, spoiler: this.spoilerSlot, sidewalls: this.sidewallSlot,
-        solids: [this.bodySlot, this.fixedAeroSlot, this.bodyKitSlot, this.spoilerSlot, this.wheelContainer],
+        solids: [this.bodySlot, this.fixedAeroSlot, this.bodyKitSlot, this.spoilerSlot, this.wheelContainer, this.exhaustSlot],
+        exhaust: this.exhaustSlot, flames: this.nitroFlameGroup, nozzles: () => this.exhaust.nozzles,
         profile: this.profile, spoilerId: () => this.activeSpoilerId,
         materials: { paint: this.paintMat, rim: this.rimMat, caliper: this.caliperMat,
           carbon: this.carbonMat, glass: this.glassMat, brakeLight: this.brakeLightMat,
@@ -959,6 +901,7 @@ export class CarModel {
     localRoot.updateMatrixWorld(true);
     const bounds = new THREE.Box3().setFromObject(clone);
     if (!bounds.isEmpty()) {
+      this.paint.normalizeLength(bounds.max.z - bounds.min.z);
       const centerX = (bounds.min.x + bounds.max.x) * 0.5;
       const centerZ = (bounds.min.z + bounds.max.z) * 0.5;
       wrapper.position.set(-centerX, -bounds.min.y, this.profile.centerZOffset - centerZ);
@@ -967,14 +910,20 @@ export class CarModel {
 
     // Resolve mixed front/rear lamp primitives only after normalizing the model to -Z forward.
     const mixedLights: THREE.Mesh[] = [];
+    const mixedPanels: THREE.Mesh[] = [];
     clone.traverse(o => {
       if (!(o instanceof THREE.Mesh)) return;
       const mat = o.material.name?.toLowerCase() ?? '';
       if (mat.includes('mm_lights') || mat === 'meshesheadlight51mtl') mixedLights.push(o);
+      else if (modelFile === 'katana-m4.glb' && mat === 'mesheszx1mtl') mixedPanels.push(o);
       else this.applyMeshMaterial(o, modelFile);
     });
     for (const mesh of mixedLights) {
       this.partitionMesh(mesh, this.headlightMat, this.brakeLightMat, center => center.z < 0);
+    }
+    // Both doors and the upper quarters share a primitive with interior carbon.
+    for (const mesh of mixedPanels) {
+      this.partitionMesh(mesh, this.paintMat, this.carbonMat, p => Math.abs(p.x) > .865 && p.y > .305);
     }
     const localWheelsGroup = new THREE.Group();
     localRoot.add(localWheelsGroup);
@@ -1189,7 +1138,8 @@ export class CarModel {
       }
 
       if (modelFile === 'katana-m4.glb') {
-        if (matName === 'meshesbody151mtl') return this.paintMat;
+        // The Katana's door skins are a separate factory livery primitive.
+        if (matName === 'meshesbody151mtl' || matName === 'mesheslivery1mtl') return this.paintMat;
         if (matName === 'mesheswindows1mtl') return this.glassMat;
         if (matName === 'meshesredlight1mtl') return this.brakeLightMat;
         if (matName === 'meshesled111mtl') return this.headlightMat;
@@ -1201,7 +1151,6 @@ export class CarModel {
           matName === 'meshesblack161mtl' ||
           matName === 'meshespiggrill1mtl' ||
           matName === 'meshespillars1mtl' ||
-          matName === 'mesheszx1mtl' ||
           matName === 'meshesengine51mtl'
         ) {
           return this.carbonMat;
@@ -1479,51 +1428,60 @@ export class CarModel {
     this.batchStaticBodyMeshes(this.fixedAeroSlot);
   }
 
-  private buildNitroThrusters(): void {
-    const flameOuterGeo = new THREE.ConeGeometry(0.15, 1.85, 10, 1, true);
-    flameOuterGeo.rotateX(Math.PI / 2);
-    flameOuterGeo.translate(0, 0, 0.92);
-    const flameInnerGeo = new THREE.ConeGeometry(0.08, 1.18, 8, 1, true);
-    flameInnerGeo.rotateX(Math.PI / 2);
-    flameInnerGeo.translate(0, 0, 0.59);
-    this.disposables.push(flameOuterGeo, flameInnerGeo);
-
-    const { y, z, offsets } = this.profile.exhaust;
-    for (const ex of offsets) {
-      const outerMat = new THREE.MeshBasicMaterial({
-        color: new THREE.Color(0xff8c2b).multiplyScalar(1.45),
-        transparent: true,
-        opacity: 0.84,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-        toneMapped: false,
-      });
-      const innerMat = new THREE.MeshBasicMaterial({
-        color: new THREE.Color(0x93d5ff).multiplyScalar(1.65),
-        transparent: true,
-        opacity: 0.95,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-        toneMapped: false,
-      });
-      this.flameOuterMats.push(outerMat);
-      this.flameInnerMats.push(innerMat);
-      this.disposables.push(outerMat, innerMat);
-
-      const outerCone = new THREE.Mesh(flameOuterGeo, outerMat);
-      outerCone.position.set(ex, y, z);
-      const innerCone = new THREE.Mesh(flameInnerGeo, innerMat);
-      innerCone.position.set(ex, y, z);
-      this.nitroFlameGroup.add(outerCone, innerCone);
-      this.flameCones.push(outerCone, innerCone);
+  private disposeThrusters(): void {
+    this.exhaust?.dispose();
+    this.nitroFlameGroup.clear();
+    for (const mesh of this.flameCones) {
+      mesh.dispose();
+      mesh.geometry.dispose();
+      mesh.material.dispose();
     }
+    this.flameCones.length = this.flameInnerMats.length = this.flameOuterMats.length = 0;
+  }
 
+  public setExhaustStyle(style: ExhaustStyleId): void {
+    if (this.disposed || this.exhaust?.style === style) return;
+    this.disposeThrusters();
+    this.exhaust = buildExhaustPart(this.profile, style);
+    this.exhaustSlot.add(this.exhaust.group);
+    for (const inner of [false,true]) {
+      const length = inner ? 1.18 : 1.85;
+      const geometry = new THREE.ConeGeometry(inner ? .08 : .15, length, inner ? 8 : 10, 1, true);
+      geometry.rotateX(Math.PI / 2).translate(0,0,length / 2);
+      const mat = new THREE.MeshBasicMaterial({
+        color: inner ? 0xffedbb : 0xff8c2b, transparent: true, opacity: inner ? .95 : .84,
+        blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+        forceSinglePass: true, toneMapped: false,
+      });
+      (inner ? this.flameInnerMats : this.flameOuterMats).push(mat);
+      const batch = new THREE.InstancedMesh(geometry, mat, this.exhaust.nozzles.length);
+      batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      batch.frustumCulled = false;
+      this.flameCones.push(batch);
+      this.nitroFlameGroup.add(batch);
+    }
+    this.scaleThrusters(1,1);
     this.nitroFlameGroup.visible = false;
-    this.chassis.add(this.nitroFlameGroup);
+    this.nitroPointLight.position.set(0, .55, this.exhaust.nozzles[0].pos[2] + .7);
+  }
 
-    this.nitroPointLight.position.set(0, 0.55, z + 0.7);
+  private scaleThrusters(radius: number, length: number): void {
+    const { cone } = this;
+    const { nozzles } = this.exhaust;
+    for (let i = 0; i < nozzles.length; i++) {
+      const nozzle = nozzles[i];
+      const r = radius * nozzle.radiusScale;
+      cone.position.fromArray(nozzle.pos);
+      cone.rotation.y = nozzle.yawRad;
+      cone.scale.set(r, r, length * nozzle.lenScale);
+      cone.updateMatrix();
+      this.flameCones[0].setMatrixAt(i, cone.matrix);
+      this.flameCones[1].setMatrixAt(i, cone.matrix);
+    }
+    this.flameCones[0].instanceMatrix.needsUpdate = this.flameCones[1].instanceMatrix.needsUpdate = true;
+  }
+
+  private mountNitroLight(): void {
     // Keep PointLight permanently visible (intensity = 0 when idle) so Three.js NEVER mutates
     // NUM_POINT_LIGHTS and triggers a synchronous full-scene PBR shader recompile mid-race!
     this.nitroPointLight.visible = true;
@@ -1702,9 +1660,7 @@ export class CarModel {
           m.color.setHex(innerHex).multiplyScalar(1.36);
         }
       }
-      for (let i = 0; i < this.flameCones.length; i++) {
-        this.flameCones[i].scale.set(radScale, radScale, lenScale);
-      }
+      this.scaleThrusters(radScale, lenScale);
 
       this.nitroPointLight.color.setHex(outerHex);
       this.nitroPointLight.intensity = 2.4 * effectiveBoost * flicker;
@@ -1722,8 +1678,21 @@ export class CarModel {
 
   public getExhaustWorldPositions(outLeft: THREE.Vector3, outRight: THREE.Vector3): void {
     this.chassis.updateWorldMatrix(true, false);
-    outLeft.copy(this.exhaustLeftLocal).applyMatrix4(this.chassis.matrixWorld);
-    outRight.copy(this.exhaustRightLocal).applyMatrix4(this.chassis.matrixWorld);
+    const ports = this.exhaust.nozzles;
+    outLeft.fromArray(ports[0].pos).applyMatrix4(this.chassis.matrixWorld);
+    outRight.fromArray(ports[ports.length - 1].pos).applyMatrix4(this.chassis.matrixWorld);
+  }
+
+  public getExhaustNozzlesWorld(out: { pos: THREE.Vector3; dir: THREE.Vector3 }[]): number {
+    this.chassis.updateWorldMatrix(true, false);
+    const { nozzles } = this.exhaust;
+    for (let i = 0; i < nozzles.length; i++) {
+      const port = nozzles[i];
+      const target = out[i] ??= { pos: new THREE.Vector3(), dir: new THREE.Vector3() };
+      target.pos.fromArray(port.pos).applyMatrix4(this.chassis.matrixWorld);
+      target.dir.set(Math.sin(port.yawRad), 0, Math.cos(port.yawRad)).transformDirection(this.chassis.matrixWorld);
+    }
+    return nozzles.length;
   }
 
   public getHoodCameraPos(out: THREE.Vector3): THREE.Vector3 {
@@ -1734,6 +1703,7 @@ export class CarModel {
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.disposeThrusters();
     if (this.activeSpoilerHandle) {
       this.activeSpoilerHandle.dispose();
       this.activeSpoilerHandle = null;

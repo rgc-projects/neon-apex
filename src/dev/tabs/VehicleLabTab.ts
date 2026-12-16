@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CAR_SPECS } from '../../config/cars';
 import { getCarSignature } from '../../config/carSignatures';
 import { i18n, t } from '../../i18n/i18n';
+import { liveryControls, paintChannel } from '../../ui/components/LiveryControls';
 import { COSMETIC_PACKS, cosmeticManager } from '../../progression/CosmeticManager';
 import { currencyManager, formatCredits } from '../../progression/CurrencyManager';
 import {
@@ -14,6 +15,7 @@ import {
   CALIPER_COLOR_OPTIONS,
   CAMBER_OPTIONS,
   CamberPreset,
+  EXHAUST_STYLE_OPTIONS,
   FLAME_COLOR_OPTIONS,
   HEADLIGHT_TINT_OPTIONS,
   HeadlightTintId,
@@ -58,8 +60,6 @@ export class VehicleLabTab {
   private flameAccum = 0;
   private readonly _whL = new THREE.Vector3();
   private readonly _whR = new THREE.Vector3();
-  private readonly _exL = new THREE.Vector3();
-  private readonly _exR = new THREE.Vector3();
   private readonly _fwd = new THREE.Vector3();
   private readonly _up = new THREE.Vector3();
 
@@ -70,6 +70,7 @@ export class VehicleLabTab {
   }
 
   public resetDraftForCarSwitch(): void {
+    this.flamePreviewTimer = 0;
     this.draftCarId = '';
     this.draftLoadout = null;
     this.statusToast = '';
@@ -131,6 +132,17 @@ export class VehicleLabTab {
     const draft = this.ensureDraft();
     const pack = cosmeticManager.getPackById(draft.packId);
     car.applyVisualLoadout(draft, pack);
+  }
+
+  private previewExhaust(): void {
+    this.flamePreviewTimer = 1.25;
+    this.flameAccum = .032;
+    const car = this.host.getPreview();
+    if (car) {
+      car.triggerBackfire(1.25);
+      this.host.particles.emitCarBackfire(car,getCarSignature(car.spec).vfx.backfireHex);
+    }
+    this.host.cameraController.setMenuCameraPreset(this.ensureDraft().exhaustStyle === 'dual-side-exit' ? 'side' : 'rear34');
   }
 
   public applyExternalPose(preset: ActionPreset): void {
@@ -231,14 +243,16 @@ export class VehicleLabTab {
       }
 
       if (this.flamePreviewTimer > 0) {
+        const prev = this.flamePreviewTimer;
         this.flamePreviewTimer = Math.max(0, this.flamePreviewTimer - dt);
+        if (Math.floor(prev * 3) !== Math.floor(this.flamePreviewTimer * 3)) {
+          this.host.particles.emitCarBackfire(car,sig.vfx.backfireHex);
+        }
         this.flameAccum += dt;
         const flameHex = car.getCustomFlameHex() ?? sig.vfx.flameOuter;
         while (this.flameAccum >= 0.032) {
           this.flameAccum -= 0.032;
-          car.getExhaustWorldPositions(this._exL, this._exR);
-          this.host.particles.emitNitroExhaust(this._exL, this._fwd, false, flameHex);
-          this.host.particles.emitNitroExhaust(this._exR, this._fwd, false, flameHex);
+          this.host.particles.emitCarExhaust(car, false, flameHex);
         }
       }
     }
@@ -383,6 +397,25 @@ export class VehicleLabTab {
       }
       secKit.appendChild(kitList);
       container.appendChild(secKit);
+      const pipes = this.makeSection('exhaust-style', t('garageCatPipes'));
+      const grid = document.createElement('div');
+      grid.className = 'dlab-grid-2';
+      for (const opt of EXHAUST_STYLE_OPTIONS) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.part = opt.id;
+        btn.className = `dlab-btn ${draft.exhaustStyle === opt.id ? 'active' : ''}`;
+        btn.textContent = i18n.isZh ? opt.nameZh : opt.nameEn;
+        btn.onclick = () => {
+          draft.exhaustStyle = opt.id;
+          this.applyDraftToCar();
+          this.previewExhaust();
+          this.redraw();
+        };
+        grid.append(btn);
+      }
+      pipes.append(grid);
+      container.append(pipes);
     } else if (this.subTab === 'wheels') {
       const secRim = this.makeSection('wheels', lt('lblRimStyle'));
       const rimList = document.createElement('div');
@@ -489,13 +522,23 @@ export class VehicleLabTab {
         `;
         btn.addEventListener('click', () => {
           draft.packId = pack.id;
+          draft.primaryRgb = null;
           this.applyDraftToCar();
           this.redraw();
         });
         packGrid.appendChild(btn);
       }
       secPack.appendChild(packGrid);
+      const edit = (patch: Partial<VehicleVisualLoadout>) => {
+        Object.assign(draft,patch);
+        this.applyDraftToCar();
+        if (patch.liveryPattern) this.host.cameraController.setMenuCameraPreset(patch.liveryPattern === 'circuit-number' ? 'side' : 'front34');
+      };
+      secPack.append(paintChannel(spec,draft,'primaryRgb',edit));
       container.appendChild(secPack);
+      const livery = this.makeSection('livery', t('liveryHeading'));
+      livery.append(liveryControls(spec,draft,edit));
+      container.appendChild(livery);
 
       const secFin = this.makeSection('finish', t('garageSectionFinish'));
       const finGrid = document.createElement('div');
@@ -568,10 +611,7 @@ export class VehicleLabTab {
         this.makeSwatchStrip(lt('flameColor'), FLAME_COLOR_OPTIONS, draft.flameRgb, (rgb) => {
           draft.flameRgb = rgb;
           this.applyDraftToCar();
-          this.flamePreviewTimer = 1.25;
-          this.flameAccum = 0.032;
-          this.host.getPreview()?.triggerBackfire(1.25);
-          this.host.cameraController.setMenuCameraPreset('rear34');
+          this.previewExhaust();
           this.redraw();
         })
       );

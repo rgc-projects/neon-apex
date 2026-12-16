@@ -7,6 +7,7 @@ import { lt } from '../LabI18n';
 import { DevHostContext } from '../LabTypes';
 
 interface GizmoBinding {
+  exhaust?: THREE.Object3D;
   wheelMarkers?: THREE.Mesh[];
   car: CarModel;
   group: THREE.Group;
@@ -65,7 +66,8 @@ export class SocketMemoryTab {
     const car = this.host.getPreview();
     if (!car) return;
     if (this.wired && this.wired !== car) this.setWireframe(car, false);
-    if (this.gizmoEnabled && (this.gizmo?.car !== car || this.gizmo.wheelMarkers?.length !== car.inspection.wheels.children.length)) this.rebuildGizmo(car);
+    if (this.gizmoEnabled && (this.gizmo?.car !== car || this.gizmo.exhaust !== car.inspection.exhaust.children[0] ||
+      this.gizmo.wheelMarkers?.length !== car.inspection.wheels.children.length)) this.rebuildGizmo(car);
     if (this.bboxEnabled && this.bbox?.car !== car) this.rebuildBbox(car);
 
     if (this.flashTimer > 0 && this.flashedMat) {
@@ -324,7 +326,7 @@ export class SocketMemoryTab {
     };
 
     addMarker([0, prof.wing.y, prof.wing.z], 0x00f2ff, 0.12);
-    for (const ex of prof.exhaust.offsets) addMarker([ex, prof.exhaust.y, prof.exhaust.z], 0xff8c00, 0.075);
+    for (const port of car.inspection.nozzles()) addMarker(port.pos, 0xff8c00, .075 * port.radiusScale);
     addMarker([-prof.taillights.x, prof.taillights.y, prof.taillights.z], 0xff2244, 0.075);
     addMarker([prof.taillights.x, prof.taillights.y, prof.taillights.z], 0xff2244, 0.075);
     addMarker(prof.hoodCam, 0xfacc15, 0.085);
@@ -335,7 +337,7 @@ export class SocketMemoryTab {
     });
 
     car.chassis.add(group);
-    this.gizmo = { car, group, disposables, wheelMarkers };
+    this.gizmo = { car, group, disposables, wheelMarkers, exhaust: car.inspection.exhaust.children[0] };
   }
 
   private rebuildBbox(car: CarModel): void {

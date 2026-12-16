@@ -6,12 +6,16 @@ import { CAR_SPECS } from '../src/config/cars';
 import {
   BodyKitId,
   RimStyleId,
-  SpoilerId,
+  EXHAUST_STYLE_OPTIONS,
+  SPOILER_OPTIONS,
   TireStyleId,
 } from '../src/progression/VehicleVisualLoadout';
 import { buildBodyKitPart } from '../src/vehicle/AeroKitBuilder';
 import { getModelMountProfile } from '../src/vehicle/ModelMountProfiles';
 import { buildSpoilerPart } from '../src/vehicle/SpoilerBuilder';
+import { buildExhaustPart } from '../src/vehicle/ExhaustBuilder';
+import { CarModel } from '../src/vehicle/CarModel';
+import { supercarAssets } from '../src/vehicle/SupercarLoader';
 import { buildCustomRimPart, buildTireSidewallPart } from '../src/vehicle/WheelBuilder';
 
 const paintMat = new THREE.MeshStandardMaterial({ color: 0xffffff });
@@ -22,7 +26,7 @@ const rimMat = new THREE.MeshStandardMaterial({ color: 0xcccccc });
 const brakeDiscMat = new THREE.MeshStandardMaterial({ color: 0x555555 });
 const glowMat = new THREE.MeshBasicMaterial({ color: 0x00f2ff });
 
-const SPOILERS: SpoilerId[] = ['stock', 'gt-carbon', 'aero-fin', 'time-attack', 'cyber-blade'];
+const SPOILERS = SPOILER_OPTIONS.map(o=>o.id);
 const BODY_KITS: BodyKitId[] = ['stock', 'carbon-street', 'gt-wide'];
 const RIM_STYLES: RimStyleId[] = ['stock', 'forged-5', 'mesh-bbs', 'turbofan', 'cyber-blade'];
 const TIRE_STYLES: TireStyleId[] = ['stock', 'racing-white', 'neon-red', 'neon-cyan', 'gold-stripe'];
@@ -62,7 +66,7 @@ for (const spec of CAR_SPECS) {
   assert.equal(prof.discSource, 'builtin', `${spec.id} must not duplicate built-in brake discs`);
 }
 
-// 2. Verify all 5 cars x 5 spoilers build distinct silhouettes & dispose cleanly
+// 2. Verify all 5 cars x 8 spoilers build distinct silhouettes & dispose cleanly
 let totalDisposedGeos = 0;
 for (const spec of CAR_SPECS) {
   const prof = getModelMountProfile(spec.modelFile);
@@ -96,7 +100,7 @@ for (const spec of CAR_SPECS) {
     assert.equal(handle.group.parent, null);
   }
 
-  assert.equal(sigs.size, 5, `${spec.id} must have 5 visually distinct spoiler silhouettes`);
+  assert.equal(sigs.size, 8, `${spec.id} must have 8 visually distinct spoiler silhouettes`);
 }
 
 // 3. Verify all 5 cars x 3 body kits respect ground clearance (>= 0.10m in chassis space) & dispose cleanly
@@ -229,6 +233,60 @@ for (const spec of CAR_SPECS) {
   }
 }
 
+// Check actual CarModel swaps as well as detached handles. Count GPU instance
+// buffers separately from their cone geometries; shared PBR assets stay alive.
+const originalCache = supercarAssets.getCachedSync;
+const stubTexture = new THREE.Texture();
+const textureMethods = ['getContactShadowTexture','getGlowTexture','getHeadlightBeamTexture','getUnderglowTexture'] as const;
+try {
+  supercarAssets.getCachedSync = () => new THREE.Group();
+  for (const name of textureMethods) sharedPartPool[name] = () => stubTexture;
+  for (const spec of CAR_SPECS) {
+    const car = new CarModel(spec,undefined,undefined,true);
+    const profile = getModelMountProfile(spec.modelFile);
+    for (const { id } of EXHAUST_STYLE_OPTIONS) {
+      const handle = buildExhaustPart(profile,id);
+      totalDisposedGeos += watchDisposal(handle,id!=='stock')();
+    }
+    const observe = () => {
+      let expected = 0, disposed = 0;
+      const track = (resource: THREE.BufferGeometry | THREE.Material | THREE.InstancedMesh) => {
+        expected++;
+        let seen = false;
+        resource.addEventListener('dispose', () => { assert.equal(seen,false); seen=true; disposed++; });
+      };
+      for (const root of [car.inspection.flames, car.inspection.exhaust]) root.traverse(o=>{
+        if (!(o instanceof THREE.Mesh)) return;
+        track(o.geometry);
+        track(o.material);
+        if (o instanceof THREE.InstancedMesh) track(o);
+      });
+      assert.ok(expected>=6);
+      return () => assert.equal(disposed,expected);
+    };
+    for (let i=1;i<=100;i++) {
+      const verify = observe();
+      const style = EXHAUST_STYLE_OPTIONS[i%EXHAUST_STYLE_OPTIONS.length].id;
+      car.setExhaustStyle(style);
+      verify();
+      const handle = car.inspection.exhaust.children[0];
+      car.setExhaustStyle(style);
+      assert.equal(car.inspection.exhaust.children[0],handle);
+      assert.equal(car.inspection.exhaust.children.length,1);
+      assert.equal(car.inspection.flames.children.length,2);
+    }
+    car.setExhaustStyle('quad-titanium');
+    const verify = observe();
+    car.dispose();
+    car.dispose();
+    verify();
+  }
+} finally {
+  supercarAssets.getCachedSync = originalCache;
+  for (const name of textureMethods) Reflect.deleteProperty(sharedPartPool,name);
+  stubTexture.dispose();
+}
+
 paintMat.dispose();
 secondaryPaintMat.dispose();
 carbonMat.dispose();
@@ -238,5 +296,5 @@ brakeDiscMat.dispose();
 glowMat.dispose();
 
 console.log(
-  `[PASS] 5 cars × (5 spoilers + 3 body kits + 5 rims + 5 tire decals) + 5 × 100 stress swaps (${totalDisposedGeos} geometry dispose events)`
+  `[PASS] 5 cars × (8 spoilers + 3 body kits + 5 rims + 5 tire decals + 5 exhausts) + 5 × 100 swaps incl. flames (${totalDisposedGeos} handle geometry releases)`
 );

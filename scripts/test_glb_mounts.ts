@@ -10,8 +10,10 @@ import { CarModel } from '../src/vehicle/CarModel';
 import { sharedPartPool } from '../src/vehicle/SharedPartPool';
 import { supercarAssets } from '../src/vehicle/SupercarLoader';
 import { auditMounts } from '../src/dev/MountAudit';
-import { faces, hits } from './mesh_intersections';
-import { BODY_KIT_OPTIONS, RIM_STYLE_OPTIONS, SPOILER_OPTIONS } from '../src/progression/VehicleVisualLoadout';
+import { faces, hits } from '../src/dev/MeshIntersections';
+import { BODY_KIT_OPTIONS, EXHAUST_STYLE_OPTIONS, RIM_STYLE_OPTIONS, SPOILER_OPTIONS,
+  PAINT_FINISH_OPTIONS, LIVERY_PATTERN_OPTIONS, createDefaultLoadout } from '../src/progression/VehicleVisualLoadout';
+import { COSMETIC_PACKS } from '../src/progression/CosmeticManager';
 
 function meshes(node: THREE.Object3D, material?: THREE.Material) {
   const list: THREE.Mesh[] = [];
@@ -83,6 +85,21 @@ try {
       car.root.updateMatrixWorld(true);
     };
     pose(0);
+    const { exhaust, flames, nozzles } = car.inspection;
+    const paintBox = bounds(meshes(body, materials.paint));
+    // Sample the actual shader's roundel projection on both door skins. A separate
+    // factory decal or trim material in front of the paint would obscure the digits.
+    const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader,
+      fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+    materials.paint.onBeforeCompile(shader);
+    const {x: centerZ, y: centerY, z: radius} = shader.uniforms.apexDoor.value;
+    for (const side of [-1,1]) for (const dz of [-.47,0,.47]) for (const dy of [-.55,0,.55]) {
+      const ray = new THREE.Raycaster(new THREE.Vector3(side*2,centerY+radius*dy,centerZ+radius*dz),new THREE.Vector3(-side,0,0));
+      const front = ray.intersectObjects(meshes(body),false)[0];
+      assert.ok(front && front.object.material === materials.paint, `${spec.id} obscured door digits: ${side}, ${dz}, ${dy}`);
+    }
+    assert.ok(paintBox.min.z < -2.2 && paintBox.max.z > 2.2 && paintBox.min.x < -.9 && paintBox.max.x > .9);
+    assert.ok(wheelMounts.every(m => m.isFront === (m.center[2] < 0)));
     for (const { fit } of car.wheelRigs) {
       assert.ok(Number.isFinite(fit.bead) && fit.bead > fit.brakeRadius && fit.sidewallX > fit.brakeX + 0.008,
         `${spec.id} invalid wheel envelope: ${JSON.stringify(fit)}`);
@@ -90,6 +107,58 @@ try {
     assert.ok(auditMounts(car, gltf.scene).pass, spec.id);
     const originalFaces = wheels.children.map(p => meshes(p.getObjectByName('stock_wheel_face')!));
     const stockDC = meshes(car.root).length;
+    const version = materials.paint.version;
+    for (const {id: finish} of PAINT_FINISH_OPTIONS) for (const {id: liveryPattern} of LIVERY_PATTERN_OPTIONS) {
+      car.applyVisualLoadout({ ...createDefaultLoadout(), finish, liveryPattern, primaryRgb: 0x0156ff },COSMETIC_PACKS[0]);
+      assert.equal(materials.paint.version, version, `${finish}: recompiled paint`);
+      assert.equal(materials.paint.color.getHex(), 0x0156ff);
+      assert.equal(meshes(car.root).length, stockDC);
+    }
+    // Body and tips share chassis space. Check each invariant pair once, including
+    // the raw GLB valance, not just the procedural aero. Tires move independently.
+    const ports: { pos: THREE.Vector3; dir: THREE.Vector3 }[] = [];
+    for (const {id} of EXHAUST_STYLE_OPTIONS) {
+      car.setExhaustStyle(id);
+      pose(0);
+      const expected = { stock: car.inspection.profile.exhaust.offsets.length, 'quad-titanium':4,
+        'center-cannon':1, 'dual-side-exit':2, 'twin-center-dtm':2 }[id];
+      assert.equal(car.getExhaustNozzlesWorld(ports), expected);
+      assert.equal(meshes(exhaust).length, id === 'stock' ? 0 : 1);
+      assert.equal(flames.children.length, 2);
+      const l = new THREE.Vector3(), r = new THREE.Vector3();
+      car.getExhaustWorldPositions(l,r);
+      assert.ok(l.equals(ports[0].pos) && r.equals(ports[expected-1].pos));
+      for (const batch of flames.children as THREE.InstancedMesh[]) {
+        assert.equal(batch.count,expected);
+        for (let i=0;i<expected;i++) {
+          const m = new THREE.Matrix4();
+          batch.getMatrixAt(i,m);
+          m.premultiply(batch.matrixWorld);
+          assert.ok(new THREE.Vector3().setFromMatrixPosition(m).distanceTo(ports[i].pos)<1e-5);
+          assert.ok(new THREE.Vector3(0,0,1).transformDirection(m).distanceTo(ports[i].dir)<1e-5);
+          const port = nozzles()[i];
+          if (id === 'dual-side-exit') {
+            assert.ok(port.pos[0]*port.yawRad>0 && Math.abs(port.yawRad)>=38*Math.PI/180 && Math.abs(port.yawRad)<=Math.PI/4);
+            assert.ok(wheelMounts.filter(w=>!w.isFront).every(w => port.pos[2] < w.center[2]-w.radius));
+          } else assert.equal(port.yawRad,0);
+        }
+      }
+      if (id === 'stock') continue;
+      const region = bounds(meshes(exhaust));
+      const n = hits(faces(meshes(exhaust)), faces(meshes(body),region));
+      check(!n, `${id} intersects GLB: ${n}`);
+      for (const camber of [0,2,4] as const) {
+        car.setStance(camber===0?'stock':camber===2?'sport':'slammed',camber);
+        for (const steer of [-1,1]) for (const [pitch,roll,compression] of [[0,0,0],[-.055,.055,-.04],[.04,-.05,-.035],[.04,.19,.14]]) {
+          pose(steer,pitch,steer*roll,compression);
+          check(!hits(faces(meshes(exhaust)), faces(meshes(wheels,materials.tire))), `${id} intersects tire`);
+          check(bounds(meshes(exhaust)).min.y>=.005, `${id} ground clearance`);
+        }
+      }
+    }
+    car.setExhaustStyle('stock');
+    car.setStance('stock',0);
+    pose(0);
     const finite = () => {
       for (const mesh of meshes(car.root)) {
         const p = mesh.geometry.getAttribute('position');
@@ -168,7 +237,21 @@ try {
         if (spec.id === 'apex-v12' && kitId !== 'stock' || spec.id === 'drift-k' && kitId === 'gt-wide') assert.ok(!fixed.visible);
         for (const { id: rim } of RIM_STYLE_OPTIONS) {
           car.setRimStyle(rim);
-          combinations++;
+          for (const { id } of EXHAUST_STYLE_OPTIONS) {
+            combinations++;
+            car.setExhaustStyle(id);
+            pose(0);
+            const tips = faces(meshes(exhaust));
+            check(!hits(tips,faces([...meshes(kit),...meshes(fixed),...meshes(spoiler)])), `${id} vs ${wing}/${kitId}`);
+            check(bounds([...meshes(exhaust),...meshes(spoiler),...meshes(kit),...meshes(fixed)]).min.y>=.005, `${id} clearance`);
+            const high = meshes(car.root).length - stockDC;
+            car.setLowQualityMode(true);
+            const low = meshes(car.root).length - stockDC;
+            car.setLowQualityMode(false);
+            delta = Math.max(delta,high);
+            lowDelta = Math.max(lowDelta,low);
+            check(high<=9 && low<=8, `${wing}/${kitId}/${rim}/${id} DC ${high}/${low}`);
+          }
           assert.ok(auditMounts(car, gltf.scene).pass, `${spec.id} ${wing} ${kitId} ${rim}`);
           for (const steer of [-1, 1]) {
             pose(steer, -0.055);
@@ -238,11 +321,6 @@ try {
               assert.ok(Math.abs(decal.elements[12] * side - outer - 0.004) < 1e-6, `${spec.id} ${i} sidewall ${decal.elements[12]} outer=${outer}`);
               assert.ok(lip >= bead && lip - bead < 0.004, `${spec.id} ${i} lip ${lip} bead ${bead}`);
             });
-            delta = meshes(car.root).length - stockDC;
-            car.setLowQualityMode(true);
-            lowDelta = meshes(car.root).length - stockDC;
-            car.setLowQualityMode(false);
-            assert.ok(delta <= 7 && lowDelta <= 7);
           }
         }
       }
@@ -251,6 +329,7 @@ try {
     car.setTireStyle('stock');
     car.setBodyKit('stock');
     car.setSpoiler('stock');
+    car.setExhaustStyle('stock');
     car.setUnderglow(null);
     car.setStance('stock', 0);
     pose(0);
@@ -262,9 +341,9 @@ try {
     car.dispose();
   }
   console.table(results);
-  assert.equal(combinations, 375);
+  assert.equal(combinations, 3000);
   assert.deepEqual([...new Set(failures)], []);
-  console.log(`[PASS] ${combinations} real GLB combinations, 0 intersecting kit/tire, kit/fixed or custom rim/brake faces`);
+  console.log(`[PASS] ${combinations} real GLB combinations, no exhaust/body, exhaust/aero, exhaust/tire, kit/tire, kit/fixed or custom rim/brake hits`);
   assert.equal(results.length, 5);
   for (const row of results) assert.ok(row.pass, row.carId);
 } finally {

@@ -1,6 +1,11 @@
 export type CarId = 'apex-v12' | 'phantom-x' | 'drift-k' | 'valkyrie-gt' | 'eclipse-evo';
-export type SpoilerId = 'stock' | 'gt-carbon' | 'aero-fin' | 'time-attack' | 'cyber-blade';
-export type PaintFinish = 'stock' | 'metallic' | 'matte' | 'satin' | 'iridescent';
+export type SpoilerId = 'stock' | 'gt-carbon' | 'aero-fin' | 'time-attack' | 'cyber-blade'
+  | 'swan-neck' | 'ducktail-carbon' | 'chassis-gt';
+export type PaintFinish = 'stock' | 'metallic' | 'matte' | 'satin' | 'iridescent'
+  | 'chrome' | 'forged-carbon' | 'candy-flake' | 'brushed-titanium';
+export type LiveryPatternId = 'none' | 'dual-stripes' | 'offset-gt' | 'two-tone' | 'cyber-fade'
+  | 'apex-chevron' | 'digital-camo' | 'touge-slash' | 'carbon-hood' | 'circuit-number';
+export type ExhaustStyleId = 'stock' | 'quad-titanium' | 'center-cannon' | 'dual-side-exit' | 'twin-center-dtm';
 export type RimStyleId = 'stock' | 'forged-5' | 'mesh-bbs' | 'turbofan' | 'cyber-blade';
 export type TireStyleId = 'stock' | 'racing-white' | 'neon-red' | 'neon-cyan' | 'gold-stripe';
 export type BodyKitId = 'stock' | 'carbon-street' | 'gt-wide';
@@ -20,6 +25,12 @@ export const ALL_CAR_IDS: readonly CarId[] = [
 
 export interface VehicleVisualLoadout {
   packId: string;
+  primaryRgb: number | null;
+  liveryPattern: LiveryPatternId;
+  liverySecondaryRgb: number | null;
+  liveryAccentRgb: number | null;
+  raceNumber: number;
+  exhaustStyle: ExhaustStyleId;
   finish: PaintFinish;
   /** null = inherit pack / factory color */
   rimRgb: number | null;
@@ -81,6 +92,31 @@ export const PAINT_FINISH_OPTIONS: readonly FinishOption[] = [
   { id: 'satin', nameZh: '丝缎半哑', nameEn: 'Satin Silk' },
   { id: 'matte', nameZh: '战损哑光', nameEn: 'Stealth Matte' },
   { id: 'iridescent', nameZh: '变色龙珠光', nameEn: 'Iridescent Pearl' },
+  { id: 'chrome', nameZh: '液态镀铬', nameEn: 'Liquid Chrome' },
+  { id: 'forged-carbon', nameZh: '锻造碳纤', nameEn: 'Forged Carbon' },
+  { id: 'candy-flake', nameZh: '糖果珠光', nameEn: 'Candy Metal Flake' },
+  { id: 'brushed-titanium', nameZh: '拉丝钛金', nameEn: 'Brushed Titanium' },
+];
+
+export const LIVERY_PATTERN_OPTIONS: readonly LabeledOption<LiveryPatternId>[] = [
+  { id: 'none', nameZh: '纯净原厂', nameEn: 'Solid Clean' },
+  { id: 'dual-stripes', nameZh: '勒芒双条纹', nameEn: 'Twin Le Mans Stripes' },
+  { id: 'offset-gt', nameZh: '赛道偏移条纹', nameEn: 'GT Offset Stripe' },
+  { id: 'two-tone', nameZh: '双色分体腰线', nameEn: 'Two-Tone Split' },
+  { id: 'cyber-fade', nameZh: '霓虹前后渐变', nameEn: 'Neon Gradient' },
+  { id: 'apex-chevron', nameZh: '疾风箭矢涂装', nameEn: 'Aero Chevrons' },
+  { id: 'digital-camo', nameZh: '战术几何迷彩', nameEn: 'Splinter Camo' },
+  { id: 'touge-slash', nameZh: '山道斜切拉花', nameEn: 'Touge Slash' },
+  { id: 'carbon-hood', nameZh: '碳纤机盖与车顶', nameEn: 'Carbon Hood & Roof' },
+  { id: 'circuit-number', nameZh: 'GT3 厂队赛号', nameEn: 'GT3 Racing Number' },
+];
+
+export const EXHAUST_STYLE_OPTIONS: readonly LabeledOption<ExhaustStyleId>[] = [
+  { id: 'stock', nameZh: '原厂排气', nameEn: 'Factory Exhaust' },
+  { id: 'quad-titanium', nameZh: '四出烧蓝钛管', nameEn: 'Quad Burnt Titanium' },
+  { id: 'center-cannon', nameZh: '中置聚合大炮', nameEn: 'Center Hyper-Cannon' },
+  { id: 'dual-side-exit', nameZh: '车身双侧边出', nameEn: 'Side-Exit GT3 Pipes' },
+  { id: 'twin-center-dtm', nameZh: '中置双联炮筒', nameEn: 'Twin Center DTM' },
 ];
 
 export const SPOILER_OPTIONS: readonly SpoilerOption[] = [
@@ -119,6 +155,12 @@ export const SPOILER_OPTIONS: readonly SpoilerOption[] = [
     descZh: '前掠碳纤翼刀 + 一体式流光灯带',
     descEn: 'Swept carbon blade with integrated neon light bar',
   },
+  { id: 'swan-neck', nameZh: '天鹅颈 GT3 吊翼', nameEn: 'Swan-Neck GT3',
+    descZh: '双弧形吊架，翼面下方气流更顺畅', descEn: 'Top-mounted arches leave the underside clear' },
+  { id: 'ducktail-carbon', nameZh: '宽体碳纤鸭尾', nameEn: 'Wide Carbon Ducktail',
+    descZh: '贴合车尾的低阻上翘碳纤翼唇', descEn: 'Low-drag, upswept carbon deck lip' },
+  { id: 'chassis-gt', nameZh: '底盘直连巨翼', nameEn: 'Chassis-Mount GT Wing',
+    descZh: '双高支架搭配后掠翼面与镂空端板', descEn: 'Tall twin uprights, swept foil and vented endplates' },
 ];
 
 export const BODY_KIT_OPTIONS: readonly BodyKitOption[] = [
@@ -271,23 +313,19 @@ export function isValidCarId(id: string): id is CarId {
 }
 
 export function isValidSpoilerId(id: unknown): id is SpoilerId {
-  return (
-    id === 'stock' ||
-    id === 'gt-carbon' ||
-    id === 'aero-fin' ||
-    id === 'time-attack' ||
-    id === 'cyber-blade'
-  );
+  return SPOILER_OPTIONS.some(o => o.id === id);
 }
 
 export function isValidPaintFinish(id: unknown): id is PaintFinish {
-  return (
-    id === 'stock' ||
-    id === 'metallic' ||
-    id === 'matte' ||
-    id === 'satin' ||
-    id === 'iridescent'
-  );
+  return PAINT_FINISH_OPTIONS.some(o => o.id === id);
+}
+
+export function isValidLiveryPattern(id: unknown): id is LiveryPatternId {
+  return LIVERY_PATTERN_OPTIONS.some(o => o.id === id);
+}
+
+export function isValidExhaustStyleId(id: unknown): id is ExhaustStyleId {
+  return EXHAUST_STYLE_OPTIONS.some(o => o.id === id);
 }
 
 export function isValidRimStyleId(id: unknown): id is RimStyleId {
@@ -345,6 +383,12 @@ function parseOptionalRgb(val: unknown): number | null {
 export function createDefaultLoadout(packId = 'stock'): VehicleVisualLoadout {
   return {
     packId,
+    primaryRgb: null,
+    liveryPattern: 'none',
+    liverySecondaryRgb: null,
+    liveryAccentRgb: null,
+    raceNumber: 7,
+    exhaustStyle: 'stock',
     finish: 'stock',
     rimRgb: null,
     caliperRgb: null,
@@ -372,6 +416,12 @@ export function sanitizeLoadout(
     typeof raw.packId === 'string' && unlockedPackIds.has(raw.packId) ? raw.packId : 'stock';
   return {
     packId,
+    primaryRgb: parseOptionalRgb(raw.primaryRgb),
+    liveryPattern: isValidLiveryPattern(raw.liveryPattern) ? raw.liveryPattern : 'none',
+    liverySecondaryRgb: parseOptionalRgb(raw.liverySecondaryRgb),
+    liveryAccentRgb: parseOptionalRgb(raw.liveryAccentRgb),
+    raceNumber: Number.isFinite(raw.raceNumber) ? Math.min(99, Math.max(0, Math.round(raw.raceNumber!))) : base.raceNumber,
+    exhaustStyle: isValidExhaustStyleId(raw.exhaustStyle) ? raw.exhaustStyle : 'stock',
     finish: isValidPaintFinish(raw.finish) ? raw.finish : 'stock',
     rimRgb: parseOptionalRgb(raw.rimRgb),
     caliperRgb: parseOptionalRgb(raw.caliperRgb),

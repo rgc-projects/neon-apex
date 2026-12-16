@@ -213,10 +213,10 @@ const LAB_ZH = {
   btnCopied: '✅ 已复制 JSON',
   btnResetOffset: '↺ 坐标归零',
   secWheelTable: '实测四轮轴心、半径与网格统计',
-  secMemStress: '显存防泄漏与 25 组合全量巡检',
+  secMemStress: '显存泄漏检测与 40 组尾翼巡检',
   btnStress100: '🧪 100× 换件压测',
-  btnStressCar25: '🧪 25× 换车压测',
-  btnAuditAll25: '📋 25× 组合巡检',
+  btnStressCar25: '🧪 40× 换车压测',
+  btnAuditAll25: '📋 40× 组合巡检',
   stressReady: '就绪 · 点击执行自动化显存/网格回归',
 
   // Tab 5: Track & Lighting
@@ -450,10 +450,10 @@ const LAB_EN: Record<LabI18nKey, string> = {
   btnCopied: '✅ Copied',
   btnResetOffset: '↺ Reset',
   secWheelTable: 'Measured Wheel Mounts & Mesh Stats',
-  secMemStress: 'GPU Leak Stress & 25-Combo Full Audit',
+  secMemStress: 'GPU Leak Stress & 40-Wing Audit',
   btnStress100: '🧪 100× Swaps',
-  btnStressCar25: '🧪 25× Cars',
-  btnAuditAll25: '📋 25× Audit',
+  btnStressCar25: '🧪 40× Cars',
+  btnAuditAll25: '📋 40× Audit',
   stressReady: 'Ready · Click to run automated memory/mesh gate',
 
   secTrackSwitch: '11 Track Themes (Day/Night/Weather Preview)',

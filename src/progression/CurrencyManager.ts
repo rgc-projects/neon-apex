@@ -9,6 +9,7 @@ import {
   BodyKitId,
   CamberPreset,
   CarId,
+  ExhaustStyleId,
   HeadlightTintId,
   isValidCarId,
   PaintFinish,
@@ -23,6 +24,7 @@ import {
 export type PurchasableSlot =
   | MechanicalSlot
   | 'spoiler'
+  | 'exhaustStyle'
   | 'bodyKit'
   | 'rimStyle'
   | 'tireStyle'
@@ -78,6 +80,17 @@ const SPOILER_PRICES: Record<SpoilerId, number> = {
   'gt-carbon': 4200,
   'cyber-blade': 5600,
   'time-attack': 7200,
+  'swan-neck': 6400,
+  'ducktail-carbon': 3200,
+  'chassis-gt': 7800,
+};
+
+const EXHAUST_PRICES: Record<ExhaustStyleId, number> = {
+  stock: 0,
+  'quad-titanium': 3000,
+  'center-cannon': 3800,
+  'dual-side-exit': 4400,
+  'twin-center-dtm': 2400,
 };
 
 const BODY_KIT_PRICES: Record<BodyKitId, number> = {
@@ -108,6 +121,10 @@ const FINISH_PRICES: Record<PaintFinish, number> = {
   satin: 2200,
   matte: 2400,
   iridescent: 6400,
+  chrome: 6200,
+  'forged-carbon': 6800,
+  'candy-flake': 4600,
+  'brushed-titanium': 5400,
 };
 
 const STANCE_PRICES: Record<StancePresetId, number> = {
@@ -143,6 +160,8 @@ export function makePartKey(slot: PurchasableSlot, value: string | number | null
 export function getPartPrice(slot: PurchasableSlot, value: string | number | null): number {
   if (value === null || value === 'stock' || value === 'off' || value === 0) return 0;
   switch (slot) {
+    case 'exhaustStyle':
+      return EXHAUST_PRICES[value as ExhaustStyleId] ?? 0;
     case 'spoiler':
       return SPOILER_PRICES[value as SpoilerId] ?? 0;
     case 'bodyKit':
@@ -371,6 +390,7 @@ export class CurrencyManagerImpl {
   public grantEquippedLoadoutAsOwned(carId: string, loadout: VehicleVisualLoadout): void {
     const cid = this.resolveCarId(carId);
     const slots: [PurchasableSlot, string | number | null][] = [
+      ['exhaustStyle', loadout.exhaustStyle],
       ['spoiler', loadout.spoiler],
       ['bodyKit', loadout.bodyKit],
       ['rimStyle', loadout.rimStyle],
@@ -432,6 +452,7 @@ export class CurrencyManagerImpl {
   ): { totalCost: number; missing: { slot: PurchasableSlot; value: string | number | null; price: number }[] } {
     const cid = this.resolveCarId(carId);
     const entries: [PurchasableSlot, string | number | null | undefined][] = [
+      ['exhaustStyle', loadout.exhaustStyle],
       ['spoiler', loadout.spoiler],
       ['bodyKit', loadout.bodyKit],
       ['rimStyle', loadout.rimStyle],

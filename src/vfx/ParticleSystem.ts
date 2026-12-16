@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { CarModel } from '../vehicle/CarModel';
 import { isMobileDevice } from '../settings/SettingsManager';
 import { createParticleGlowTexture } from '../utils/textures';
 
@@ -474,15 +475,33 @@ export class ParticleSystem {
     }
   }
 
+  private readonly ports = Array.from({ length: 4 }, () => ({ pos: new THREE.Vector3(), dir: new THREE.Vector3() }));
+
+  public emitCarExhaust(car: CarModel, isSuper: boolean, hex: number): void {
+    const count = car.getExhaustNozzlesWorld(this.ports);
+    for (let i = 0; i < count; i++) {
+      const { pos, dir } = this.ports[i];
+      this.emitNitroExhaust(pos, dir, isSuper, hex);
+    }
+  }
+
+  public emitCarBackfire(car: CarModel, hex: number, arc = false, sparks = 9): void {
+    const count = car.getExhaustNozzlesWorld(this.ports);
+    for (let i = 0; i < count; i++) {
+      const { pos, dir } = this.ports[i];
+      this.emitBackfireBurst(pos, dir, hex, arc, sparks);
+    }
+  }
+
   public emitNitroExhaust(
     pos: THREE.Vector3,
-    carForward: THREE.Vector3,
+    direction: THREE.Vector3,
     isSuper: boolean,
     customHex?: number
   ): void {
     if (this.qualityScale < 0.99 && Math.random() > this.qualityScale) return;
     this._col.setHex(customHex ?? (isSuper ? 0x93c5fd : 0xffb04a)).multiplyScalar(1.48);
-    this._vel.copy(carForward).multiplyScalar(-(12 + Math.random() * 9));
+    this._vel.copy(direction).multiplyScalar(12 + Math.random() * 9);
     this._vel.x += (Math.random() - 0.5) * 1.0;
     this._vel.y += (Math.random() - 0.5) * 0.85;
     this._vel.z += (Math.random() - 0.5) * 1.0;
@@ -492,7 +511,7 @@ export class ParticleSystem {
   /** Audio-synced exhaust backfire pop / anti-lag crackle / EV plasma arc burst */
   public emitBackfireBurst(
     pos: THREE.Vector3,
-    carForward: THREE.Vector3,
+    direction: THREE.Vector3,
     hexColor: number,
     isElectricArc = false,
     count = 9
@@ -501,7 +520,7 @@ export class ParticleSystem {
     const maxCap = this.isMobile ? 5 : 12;
     const scaledCount = Math.min(maxCap, Math.max(2, Math.round(count * this.qualityScale)));
     for (let i = 0; i < scaledCount; i++) {
-      this._vel.copy(carForward).multiplyScalar(-(10 + Math.random() * 14));
+      this._vel.copy(direction).multiplyScalar(10 + Math.random() * 14);
       const spread = isElectricArc ? 4.8 : 2.6;
       this._vel.x += (Math.random() - 0.5) * spread;
       this._vel.y += (Math.random() - 0.35) * spread;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CarModel } from '../vehicle/CarModel';
+import { faces, hits } from './MeshIntersections';
 
 export class WireframePreview {
   private originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
@@ -30,6 +31,30 @@ export class WireframePreview {
     this.originals.clear();
     this.clones.clear();
   }
+}
+
+// Wheel, kit and nozzle swaps do not move the spoiler's attachment to the GLB.
+// Recheck after a part swap or any Lab socket nudge, without retaining triangles.
+const mountCache = new WeakMap<THREE.Object3D, { matrix: THREE.Matrix4; contact: boolean }>();
+
+function hasWingContact(car: CarModel): boolean {
+  const { spoiler, solids, profile, spoilerId } = car.inspection;
+  const part = spoiler.children[0];
+  if (!part) return false;
+  car.chassis.updateWorldMatrix(true, true);
+  const cached = mountCache.get(part);
+  if (cached?.matrix.equals(spoiler.matrix)) return cached.contact;
+  const factory = profile.hasBuiltInWing && spoilerId() === 'stock';
+  const deck: THREE.Mesh[] = [], mounts: THREE.Mesh[] = [];
+  solids[0].traverseVisible(o => {
+    if (o instanceof THREE.Mesh) (factory && o.name.includes('WING_REAR') ? mounts : deck).push(o);
+  });
+  spoiler.traverseVisible(o => { if (o instanceof THREE.Mesh) mounts.push(o); });
+  const region = new THREE.Box3();
+  for (const mount of mounts) region.expandByObject(mount,true);
+  const contact = hits(faces(mounts), faces(deck,region)) > 0;
+  mountCache.set(part,{matrix:spoiler.matrix.clone(),contact});
+  return contact;
 }
 
 export function auditMounts(car: CarModel, template: THREE.Group) {
@@ -65,6 +90,7 @@ export function auditMounts(car: CarModel, template: THREE.Group) {
     return rolling.has(materials.rim) && rolling.has(materials.tire) && rolling.has(materials.disc) &&
       !rolling.has(materials.caliper) && stationary.has(materials.caliper);
   });
-  const pass = count === 4 && quadrants.join() === 'FL,FR,RL,RR' && eachWheel && caliper === 4 && !outside && !invalid && templateClean;
-  return { carId: car.spec.id, count, quadrants, rim, caliper, outside, invalid, templateClean, pass };
+  const wingContact = hasWingContact(car);
+  const pass = count === 4 && quadrants.join() === 'FL,FR,RL,RR' && eachWheel && caliper === 4 && !outside && !invalid && templateClean && wingContact;
+  return { carId: car.spec.id, count, quadrants, rim, caliper, outside, invalid, templateClean, wingContact, pass };
 }

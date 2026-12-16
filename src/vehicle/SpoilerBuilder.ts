@@ -74,7 +74,7 @@ function finalizeStaticBatches(
 }
 
 /**
- * Builds one of 5 visual spoilers per car following the chassis's `wingStrategy`:
+ * Builds visual spoilers following the chassis's `wingStrategy`:
  * - `replace` (APEX-V12, KATANA-RS, ECLIPSE-EVO): distinct full silhouette swap
  * - `active-dual` (VALKYRIE-GT): preserves active biplane DRS + air-brake animation
  * - `augment` (PHANTOM-X): keeps factory built-in GLB wing and attaches clean motorsport extensions
@@ -117,7 +117,15 @@ export function buildSpoilerPart(
   };
 
   const attachStrip = (blade: THREE.Object3D, width: number, depth: number) => {
-    const geo = new THREE.BoxGeometry(width, 0.024, 0.042);
+    const bar = new THREE.BoxGeometry(width, 0.024, 0.042);
+    // Fold the Phantom's two illuminated returns into the animated light bar.
+    let geo: THREE.BufferGeometry = bar;
+    if (profile.wingStrategy === 'augment') {
+      const tabs = [-1,1].map(side => new THREE.BoxGeometry(.046,.03,.35).translate(side*1.024,0,-.15));
+      geo = mergeGeometries([bar,...tabs],false);
+      bar.dispose();
+      tabs.forEach(tab => tab.dispose());
+    }
     ownedGeos.push(geo);
     const strip = new THREE.Mesh(geo, mats.glowMat ?? mats.secondaryPaintMat);
     strip.name = 'wingLightStrip';
@@ -125,8 +133,93 @@ export function buildSpoilerPart(
     blade.add(strip);
   };
 
+  if (spoilerId === 'swan-neck' || spoilerId === 'ducktail-carbon' || spoilerId === 'chassis-gt') {
+    const augment = profile.wingStrategy === 'augment';
+    const active = profile.wingStrategy === 'active-dual';
+    const duck = spoilerId === 'ducktail-carbon';
+    const tall = spoilerId === 'chassis-gt';
+    const span = wing.width + (duck ? -.18 : tall ? .34 : .13);
+    const deck = profile.wing.deckY;
+    const y = duck ? deck + .063 : wing.y + (tall ? .4 : .205);
+    const z = duck ? wing.z + .065 : tall ? profile.exhaust.rearFace + .035 : wing.z + .12;
+    const chord = duck ? .245 : .395;
+    wingBaseAngle = duck ? -.035 : .075;
+
+    // Taper the section and curve the span, keeping the pivot local for DRS.
+    const foil = new THREE.BoxGeometry(span, duck ? .045 : .058, chord, 24, 1, 10);
+    const pos = foil.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), t = (2*x/span)**2, v = pos.getZ(i)/chord + .5;
+      const lift = duck ? .104*v*v - .06 - .055*t : .035*t + .019*Math.sin(v*Math.PI);
+      pos.setXYZ(i, x, pos.getY(i)*(1-.59*v)+lift, pos.getZ(i)+(duck ? -.123 : tall ? .14 : .075)*t);
+    }
+    foil.computeVertexNormals();
+    ownedGeos.push(foil);
+    const blade = new THREE.Mesh(foil, mats.carbonMat);
+    blade.position.set(0,y,z);
+    blade.rotation.x = wingBaseAngle;
+    group.add(blade);
+    if (!duck || active) wingBlade = blade;
+    if (active) {
+      wingFlap = makeAnimatedBlade(span-.16, .025, duck ? .072 : .13,
+        y+(duck ? .094 : .122), z+(duck ? .086 : .18), .2, mats.secondaryPaintMat);
+    }
+
+    // Extrude side profiles across X, indexed like the box batches.
+    const plate = (x: number, width: number, points: [number, number][]) => {
+      const path = new THREE.Shape(points.map(([pz,py]) => new THREE.Vector2(-pz,py)));
+      const raw = new THREE.ExtrudeGeometry(path, { depth: width, bevelEnabled: false });
+      raw.rotateY(Math.PI/2).translate(x-width/2,0,0);
+      raw.setIndex(Array.from({ length: raw.attributes.position.count }, (_,i) => i));
+      carbonBucket.geos.push(raw);
+    };
+    for (const side of [-1,1]) {
+      if (duck) {
+        // A continuous return lip seals the base; on the P1 it caps the factory foil.
+        const x = side * span * .245;
+        addBoxPart(carbonBucket,span*.49,.088,.112,x,deck-.025,z-.062, -.09,side*.069, -side*.027);
+        addBoxPart(accentBucket,.035,.082,.17,side*span*.48,y-.013,z-.06,-.43);
+        continue;
+      }
+      if (tall) {
+        const x = side*.735;
+        const foot = augment ? .753 : .69;
+        const anchor = augment ? 1.91 : z-.48;
+        plate(x,.055,[[anchor,foot],[z-.06,foot],[z+.104,foot+.14],[z+.065,y+.022],
+          [z-.132,y+.022],[z-.035,y-.17],[z-.052,foot+.215],[anchor,foot+.125]]);
+        // Split the endplate into a main sail and two louvers with open slots.
+        const tip = side*span*.5;
+        plate(tip,.036,[[z-.155,y-.12],[z+.41,y-.22],[z+.397,y+.08],[z+.13,y+.14],[z-.13,y+.042]]);
+        for (const offset of [0,.064]) {
+          addBoxPart(accentBucket,.04,.032,.324,tip,y+.156+offset,z+.253,.185);
+        }
+        addBoxPart(carbonBucket,.041,.259,.038,tip,y+.078,z+.403);
+      } else {
+        // A swept neck rises ahead of the leading edge, arcs over it and
+        // returns to a clamp on the top skin. No strut below the foil.
+        const x = side*wing.strutX;
+        const foot = augment ? .67 : deck-.092;
+        const arch: [number,number][] = [[z-.335,foot],[z-.226,y+.075]];
+        for (let i=0; i<=12; i++) {
+          const a = Math.PI*(1-i/12);
+          arch.push([z-.119+.107*Math.cos(a),y+.075+.072*Math.sin(a)]);
+        }
+        arch.push([z-.012,y+.016],[z+.065,y+.016]);
+        for (let i=0; i<=12; i++) {
+          const a = Math.PI*i/12;
+          arch.push([z-.119+.184*Math.cos(a),y+.075+.15*Math.sin(a)]);
+        }
+        arch.push([z-.504,foot]);
+        plate(x,.058,arch);
+        addBoxPart(accentBucket,.092,.04,.126,x,y+.053,z+.027);
+        const tip = side*span*.5;
+        plate(tip,.034,[[z-.156,y-.038],[z+.297,y-.137],[z+.324,y+.157],[z+.093,y+.185],[z-.174,y+.09]]);
+      }
+    }
+    finalizeStaticBatches(group,[carbonBucket,accentBucket],ownedGeos);
+  }
   // Strategy 1: PHANTOM-X (built-in GLB wing)
-  if (profile.wingStrategy === 'augment') {
+  else if (profile.wingStrategy === 'augment') {
     if (spoilerId === 'gt-carbon') {
       // Oversized motorsport carbon endplates + under-wing vortex strakes hugging factory wing tips
       for (const side of [-1, 1] as const) {
@@ -156,7 +249,6 @@ export function buildSpoilerPart(
       attachStrip(wingBlade, 2, 0.12);
       for (const side of [-1, 1] as const) {
         addBoxPart(carbonBucket, 0.042, 0.3, 0.54, side * 1.025, 1.15, 2.32, 0.12, 0, side * -0.12);
-        addBoxPart(glowBucket, 0.046, 0.03, 0.48, side * 1.04, 1.28, 2.34, 0.12, 0, side * -0.12);
       }
     }
     finalizeStaticBatches(group, [carbonBucket, paintBucket, accentBucket, glowBucket], ownedGeos);

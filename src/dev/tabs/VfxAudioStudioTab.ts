@@ -45,8 +45,6 @@ export class VfxAudioStudioTab {
   private fftData: Uint8Array<ArrayBuffer> | null = null;
   private spectrumCanvas: HTMLCanvasElement | null = null;
 
-  private readonly _exL = new THREE.Vector3();
-  private readonly _exR = new THREE.Vector3();
   private readonly _whL = new THREE.Vector3();
   private readonly _whR = new THREE.Vector3();
   private readonly _fwd = new THREE.Vector3();
@@ -141,11 +139,8 @@ export class VfxAudioStudioTab {
           this.host.audio.playGearShift();
           car?.triggerBackfire(0.18);
           if (car) {
-            car.getExhaustWorldPositions(this._exL, this._exR);
-            this._fwd.set(0, 0, -1).transformDirection(car.chassis.matrixWorld);
             const isArc = sig.vfx.backfireStyle === 'arc';
-            this.host.particles.emitBackfireBurst(this._exL, this._fwd, sig.vfx.backfireHex, isArc, 11);
-            this.host.particles.emitBackfireBurst(this._exR, this._fwd, sig.vfx.backfireHex, isArc, 11);
+            this.host.particles.emitCarBackfire(car, sig.vfx.backfireHex, isArc, 11);
           }
         }
         this.sweepPrevGear = g;
@@ -174,11 +169,9 @@ export class VfxAudioStudioTab {
       this._up.set(0, 1, 0).transformDirection(car.chassis.matrixWorld);
 
       if (this.nitroLoop || (this.autoSweep && this.gear >= 5)) {
-        car.getExhaustWorldPositions(this._exL, this._exR);
         const flameHex = car.getCustomFlameHex() ?? sig.vfx.exhaustHex;
         if (Math.random() < Math.min(1, dt * 48)) {
-          this.host.particles.emitNitroExhaust(this._exL, this._fwd, this.audSuperNitro, flameHex);
-          this.host.particles.emitNitroExhaust(this._exR, this._fwd, this.audSuperNitro, flameHex);
+          this.host.particles.emitCarExhaust(car, this.audSuperNitro, flameHex);
         }
       }
 
@@ -200,10 +193,8 @@ export class VfxAudioStudioTab {
         if (this.backfireAccum >= 0.36) {
           this.backfireAccum = 0;
           car.triggerBackfire(0.14);
-          car.getExhaustWorldPositions(this._exL, this._exR);
           const isArc = sig.vfx.backfireStyle === 'arc';
-          this.host.particles.emitBackfireBurst(this._exL, this._fwd, sig.vfx.backfireHex, isArc, 10);
-          this.host.particles.emitBackfireBurst(this._exR, this._fwd, sig.vfx.backfireHex, isArc, 10);
+          this.host.particles.emitCarBackfire(car, sig.vfx.backfireHex, isArc, 10);
           if (this.engineLoop) this.host.audio.playOverrunPop();
         }
       }

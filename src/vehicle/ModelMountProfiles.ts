@@ -37,6 +37,7 @@ export interface ModelMountProfile {
   preservedNodeNames?: readonly string[];
   /** Rear wing dimensions (used for replace / active-dual / augment anchors) */
   wing: {
+    deckY: number;
     width: number;
     y: number;
     z: number;
@@ -67,6 +68,12 @@ export interface ModelMountProfile {
     y: number;
     z: number;
     offsets: number[];
+    /** Outer support planes measured against the decoded valance and sills. */
+    rearFace: number;
+    quadFace: number;
+    sillFace: number;
+    /** Integrated center outlets that need blanking when routed elsewhere. */
+    cover?: [height: number, halfWidth: number, halfHeight: number];
   };
   /** Rear taillight halo sprite coordinates (symmetrical +-x, y, z) */
   taillights: {
@@ -88,10 +95,11 @@ export const MODEL_PROFILES: Record<string, ModelMountProfile> = {
     wingStrategy: 'replace',
     caliperSource: 'procedural',
     discSource: 'builtin',
-    wing: { width: 1.98, y: 1.21, z: 2.12, strutBaseY: 0.88, strutX: 0.5, endH: 0.25, baseAngle: 0.07 },
+    wing: { deckY: 1.079, width: 1.98, y: 1.21, z: 2.12, strutBaseY: 0.88, strutX: 0.5, endH: 0.25, baseAngle: 0.07 },
     aero: { skirtX: 1.04, skirtLen: 1.81, splitterW: 2.04, splitterZ: -2.32, diffuserZ: 2.34, addAeroSkirts: true },
     underglow: { glowW: 3.3, glowL: 5.7, stripHalfX: 0.96, stripHalfZ: 1.95, stripY: 0.14 },
-    exhaust: { y: 0.34, z: 2.46, offsets: [-0.32, 0.32] },
+    exhaust: { y: 0.34, z: 2.46, offsets: [-0.32, 0.32], rearFace: 2.562, quadFace: 2.49, sillFace: 1.031,
+      cover: [.423, .29, .102] },
     taillights: { x: 0.76, y: 0.9, z: 2.44 },
     hoodCam: [0, 1.18, -0.35],
   },
@@ -106,10 +114,11 @@ export const MODEL_PROFILES: Record<string, ModelMountProfile> = {
     caliperSource: 'procedural',
     discSource: 'builtin',
     preservedNodeNames: ['lod_a_wing_rear_mm_badges'],
-    wing: { width: 2.06, y: 1.18, z: 2.26, strutBaseY: 0.88, strutX: 0.48, endH: 0.28, baseAngle: 0.08 },
+    wing: { deckY: 1.095, width: 2.06, y: 1.18, z: 2.26, strutBaseY: 0.88, strutX: 0.48, endH: 0.28, baseAngle: 0.08 },
     aero: { skirtX: 1.02, skirtLen: 1.89, splitterW: 2.0, splitterZ: -2.36, diffuserZ: 2.38, addAeroSkirts: false },
     underglow: { glowW: 3.05, glowL: 5.65, stripHalfX: 0.92, stripHalfZ: 1.92, stripY: 0.13 },
-    exhaust: { y: 0.52, z: 2.42, offsets: [-0.24, 0.24] },
+    exhaust: { y: 0.52, z: 2.42, offsets: [-0.24, 0.24], rearFace: 2.53, quadFace: 2.502, sillFace: 1.036,
+      cover: [.551, .307, .135] },
     taillights: { x: 0.66, y: 0.64, z: 2.36 },
     hoodCam: [0, 1.16, -0.38],
   },
@@ -122,10 +131,11 @@ export const MODEL_PROFILES: Record<string, ModelMountProfile> = {
     wingStrategy: 'replace',
     caliperSource: 'builtin',
     discSource: 'builtin',
-    wing: { width: 2.04, y: 1.4, z: 2.08, strutBaseY: 1.05, strutX: 0.5, endH: 0.3, baseAngle: 0.12 },
+    wing: { deckY: 1.204, width: 2.04, y: 1.4, z: 2.08, strutBaseY: 1.05, strutX: 0.5, endH: 0.3, baseAngle: 0.12 },
     aero: { skirtX: 1.04, skirtLen: 1.76, splitterW: 2.0, splitterZ: -2.32, diffuserZ: 2.34, addAeroSkirts: false },
     underglow: { glowW: 3.1, glowL: 5.6, stripHalfX: 0.94, stripHalfZ: 1.88, stripY: 0.15 },
-    exhaust: { y: 0.32, z: 2.48, offsets: [-0.46, -0.3, 0.3, 0.46] },
+    exhaust: { y: 0.32, z: 2.48, offsets: [-0.46, -0.3, 0.3, 0.46], rearFace: 2.527, quadFace: 2.518, sillFace: .992,
+      cover: [.365, .282, .108] },
     taillights: { x: 0.74, y: 0.84, z: 2.44 },
     hoodCam: [0, 1.24, -0.32],
   },
@@ -138,10 +148,10 @@ export const MODEL_PROFILES: Record<string, ModelMountProfile> = {
     wingStrategy: 'active-dual',
     caliperSource: 'builtin',
     discSource: 'builtin',
-    wing: { width: 2.18, y: 1.18, z: 2.22, strutBaseY: 0.86, strutX: 0.52, endH: 0.26, baseAngle: 0.08 },
+    wing: { deckY: .999, width: 2.18, y: 1.18, z: 2.22, strutBaseY: 0.86, strutX: 0.52, endH: 0.26, baseAngle: 0.08 },
     aero: { skirtX: 1.12, skirtLen: 1.92, splitterW: 2.16, splitterZ: -2.4, diffuserZ: 2.4, addAeroSkirts: false },
     underglow: { glowW: 3.25, glowL: 5.72, stripHalfX: 1.02, stripHalfZ: 1.98, stripY: 0.13 },
-    exhaust: { y: 0.42, z: 2.48, offsets: [-0.26, -0.09, 0.09, 0.26] },
+    exhaust: { y: 0.42, z: 2.48, offsets: [-0.26, -0.09, 0.09, 0.26], rearFace: 2.548, quadFace: 2.496, sillFace: 1.067 },
     taillights: { x: 0.78, y: 0.72, z: 2.46 },
     hoodCam: [0, 1.12, -0.36],
   },
@@ -155,10 +165,10 @@ export const MODEL_PROFILES: Record<string, ModelMountProfile> = {
     wingStrategy: 'replace',
     caliperSource: 'builtin',
     discSource: 'builtin',
-    wing: { width: 2.12, y: 1.16, z: 2.04, strutBaseY: 0.84, strutX: 0.5, endH: 0.24, baseAngle: 0.07 },
+    wing: { deckY: 1.002, width: 2.12, y: 1.16, z: 2.04, strutBaseY: 0.84, strutX: 0.5, endH: 0.24, baseAngle: 0.07 },
     aero: { skirtX: 1.14, skirtLen: 1.82, splitterW: 2.18, splitterZ: -2.2, diffuserZ: 2.14, addAeroSkirts: false },
     underglow: { glowW: 3.22, glowL: 5.2, stripHalfX: 1.02, stripHalfZ: 1.7, stripY: 0.13 },
-    exhaust: { y: 0.38, z: 2.22, offsets: [-0.46, -0.18, 0.18, 0.46] },
+    exhaust: { y: 0.38, z: 2.22, offsets: [-0.46, -0.18, 0.18, 0.46], rearFace: 2.269, quadFace: 2.264, sillFace: 1.137 },
     taillights: { x: 0.74, y: 0.86, z: 2.12 },
     hoodCam: [0, 1.1, -0.34],
   },

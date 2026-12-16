@@ -1666,6 +1666,7 @@ body.devlab-driving #dev-apex-lab-pill {
   .dlab-topbar { overflow-x: auto; gap: 6px; padding: 0 6px; }
   .dlab-top-left, .dlab-top-center, .dlab-top-right { min-width: max-content; }
   .dlab-car-dock { left: 40px; right: 236px; top: 8px; }
+  .dlab-perf-card.folded .dlab-perf-head { padding: 4px 6px; }
   .dlab-perf-card { width: 222px; top: 8px; right: 8px; }
   .dlab-dock-car.vehicle-card img { width: 42px; height: 22px; }
   .dlab-dock-wrap { bottom: 5px; gap: 3px; width: calc(100% - 16px); }
@@ -1715,8 +1716,10 @@ body.devlab-driving #dev-apex-lab-pill {
   .dlab-sidebar { width: 100%; max-width: 100%; height: 48vh; border-right: none; border-top: 1px solid var(--l3-border); }
   .dlab-sidebar.collapsed { width: 100%; height: 0; }
   .dlab-rail-toggle { display: none; }
-  .dlab-car-dock { left: 8px; right: 8px; top: 6px; }
-  .dlab-perf-card { top: 58px; right: 8px; width: 206px; }
+  .dlab-car-dock { left: 8px; right: 52px; top: 6px; }
+  .dlab-perf-card { top: 6px; right: 8px; width: 206px; max-height: calc(100% - 108px); overflow-y: auto; }
+  .dlab-perf-card.folded { width: 38px; }
+  .dlab-perf-card.folded .dlab-perf-title, .dlab-perf-card.folded .dlab-perf-tag { display: none; }
   .dlab-perf-body { padding: 6px 8px; gap: 5px; }
   .dlab-perf-foot { display: none; }
   .dlab-dock-wrap { bottom: 6px; }
@@ -1803,7 +1806,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
   let isLiveDriving = false;
   let isZenMode = false;
   let sidebarCollapsed = false;
-  let perfCardFolded = false;
+  let perfCardFolded = window.innerWidth <= 1120 || window.innerHeight <= 540;
   let activeTab: LabTabId = 'vehicle';
   let timeScale = 1.0;
   let singleStepPending = false;

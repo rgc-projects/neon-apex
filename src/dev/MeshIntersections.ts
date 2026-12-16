@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-interface Face {
+export interface Face {
   vertices: THREE.Vector3[];
   box: THREE.Box3;
 }

@@ -1,0 +1,211 @@
+import * as THREE from 'three';
+import type { LiveryPatternId, PaintFinish } from '../progression/VehicleVisualLoadout';
+
+const patternIds: Record<LiveryPatternId, number> = {
+  none: 0, 'dual-stripes': 1, 'offset-gt': 2, 'two-tone': 3, 'cyber-fade': 4,
+  'apex-chevron': 5, 'digital-camo': 6, 'touge-slash': 7, 'carbon-hood': 8, 'circuit-number': 9,
+};
+
+// Surface effect, metalness, roughness, environment, coat weight, coat roughness.
+const finishes: Record<PaintFinish, readonly [number, number, number, number, number, number]> = {
+  stock: [0, .84, .15, 1.85, 1, .04],
+  metallic: [0, .96, .11, 2.15, 1, .03],
+  satin: [0, .62, .34, 1.25, .35, .28],
+  matte: [0, .28, .64, .72, 0, .65],
+  iridescent: [1, .9, .12, 2.25, 1, .03],
+  chrome: [2, 1, .04, 2.8, 1, .02],
+  'forged-carbon': [3, .46, .35, 1.35, .75, .12],
+  'candy-flake': [4, .68, .16, 1.9, 1, .04],
+  'brushed-titanium': [5, .95, .32, 1.65, .32, .24],
+};
+
+const declarations = /* glsl */ `
+varying vec3 vChassisPos;
+varying vec3 vLongAxis;
+uniform int apexPattern, apexFinish, apexNumber;
+uniform vec3 apexSecondary, apexAccent, apexDoor;
+uniform float apexLength;
+
+float hashPaint(vec2 p) {
+  vec3 q = fract(p.xyx * vec3(.1031,.1030,.0973));
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+float paintEdge(float d, float aa) { return 1.0 - smoothstep(-aa, aa, d); }
+float paintBand(float d, float w, float aa) { return paintEdge(abs(d) - w, aa); }
+
+// Seven beveled segments, clockwise from the top, then the center bar.
+float raceDigit(vec2 q, int digit, float aa) {
+  const int bits[10] = int[10](63,6,91,79,102,109,125,7,127,111);
+  int mask = bits[digit];
+  q.x -= .11*q.y;
+  vec2 a = abs(q);
+  int horizontal = a.y < .5 ? 64 : (q.y > 0.0 ? 1 : 8);
+  int vertical = q.x > 0.0 ? (q.y > 0.0 ? 2 : 4) : (q.y > 0.0 ? 32 : 16);
+  float h = abs(a.y - step(.5,a.y)) + max(0.0, a.x-.36);
+  float v = abs(a.x-.47) + max(0.0, abs(a.y-.5)-.37);
+  return paintEdge(min((mask & horizontal)!=0 ? h : 4.0, (mask & vertical)!=0 ? v : 4.0)-.145,aa);
+}
+
+// Nearest jittered site, in two skewed layers for fractured carbon chips.
+float carbonChip(vec2 uv) {
+  vec2 cell = floor(uv), local = fract(uv);
+  float best = 9.0, tint = 0.0;
+  for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++) {
+    vec2 off = vec2(float(i),float(j));
+    float h = hashPaint(cell+off);
+    vec2 d = off + vec2(h,hashPaint(cell+off+13.5)) - local;
+    float dist = dot(d,d);
+    if(dist<best) { best=dist; tint=h; }
+  }
+  return tint;
+}
+`;
+
+const surface = /* glsl */ `
+vec3 p = vChassisPos;
+p.z *= apexLength;
+float x = abs(p.x), z = p.z, y = p.y;
+float aa = max(.0008, .55*max(max(fwidth(p.x),fwidth(y)), fwidth(z)));
+vec3 base = diffuseColor.rgb;
+vec2 sheet = vec2(p.x + y*.89, z + y*.63);
+vec3 viewDir = normalize(vViewPosition);
+float grazing = 1.0 - abs(dot(normal,viewDir));
+float lengthView = dot(reflect(-viewDir,normal), vLongAxis);
+if (apexFinish == 1) {
+  vec3 tint = mix(vec3(.02,.54,.82),vec3(.78,.04,.94),grazing);
+  base = mix(base,tint,.87*grazing*grazing);
+} else if (apexFinish == 2) {
+  base = mix(base,vec3(.85,.9,.98),.72);
+} else if (apexFinish == 3) {
+  float chip = carbonChip(mat2(18.,22.,-29.,37.)*sheet);
+  float chip2 = carbonChip(mat2(58.,-23.,24.,18.)*sheet);
+  float facet = mix(chip,chip2,.4);
+  float grain = sin(dot(sheet,vec2(550.,310.))+facet*40.);
+  base = (vec3(.026,.029,.035)+base*.028) * (.32+1.6*facet*facet+.09*grain);
+  roughnessFactor = .22 + .31*chip;
+} else if (apexFinish == 4) {
+  vec2 flake = sheet*190.;
+  float seed = hashPaint(floor(flake));
+  float sparkle = smoothstep(.84,1.,seed)*pow(max(0.,cos(seed*170.+lengthView*14.)),12.);
+  sparkle *= 1.-smoothstep(.008,.028,aa);
+  base *= .76 + .36*grazing;
+  totalEmissiveRadiance += (base+.35)*sparkle*1.85;
+  roughnessFactor -= sparkle*.09;
+} else if (apexFinish == 5) {
+  float grain = hashPaint(floor(vec2(sheet.x*590.,z*3.0)));
+  float sheen = exp(-15.*lengthView*lengthView);
+  base = mix(base,vec3(.46,.49,.54),.62)*(.68+.35*grain+.36*sheen);
+  roughnessFactor = .31+.12*grain-.14*sheen;
+}
+float layer = 0., pin = 0.;
+if (apexPattern == 1) {
+  layer = paintBand(x-.16,.113,aa);
+  pin = paintBand(x-.312,.012,aa);
+} else if (apexPattern == 2) {
+  layer = paintBand(p.x+.41,.146,aa);
+  pin = paintBand(p.x+.60,.019,aa);
+} else if (apexPattern == 3) {
+  float belt = y-.49-.055*z;
+  layer = max(paintEdge(belt,aa),paintEdge(1.08-y,aa));
+  pin = paintBand(belt-.035,.012,aa);
+} else if (apexPattern == 4) {
+  layer = smoothstep(-2.25,1.95,z);
+  pin = .36*exp(-z*z*2.8);
+} else if (apexPattern == 5) {
+  float chevron = fract((z-x*.94)*1.18+.15);
+  layer = paintBand(chevron-.47,.16,aa);
+  pin = paintBand(chevron-.21,.032,aa);
+} else if (apexPattern == 6) {
+  vec2 uv = mat2(4.,-2.,-1.6,3.)*sheet;
+  float patchTint = hashPaint(floor(uv)+step(1.,dot(fract(uv),vec2(1.)))*9.);
+  layer = floor(patchTint*4.)/3.;
+  pin = step(.85,hashPaint(floor(uv*2.2)))*.72;
+} else if (apexPattern == 7) {
+  float slash = z - 1.15*y + .7*x;
+  layer = max(paintBand(slash,.22,aa),paintBand(slash+.48,.1,aa));
+  pin = max(paintBand(slash-.31,.035,aa),paintBand(y-.36-.09*z,.035,aa)*smoothstep(.38,.88,x));
+} else if (apexPattern == 8) {
+  float panel = max(x-.72+.045*abs(z),min(max(z+.69,.57-y),1.04-y));
+  float coverage = paintEdge(panel,aa);
+  vec2 weave = mat2(42.,42.,-42.,42.)*p.xz;
+  vec2 tile = floor(weave);
+  float strand = mix(weave.x,weave.y,mod(tile.x+tile.y,2.));
+  float tow = cos(6.283*strand)*(1.-smoothstep(.003,.012,aa));
+  base = mix(base,vec3(.034,.039,.047)*(1.+.47*tow),coverage);
+  roughnessFactor = mix(roughnessFactor,.34+.06*tow,coverage);
+  pin = paintBand(panel,.009,aa);
+} else if (apexPattern == 9 && x>.68) {
+  float belt = y-.41-z*.035;
+  layer = paintBand(belt,.09,aa);
+  pin = paintBand(belt-.125,.014,aa);
+}
+base = mix(mix(base,apexSecondary,layer),apexAccent,pin);
+if (apexPattern == 9 && x>.68) {
+  // Camera right is -Z on the +X door and +Z on the -X door.
+  vec2 q = vec2(-sign(p.x)*(vChassisPos.z-apexDoor.x), y-apexDoor.y)/apexDoor.z;
+  float edge = aa/apexDoor.z;
+  float badge = paintEdge(length(q)-1.,edge);
+  int digit = q.x<0. ? apexNumber/10 : apexNumber%10;
+  vec2 glyph = vec2(q.x-sign(q.x)*.337,q.y)*2.14;
+  float ink = max(raceDigit(glyph,digit,edge*2.14),paintBand(length(q)-.90,.022,edge));
+  base = mix(base,mix(vec3(.97),vec3(.005,.008,.015),ink),badge);
+  metalnessFactor = mix(metalnessFactor,.035,badge);
+  roughnessFactor = mix(roughnessFactor,.48,badge);
+  totalEmissiveRadiance *= 1.-badge;
+}
+diffuseColor.rgb = base;
+`;
+
+export class ChassisPaint {
+  private readonly uniforms = {
+    apexInverse: { value: new THREE.Matrix4() }, apexLength: { value: 1 },
+    apexDoor: { value: new THREE.Vector3(-.13, .565, .235) },
+    apexPattern: { value: 0 }, apexFinish: { value: 0 }, apexNumber: { value: 7 },
+    apexSecondary: { value: new THREE.Color() }, apexAccent: { value: new THREE.Color() },
+  };
+
+  install(mat: THREE.MeshStandardMaterial, chassis: THREE.Group, carId: string): void {
+    const u = this.uniforms;
+    if (carId === 'phantom-x') u.apexDoor.value.set(-.16,.51,.195);
+    if (carId === 'drift-k') u.apexDoor.value.set(-.23,.63,.245);
+    if (carId === 'eclipse-evo') u.apexDoor.value.set(-.34,.62,.205);
+    // Batched body, preserved GLB nodes and wing parts have different local origins.
+    mat.onBeforeRender = () => { u.apexInverse.value.copy(chassis.matrixWorld).invert(); };
+    mat.onBeforeCompile = shader => {
+      Object.assign(shader.uniforms, u);
+      shader.vertexShader = `uniform mat4 apexInverse;
+        varying vec3 vChassisPos; varying vec3 vLongAxis;
+        ` + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+          vChassisPos = ((apexInverse * modelMatrix) * vec4(transformed,1.)).xyz;
+          vLongAxis = mat3(viewMatrix) * vec3(apexInverse[0].z,apexInverse[1].z,apexInverse[2].z);`);
+      shader.fragmentShader = declarations + shader.fragmentShader.replace('#include <normal_fragment_maps>',
+        '#include <normal_fragment_maps>\n' + surface);
+    };
+  }
+
+  normalizeLength(length: number): void {
+    this.uniforms.apexLength.value = 4.8 / length;
+  }
+
+  setLivery(pattern: LiveryPatternId, secondary: number, accent: number, raceNumber: number): void {
+    const u = this.uniforms;
+    u.apexPattern.value = patternIds[pattern] ?? 0;
+    u.apexNumber.value = Number.isInteger(raceNumber) && raceNumber >= 0 && raceNumber <= 99 ? raceNumber : 7;
+    u.apexSecondary.value.setHex(secondary);
+    u.apexAccent.value.setHex(accent);
+  }
+
+  setFinish(finish: PaintFinish, mat: THREE.MeshStandardMaterial, trim: boolean): void {
+    const [effect, metalness, roughness, env, coat, coatRough] = finishes[finish] ?? finishes.stock;
+    this.uniforms.apexFinish.value = effect;
+    mat.metalness = metalness - (trim && effect < 2 ? .06 : 0);
+    mat.roughness = roughness + (trim && effect < 2 ? .04 : 0);
+    mat.envMapIntensity = trim && finish === 'stock' ? 1.6 : env;
+    if (mat instanceof THREE.MeshPhysicalMaterial) {
+      // Crossing zero changes USE_CLEARCOAT in Three. Keep the feature compiled even on matte.
+      mat.clearcoat = Math.max(.00001, trim && finish === 'stock' ? .9 : coat);
+      mat.clearcoatRoughness = trim && finish === 'stock' ? .08 : coatRough;
+    }
+  }
+}

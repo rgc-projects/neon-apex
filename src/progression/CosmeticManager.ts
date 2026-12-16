@@ -265,7 +265,8 @@ export class CosmeticManagerImpl {
     if (patch.packId !== undefined && !this.unlocked.has(patch.packId)) {
       return false;
     }
-    const merged = sanitizeLoadout({ ...current, ...patch }, this.unlocked);
+    const primaryRgb = patch.packId !== undefined && patch.primaryRgb === undefined ? null : current.primaryRgb;
+    const merged = sanitizeLoadout({ ...current, primaryRgb, ...patch }, this.unlocked);
     this.byCar[id] = merged;
     if (!this.save()) {
       this.byCar[id] = current;
@@ -295,7 +296,7 @@ export class CosmeticManagerImpl {
   public equip(packId: string, carId?: string): boolean {
     if (!this.unlocked.has(packId)) return false;
     const id = this.resolveCarId(carId);
-    if (this.byCar[id].packId === packId) return true;
+    if (this.byCar[id].packId === packId && this.byCar[id].primaryRgb === null) return true;
     return this.updateLoadout(id, { packId });
   }
 

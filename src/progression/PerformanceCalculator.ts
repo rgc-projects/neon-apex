@@ -76,6 +76,9 @@ export const SPOILER_MODIFIERS: Record<SpoilerId, PartStatModifiers> = {
   'gt-carbon': { handling: 0.04, maxSpeed: -0.015, driftControl: 0.02 },
   'cyber-blade': { handling: 0.04, maxSpeed: -0.015, driftControl: 0.02 },
   'time-attack': { handling: 0.07, maxSpeed: -0.025, driftControl: 0.03 },
+  'swan-neck': { handling: 0.06, maxSpeed: -0.018, driftControl: 0.02 },
+  'ducktail-carbon': { maxSpeed: 0.015, handling: -0.005, driftControl: 0.01 },
+  'chassis-gt': { handling: 0.085, maxSpeed: -0.035, driftControl: 0.025 },
 };
 
 export const BODY_KIT_MODIFIERS: Record<BodyKitId, PartStatModifiers> = {

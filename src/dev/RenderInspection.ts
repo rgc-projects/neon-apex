@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CAR_SPECS } from '../config/cars';
 import { cosmeticManager } from '../progression/CosmeticManager';
-import { createDefaultLoadout, RIM_STYLE_OPTIONS, SPOILER_OPTIONS, VehicleVisualLoadout } from '../progression/VehicleVisualLoadout';
+import { createDefaultLoadout, EXHAUST_STYLE_OPTIONS, RIM_STYLE_OPTIONS, SPOILER_OPTIONS, VehicleVisualLoadout } from '../progression/VehicleVisualLoadout';
 import { supercarAssets } from '../vehicle/SupercarLoader';
 import { auditMounts } from './MountAudit';
 import { downloadJson } from './LabSession';
@@ -14,12 +14,13 @@ type Row = ReturnType<typeof auditMounts> & { stock: Budget; full: Budget; delta
 type Job = 'single' | 'fleet' | 'btnStress100' | 'btnStressCar25' | 'btnAuditAll25';
 const fullBuild: VehicleVisualLoadout = {
   ...createDefaultLoadout(), spoiler: 'time-attack', bodyKit: 'gt-wide', rimStyle: 'forged-5',
+  exhaustStyle: 'quad-titanium', liveryPattern: 'circuit-number',
   tireStyle: 'neon-red', underglowRgb: 0x00f2ff, stance: 'slammed', camberDeg: 4,
   headlightTint: 'le-mans-yellow', windowTint: 'cyber-blue', finish: 'iridescent',
 };
-const budget = 7;
 
 export class RenderInspection {
+  private get budget() { return this.host.getGraphics().qualityPreset === 'low' ? 8 : 9; }
   private generation = 0;
   private rows: Row[] = [];
   private status: () => string = () => '';
@@ -88,7 +89,7 @@ export class RenderInspection {
           const full = await frame();
           const delta = { ...full };
           for (const k of metrics) delta[k] -= stock[k];
-          this.rows.push({ ...mounts, stock, full, delta, pass: stockMounts.pass && mounts.pass && delta.calls <= budget });
+          this.rows.push({ ...mounts, stock, full, delta, pass: stockMounts.pass && mounts.pass && delta.calls <= this.budget });
         }
         this.status = () => '';
       } else {
@@ -102,11 +103,11 @@ export class RenderInspection {
             disposed = true;
           });
         };
-        const watch = (node: THREE.Object3D, sidewall = false) => {
+        const watch = (node: THREE.Object3D, ownsMaterials = false) => {
           node.traverse(o => {
             if (!(o instanceof THREE.Mesh)) return;
             observe(o.geometry);
-            if (sidewall) {
+            if (ownsMaterials) {
               observe(o.material);
               if (o instanceof THREE.InstancedMesh) observe(o);
             }
@@ -126,7 +127,8 @@ export class RenderInspection {
           if (job === 'btnAuditAll25' && i % SPOILER_OPTIONS.length === 0) await select(Math.floor(i / SPOILER_OPTIONS.length));
           const current = h.getPreview()!;
           const spoiler = SPOILER_OPTIONS[i % SPOILER_OPTIONS.length].id;
-          current.applyVisualLoadout({ ...fullBuild, spoiler, bodyKit: i % 2 ? 'gt-wide' : 'carbon-street',
+          const exhaustStyle = EXHAUST_STYLE_OPTIONS[1 + i % (EXHAUST_STYLE_OPTIONS.length - 1)].id;
+          current.applyVisualLoadout({ ...fullBuild, spoiler, exhaustStyle, bodyKit: i % 2 ? 'gt-wide' : 'carbon-street',
             rimStyle: RIM_STYLE_OPTIONS[1 + i % (RIM_STYLE_OPTIONS.length - 1)].id }, pack);
           await frame();
           const view = current.inspection;
@@ -134,6 +136,8 @@ export class RenderInspection {
           if (spoiler !== 'stock') watch(view.spoiler);
           watch(view.solids[2]);
           watch(view.sidewalls, true);
+          watch(view.exhaust, true);
+          watch(view.flames, true);
           for (const pivot of view.wheels.children) watch(pivot.getObjectByName('custom_rim_slot')!);
           reset();
           checked++;
@@ -165,7 +169,7 @@ export class RenderInspection {
   render(container: HTMLElement, prepare: () => void, refresh: () => void) {
     const section = document.createElement('section');
     section.className = 'dlab-sec';
-    section.innerHTML = `<div class='dlab-sec-title'>${lt('audit')} · Δ${lt('calls')} ≤ +${budget}</div>`;
+    section.innerHTML = `<div class='dlab-sec-title'>${lt('audit')} · Δ${lt('calls')} ≤ +${this.budget}</div>`;
     const row = document.createElement('div');
     row.className = 'dlab-grid-2';
     const button = (title: string, fn: () => void) => {

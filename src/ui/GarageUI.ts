@@ -1,4 +1,5 @@
 import { createVehicleSelectorCard } from './components/VehicleSelectorCard';
+import { liveryControls, paintChannel } from './components/LiveryControls';
 import { VehiclePerformanceStrip } from './components/VehiclePerformanceStrip';
 import { performanceManager } from '../progression/PerformanceManager';
 import {
@@ -26,6 +27,7 @@ import {
   CAMBER_OPTIONS,
   createDefaultLoadout,
   ColorSwatchOption,
+  EXHAUST_STYLE_OPTIONS,
   FLAME_COLOR_OPTIONS,
   HEADLIGHT_TINT_OPTIONS,
   LabeledOption,
@@ -47,6 +49,8 @@ type WorkshopMode = 'performance' | 'tuning' | 'aero' | 'wheels' | 'paint';
 type CategoryId =
   | MechanicalSlot
   | 'spoiler'
+  | 'exhaustStyle'
+  | 'livery'
   | 'bodyKit'
   | 'rimStyle'
   | 'rimColor'
@@ -76,6 +80,7 @@ const CATEGORIES: readonly CategoryDef[] = [
   { id: 'nitro', mode: 'performance', icon: '⚡', labelKey: 'slotNitro', cam: 'rear34' },
   { id: 'spoiler', mode: 'aero', icon: '🪽', labelKey: 'garageCatSpoiler', cam: 'rear34' },
   { id: 'bodyKit', mode: 'aero', icon: '🛡', labelKey: 'garageCatBodyKit', cam: 'front34' },
+  { id: 'exhaustStyle', mode: 'aero', icon: '🔥', labelKey: 'garageCatPipes', cam: 'rear34' },
 
   { id: 'rimStyle', mode: 'wheels', icon: '⚙', labelKey: 'garageCatRimStyle', cam: 'side' },
   { id: 'rimColor', mode: 'wheels', icon: '🎨', labelKey: 'garageCatRimColor', cam: 'side' },
@@ -84,6 +89,7 @@ const CATEGORIES: readonly CategoryDef[] = [
   { id: 'stance', mode: 'wheels', icon: '📐', labelKey: 'garageCatStance', cam: 'low' },
 
   { id: 'pack', mode: 'paint', icon: '🎨', labelKey: 'garageCatPack', cam: 'front34' },
+  { id: 'livery', mode: 'paint', icon: '🏁', labelKey: 'garageCatLivery', cam: 'front34' },
   { id: 'finish', mode: 'paint', icon: '✨', labelKey: 'garageCatFinish', cam: 'front34' },
   { id: 'glass', mode: 'paint', icon: '🪟', labelKey: 'garageCatGlass', cam: 'front34' },
   { id: 'lights', mode: 'paint', icon: '💡', labelKey: 'garageCatLights', cam: 'front34' },
@@ -100,6 +106,7 @@ export interface GarageCallbacks {
   isAutoRotate: () => boolean;
   onTestDrive: (visual: VehicleVisualLoadout, mech: VehicleMechanicalLoadout) => void;
   onRevPreview: () => void;
+  onExhaustPreview: () => void;
   getBackdrop: () => ShowroomBackdropMode;
   onBackdropChange: (mode: ShowroomBackdropMode) => void;
   onOpenChange: (open: boolean) => void;
@@ -501,6 +508,12 @@ export class GarageUI {
       note.className = 'garage-note';
       note.textContent = t('garageAeroNote');
       this.bodyEl.appendChild(note);
+    } else if (this.activeCategory === 'exhaustStyle') {
+      this.bodyEl.append(this.makePricedOptionCards(t('garageCatPipes'), 'exhaustStyle', EXHAUST_STYLE_OPTIONS,
+        active.exhaustStyle, saved.exhaustStyle, id => {
+          this.pickPurchasable('exhaustStyle', id, id === 'dual-side-exit' ? 'side' : 'rear34');
+          this.callbacks.onExhaustPreview();
+        }));
     } else if (this.activeCategory === 'bodyKit') {
       const sec = this.makeSection(t('garageSectionBodyKit'));
       const list = document.createElement('div');
@@ -623,13 +636,23 @@ export class GarageUI {
             this.notify(t('cosmeticLockedMsg', { hint }));
             return;
           }
-          this.setPreview({ ...active, packId: pack.id }, this.getActiveMech());
+          this.setPreview({ ...active, packId: pack.id, primaryRgb: null }, this.getActiveMech());
           this.renderBody();
         });
         grid.appendChild(btn);
       }
       sec.appendChild(grid);
+      sec.append(paintChannel(spec,active,'primaryRgb',patch => {
+        this.setPreview({ ...this.getActiveLoadout(), ...patch },this.getActiveMech());
+      }));
       this.bodyEl.appendChild(sec);
+    } else if (this.activeCategory === 'livery') {
+      const sec = this.makeSection(t('liveryHeading'));
+      sec.append(liveryControls(spec,active,patch => {
+        this.setPreview({ ...this.getActiveLoadout(), ...patch },this.getActiveMech());
+        if (patch.liveryPattern) this.callbacks.onCameraPreset(patch.liveryPattern === 'circuit-number' ? 'side' : 'front34');
+      }));
+      this.bodyEl.append(sec);
     } else if (this.activeCategory === 'finish') {
       this.bodyEl.appendChild(
         this.makePricedOptionCards(
@@ -948,6 +971,7 @@ export class GarageUI {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `garage-compact-card ${isActive ? 'active' : ''}`;
+      btn.dataset.part = String(opt.id);
       const dot = opt.swatchHex
         ? `<span class="garage-swatch-dot" style="background:${opt.swatchHex};box-shadow:0 0 8px ${opt.swatchHex}66"></span>`
         : '';

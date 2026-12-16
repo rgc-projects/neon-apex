@@ -182,6 +182,7 @@ export class GameEngine {
   private readonly _wheelL = new THREE.Vector3();
   private readonly _wheelR = new THREE.Vector3();
   private readonly _exL = new THREE.Vector3();
+  private exhaustPreviewTimer = 0;
   private readonly _exR = new THREE.Vector3();
   private readonly _streakPos = new THREE.Vector3();
   private smokeWheelToggle = false;
@@ -538,6 +539,13 @@ export class GameEngine {
         button('drive-reset', t('driveReset'), () => this.restartRace());
         document.getElementById('app')!.append(bar);
       },
+      onExhaustPreview: () => {
+        if (!this.showcaseCar) return;
+        this.revSelectedCar();
+        this.exhaustPreviewTimer = 1.25;
+        this.showcaseCar.triggerBackfire(1.25);
+        this.particles.emitCarBackfire(this.showcaseCar, getCarSignature(this.showcaseCar.spec).vfx.backfireHex);
+      },
       onRevPreview: () => {
         this.audio.unlock();
         this.revSelectedCar();
@@ -552,6 +560,10 @@ export class GameEngine {
         }
       },
       onOpenChange: (open) => {
+        if (!open) {
+          this.exhaustPreviewTimer = 0;
+          this.particles.clear();
+        }
         this.cameraController.setGarageFocus(open);
         this.frameGarage(open);
         if (open) {
@@ -2116,7 +2128,7 @@ export class GameEngine {
       } else {
         this.showcaseCar.root.rotation.y = damp(this.showcaseCar.root.rotation.y, 0, 8, dt);
       }
-      const revBoost = this.showcaseRevTimer > 0 ? clamp(this.showcaseRevTimer / 0.32, 0, 1) * 0.82 : 0;
+      const revBoost = this.exhaustPreviewTimer > 0 ? 1.05 : clamp(this.showcaseRevTimer / 0.32, 0, 1) * 0.82;
       this.showcaseCar.updateVisuals({
         dt,
         speed: this.garageUI.isOpen() ? 4 : 14,
@@ -2130,6 +2142,18 @@ export class GameEngine {
         boostIntensity: revBoost,
         isSuperNitro: false,
       });
+      if (this.exhaustPreviewTimer > 0) {
+        const vfx = getCarSignature(this.showcaseCar.spec).vfx;
+        const next = Math.max(0, this.exhaustPreviewTimer - dt);
+        if (Math.floor(next * 30) !== Math.floor(this.exhaustPreviewTimer * 30)) {
+          this.particles.emitCarExhaust(this.showcaseCar, false, this.showcaseCar.getCustomFlameHex() ?? vfx.flameOuter);
+        }
+        if (Math.floor(next * 3) !== Math.floor(this.exhaustPreviewTimer * 3)) {
+          this.particles.emitCarBackfire(this.showcaseCar, vfx.backfireHex);
+        }
+        this.exhaustPreviewTimer = next;
+      }
+      if (this.garageUI.isOpen()) this.particles.update(dt);
     }
     this.cameraController.updateMenuShowcase(dt, this.showcaseOrigin, this.showcaseGroup.quaternion);
     this.speedLines.update(dt, 0, false, false, false, false);
@@ -2251,11 +2275,9 @@ export class GameEngine {
         this.audio.playGearShift();
         const pSig = getCarSignature(player.spec);
         player.model.triggerBackfire(pSig.vfx.backfireStyle === 'pop_multi' ? 0.14 : 0.1);
-        player.model.getExhaustWorldPositions(this._exL, this._exR);
         const isArc = pSig.vfx.backfireStyle === 'arc';
         const burstCount = pSig.vfx.backfireStyle === 'pop_multi' ? 12 : 8;
-        this.particles.emitBackfireBurst(this._exL, player.worldForward, pSig.vfx.backfireHex, isArc, burstCount);
-        this.particles.emitBackfireBurst(this._exR, player.worldForward, pSig.vfx.backfireHex, isArc, burstCount);
+        this.particles.emitCarBackfire(player.model, pSig.vfx.backfireHex, isArc, burstCount);
       },
       onNitroStart: (isSuper) => {
         this.audio.playNitroStart(isSuper);
@@ -2390,13 +2412,11 @@ export class GameEngine {
         !boostLockedInDrift &&
         (r.isNitroActive || r.miniBoostTimer > 0 || r.boostPadTimer > 0 || r.overdriveStage >= 1);
       if (boosting && emitNearbyVfx) {
-        r.model.getExhaustWorldPositions(this._exL, this._exR);
         if (Math.random() < (r.isPlayer ? 0.82 : 0.32) * rateScale) {
           const blueFlame = r.isSuperNitro || (!r.isNitroActive && r.overdriveStage >= 1);
           const customFlame = r.isPlayer ? r.model.getCustomFlameHex() : null;
           const exhaustHex = customFlame ?? (blueFlame ? rSig.vfx.superExhaustHex : rSig.vfx.exhaustHex);
-          this.particles.emitNitroExhaust(this._exL, r.worldForward, blueFlame, exhaustHex);
-          this.particles.emitNitroExhaust(this._exR, r.worldForward, blueFlame, exhaustHex);
+          this.particles.emitCarExhaust(r.model, blueFlame, exhaustHex);
         }
       }
       if (r.isPlayer) {
@@ -2427,8 +2447,7 @@ export class GameEngine {
             this.overrunPopCooldown = rSig.vfx.backfireStyle === 'pop_multi' ? 0.14 : 0.34;
             this.audio.playOverrunPop();
             r.model.triggerBackfire(0.085);
-            const popPos = Math.random() > 0.5 ? this._exL : this._exR;
-            this.particles.emitBackfireBurst(popPos, r.worldForward, rSig.vfx.backfireHex, false, 7);
+            this.particles.emitCarBackfire(r.model, rSig.vfx.backfireHex, false, 7);
           }
         }
         if (r.isSlipstreaming && Math.random() < 0.55 * rateScale) {

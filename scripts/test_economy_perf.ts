@@ -1,6 +1,6 @@
 import { CAR_SIGNATURES } from '../src/config/carSignatures';
 import { resolveEffectiveAudioProfile } from '../src/audio/AudioModStack';
-import { CosmeticManagerImpl } from '../src/progression/CosmeticManager';
+import { CosmeticManagerImpl, COSMETIC_STORAGE_KEY_V2 } from '../src/progression/CosmeticManager';
 import { PerformanceManagerImpl, PERFORMANCE_STORAGE_KEY } from '../src/progression/PerformanceManager';
 import { createDefaultMechanicalLoadout, MECHANICAL_PARTS, MECHANICAL_SLOTS,
   sanitizeMechanicalLoadout, TUNING_KEYS, TUNING_PRESETS, tuningUnlocked } from '../src/progression/VehicleMechanicalLoadout';
@@ -13,7 +13,8 @@ import {
   getPartPrice,
 } from '../src/progression/CurrencyManager';
 import { evaluateCarPerformance } from '../src/progression/PerformanceCalculator';
-import { createDefaultLoadout } from '../src/progression/VehicleVisualLoadout';
+import { createDefaultLoadout, EXHAUST_STYLE_OPTIONS, LIVERY_PATTERN_OPTIONS, PAINT_FINISH_OPTIONS,
+  sanitizeLoadout, SPOILER_OPTIONS } from '../src/progression/VehicleVisualLoadout';
 
 class MemoryStorage {
   private map = new Map<string, string>();
@@ -33,6 +34,65 @@ class MemoryStorage {
   removeItem(k: string): void {
     this.map.delete(k);
   }
+}
+
+// Old v2 records do not contain the new slots. A pack click drops the base override,
+// but loading a complete custom build must preserve all three colors, including black.
+{
+  const store = new MemoryStorage();
+  const id = 'apex-v12';
+  store.setItem(COSMETIC_STORAGE_KEY_V2, JSON.stringify({ schemaVersion: 2, unlocked:['silver-frost'],
+    byCar:{[id]:{ packId:'silver-frost',finish:'satin' }} }));
+  const paints = new CosmeticManagerImpl(store);
+  assert.deepEqual(paints.getLoadout(id), { ...createDefaultLoadout('silver-frost'), finish:'satin' });
+  assert.equal(LIVERY_PATTERN_OPTIONS.length,10);
+  assert.equal(PAINT_FINISH_OPTIONS.length,9);
+  for (const { id: finish } of PAINT_FINISH_OPTIONS) for (const { id: liveryPattern } of LIVERY_PATTERN_OPTIONS) {
+    const patch = { finish, liveryPattern, primaryRgb:0, liverySecondaryRgb:0xffffff, liveryAccentRgb:0x1257af, raceNumber:0 };
+    assert.ok(paints.updateLoadout(id,patch));
+    assert.deepEqual(new CosmeticManagerImpl(store).getLoadout(id), { ...createDefaultLoadout('silver-frost'), ...patch });
+    assert.equal(getPartPrice('finish',finish)>0,finish!=='stock');
+  }
+  assert.ok(paints.equip('silver-frost',id));
+  assert.equal(paints.getLoadout(id).primaryRgb,null);
+  assert.equal(paints.getLoadout(id).liveryAccentRgb,0x1257af);
+  const unlocked = new Set(['stock']);
+  assert.deepEqual(sanitizeLoadout({ primaryRgb:NaN,liverySecondaryRgb:-1,liveryAccentRgb:0x1000000,
+    raceNumber:Infinity,finish:'bad',liveryPattern:'bad',exhaustStyle:'bad',spoiler:'bad' } as never,unlocked),createDefaultLoadout());
+  for (const [raceNumber,expected] of [[-22,0],[100,99],[57.8,58]]) {
+    assert.equal(sanitizeLoadout({raceNumber},unlocked).raceNumber,expected);
+  }
+  const wallet = new CurrencyManagerImpl(store);
+  const engine = new PerformanceManagerImpl(store);
+  wallet.grantCredits(100000);
+  const spec = CAR_SPECS.find(s=>s.id===id)!;
+  const stock = createDefaultLoadout();
+  const baseline = evaluateCarPerformance(spec,stock);
+  assert.equal(EXHAUST_STYLE_OPTIONS.length,5);
+  for (const { id: exhaustStyle } of EXHAUST_STYLE_OPTIONS) {
+    const look = { ...stock,exhaustStyle };
+    const price = getPartPrice('exhaustStyle',exhaustStyle);
+    assert.equal(price>0,exhaustStyle!=='stock');
+    assert.equal(wallet.calculateMissingPartsCost(id,look).totalCost,price);
+    assert.deepEqual(evaluateCarPerformance(spec,look),baseline);
+    const before = wallet.getBalance();
+    const bill = wallet.checkout(id,look,createDefaultMechanicalLoadout(),paints,engine);
+    assert.ok(bill.ok);
+    assert.equal(wallet.getBalance(),before-price);
+    assert.equal(new CosmeticManagerImpl(store).getLoadout(id).exhaustStyle,exhaustStyle);
+    assert.equal(new CurrencyManagerImpl(store).calculateMissingPartsCost(id,look).totalCost,0);
+  }
+  assert.equal(SPOILER_OPTIONS.length,8);
+  for (const {id:spoiler} of SPOILER_OPTIONS.slice(5)) {
+    const look = { ...stock,spoiler };
+    const result = evaluateCarPerformance(spec,look);
+    assert.ok(result.pi>=500 && result.pi<=999 && !result.isStock);
+    assert.equal(result.multipliers.maxSpeed>1,spoiler==='ducktail-carbon');
+    assert.equal(result.multipliers.handling>1,spoiler!=='ducktail-carbon');
+    assert.ok(getPartPrice('spoiler',spoiler)>0);
+    assert.equal(wallet.calculateMissingPartsCost(id,look).totalCost,getPartPrice('spoiler',spoiler));
+  }
+  console.log('[PASS] M3+ pack migration, 90 paint combinations, sanitization, pipe checkout and wing PI');
 }
 
 // 1. Stage 0 stock MUST produce exact 1.000 identity multipliers across all 5 cars

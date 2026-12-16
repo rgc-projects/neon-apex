@@ -90,8 +90,12 @@ export class HotspotOverlay {
       if (def.id === 'wing') {
         v.set(0, profile.wing.y, profile.wing.z).applyMatrix4(spoiler.matrixWorld);
       } else if (def.id === 'exhaust') {
-        const { offsets, y, z } = profile.exhaust;
-        v.set(offsets[0] ?? 0, y, z).applyMatrix4(car.chassis.matrixWorld);
+        let nearest = Infinity;
+        for (const port of car.inspection.nozzles()) {
+          const point = this.wheel.fromArray(port.pos).applyMatrix4(car.chassis.matrixWorld);
+          const dist = cam.position.distanceToSquared(point);
+          if (dist < nearest) { nearest = dist; v.copy(point); }
+        }
       } else if (def.id === 'wheels' && wheelMounts.length) {
         let nearest = Infinity;
         for (const mount of wheelMounts) {
