@@ -645,6 +645,8 @@ export class MenuUI {
     setIco(this.fullscreenBtn.querySelector('.icon'), 'fullscreen', 14);
     setIco(this.audioBtn.querySelector('.icon'), 'volume', 14);
     setIco(this.hubSetupIcoEl, 'sliders', 15);
+    setIco(document.getElementById('ico-drawer-customize'), 'wrench', 15);
+    setIco(document.getElementById('ico-drawer-dealer'), 'shop', 15);
     const searchIco = document.querySelector('#circuit-catalog-modal .search-ico');
     setIco(searchIco, 'search', 15);
     setIco(this.prevTrackBtn, 'chevronLeft', 15);
@@ -1607,6 +1609,11 @@ export class MenuUI {
       card.innerHTML = `
         ${buildTrackPosterSvg(tr, `cat_${meta.route.id}_${meta.index}`)}
         <div class="atlas-card-scrim"></div>
+        <div class="atlas-card-bp" aria-hidden="true">
+          <svg class="atlas-card-bp-svg" viewBox="0 0 100 80">
+            ${this.renderBlueprintSvgHtml(meta, 4.4)}
+          </svg>
+        </div>
         ${cardMedal ? `<span class="atlas-card-medal">${cardMedal}</span>` : ''}
         <div class="atlas-card-content">
           <div class="atlas-card-title">${this.getRouteTitle(meta)}</div>

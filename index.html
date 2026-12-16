@@ -90,8 +90,32 @@
           </button>
         </div>
 
-        <!-- Bottom-Left Minimal Utility Strip -->
+        <!-- Bottom-Left Active Track Card + Compact Utility Strip (Balanced against Bottom-Right Launch CTA!) -->
         <section id="hub-left-dock" class="hub-left-dock">
+          <div id="btn-open-catalog" class="hub-track-strip" role="button" tabindex="0" data-i18n-title="btnCatalogTitle">
+            <div id="hero-poster-host" class="hub-track-poster-bg"></div>
+            <div class="hub-track-banner-scrim"></div>
+            <div class="hub-track-strip-inner">
+              <div class="hub-track-strip-main">
+                <div id="hero-track-name" class="hero-track-name">霓虹湾岸高速</div>
+                <div class="hub-track-strip-meta">
+                  <span id="hero-quick-chips" class="hero-quick-chips"></span>
+                  <span id="hero-track-badge" class="card-badge">中等</span>
+                </div>
+              </div>
+              <div class="hub-track-bp-mini" id="hero-blueprint-box" aria-hidden="true">
+                <svg id="hero-track-svg" class="hero-track-svg" viewBox="0 0 100 80"></svg>
+              </div>
+              <span id="hub-all-tracks-cta" class="hub-all-tracks-cta">
+                <span id="hub-all-tracks-txt">切换赛道</span>
+              </span>
+            </div>
+            <span id="hero-biome-tag" class="hidden"></span>
+            <span id="hero-track-sub" class="hidden"></span>
+            <span id="track-total-count" class="hidden">27</span>
+            <span id="showcase-track-name" class="hidden">霓虹湾岸高速</span>
+          </div>
+
           <div class="hub-util-row">
             <button id="btn-menu-audio" class="hub-util-btn" type="button" data-i18n-title="btnAudioTitle" title="切换静音 (M)">
               <span class="icon"></span>
@@ -116,31 +140,8 @@
           </div>
         </section>
 
-        <!-- Bottom-Right Sleek Compact Race Anchor (Golden Mobile Thumb Zone!) -->
-        <section id="hub-race-card" class="hub-race-card glass-panel">
-          <!-- Row 1: Compact Scenic Track Selector Strip (tap anywhere to open Track Atlas) -->
-          <div id="btn-open-catalog" class="hub-track-strip" role="button" tabindex="0" data-i18n-title="btnCatalogTitle">
-            <div id="hero-poster-host" class="hub-track-poster-bg"></div>
-            <div class="hub-track-banner-scrim"></div>
-            <div class="hub-track-strip-inner">
-              <div class="hub-track-strip-main">
-                <div id="hero-track-name" class="hero-track-name">霓虹湾岸高速</div>
-                <div class="hub-track-strip-meta">
-                  <span id="hero-quick-chips" class="hero-quick-chips"></span>
-                  <span id="hero-track-badge" class="card-badge">中等</span>
-                </div>
-              </div>
-              <span id="hub-all-tracks-cta" class="hub-all-tracks-cta">
-                <span id="hub-all-tracks-txt">切换赛道</span>
-              </span>
-            </div>
-            <span id="hero-biome-tag" class="hidden"></span>
-            <span id="hero-track-sub" class="hidden"></span>
-            <span id="track-total-count" class="hidden">27</span>
-            <span id="showcase-track-name" class="hidden">霓虹湾岸高速</span>
-          </div>
-
-          <!-- Row 2: Compact Race Setup Button + Primary Launch CTA -->
+        <!-- Bottom-Right Sleek Race Launch Anchor (Golden Mobile Thumb Zone!) -->
+        <section id="hub-race-card" class="hub-race-card">
           <div class="hub-action-row">
             <button
               id="btn-menu-mods"
@@ -238,30 +239,35 @@
           </div>
         </div>
 
-        <!-- My Garage Quick-Switch Bottom Slide-Up Drawer (Owned Cars Only + Quick Paint) -->
-        <section id="my-garage-drawer" class="my-garage-drawer glass-panel hidden" role="region" aria-label="My Garage">
-          <div class="garage-drawer-head">
-            <div class="panel-heading">
-              <span class="accent-bar"></span>
-              <h2 data-i18n="hubDrawerTitle">我的车库</h2>
-              <span id="hub-drawer-count" class="catalog-match-badge">1 / 5</span>
+        <!-- My Garage Side-Split Showroom (Left Car Roster | Center 100% Open 3D Car | Right Telemetry & Actions) -->
+        <section id="my-garage-drawer" class="my-garage-drawer hidden" role="region" aria-label="My Garage">
+          <aside class="my-garage-left glass-panel">
+            <div class="garage-drawer-head">
+              <div class="panel-heading">
+                <span class="accent-bar"></span>
+                <h2 data-i18n="hubDrawerTitle">我的车库</h2>
+                <span id="hub-drawer-count" class="catalog-match-badge">1 / 5</span>
+              </div>
             </div>
-            <div class="garage-drawer-actions">
-              <button id="btn-drawer-customize" class="catalog-trigger-btn garage-trigger-btn" type="button">
-                <span data-i18n="hubDrawerCustomize">进入改装车间</span>
-              </button>
-              <button id="btn-drawer-dealer" class="catalog-trigger-btn dealer-jump-btn" type="button">
-                <span data-i18n="hubDrawerGoDealer">前往车行</span>
-              </button>
-            </div>
-          </div>
-          <div class="garage-drawer-body">
             <div id="car-cards" class="car-list hub-owned-strip"></div>
+          </aside>
+
+          <aside class="my-garage-right glass-panel">
             <div class="garage-drawer-detail">
               <div id="car-specs" class="specs-box"></div>
               <div id="cosmetic-bar" class="cosmetic-bar"></div>
             </div>
-          </div>
+            <div class="garage-drawer-actions">
+              <button id="btn-drawer-customize" class="apex-btn apex-btn-accent" type="button">
+                <span id="ico-drawer-customize" class="btn-ico-slot"></span>
+                <span data-i18n="hubDrawerCustomize">进入改装车间</span>
+              </button>
+              <button id="btn-drawer-dealer" class="apex-btn apex-btn-gold" type="button">
+                <span id="ico-drawer-dealer" class="btn-ico-slot"></span>
+                <span data-i18n="hubDrawerGoDealer">前往车行</span>
+              </button>
+            </div>
+          </aside>
         </section>
       </div>
     </div>

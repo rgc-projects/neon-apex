@@ -61,16 +61,15 @@ export class DealershipUI {
     this.root.setAttribute('role', 'region');
     this.root.setAttribute('aria-label', 'Car Dealership');
     this.root.innerHTML = `
-      <div class="dealer-subbar">
-        <div id="dealer-filter-row" class="dealer-filter-row" role="tablist"></div>
-        <span id="dealer-count-badge" class="dealer-count-badge"></span>
-      </div>
-      <div class="dealer-stage-mid">
-        <aside id="dealer-spec-card" class="dealer-spec-card glass-panel"></aside>
-      </div>
-      <div class="dealer-bottom-dock">
+      <aside class="dealer-left-rail glass-panel">
+        <div class="dealer-rail-head">
+          <div id="dealer-filter-row" class="dealer-filter-row" role="tablist"></div>
+          <span id="dealer-count-badge" class="dealer-count-badge"></span>
+        </div>
         <div id="dealer-car-strip" class="dealer-car-strip"></div>
-      </div>
+      </aside>
+      <div class="dealer-stage-spacer" aria-hidden="true"></div>
+      <aside id="dealer-spec-card" class="dealer-spec-card glass-panel"></aside>
     `;
     document.getElementById('app')!.appendChild(this.root);
 
@@ -325,16 +324,15 @@ export class DealershipUI {
       card.dataset.carId = car.id;
       card.className = `dealer-card ${idx === this.browsingIndex ? 'active' : ''} ${owned ? 'owned' : canBuy ? 'can-buy' : 'locked'}`;
       card.innerHTML = `
-        <div class="dealer-card-top">
-          <span class="car-rank-pill" data-rank="${dispEval.carClass}">${dispEval.carClass} ${dispEval.pi}</span>
-          <span class="car-shop-tag ${owned ? 'owned' : canBuy ? 'can-buy' : 'locked'}">
-            ${owned ? (entry.freeStarter ? t('shopStarterTag') : t('shopOwnedTag')) : `${formatCreditsCompact(entry.price, i18n.isZh)}`}
-          </span>
-        </div>
         <img class="dealer-card-img" src="${import.meta.env.BASE_URL}images/cars/${car.id}.webp" alt="" />
-        <div class="dealer-card-foot">
-          <span class="dealer-card-name">${car.name}</span>
-          <span class="dealer-card-arch">${i18n.getCarArchetype(car)}</span>
+        <div class="dealer-card-info">
+          <div class="dealer-card-name">${car.name}</div>
+          <div class="dealer-card-subline">
+            <span class="car-rank-pill" data-rank="${dispEval.carClass}">${dispEval.carClass} ${dispEval.pi}</span>
+            <span class="car-shop-tag ${owned ? 'owned' : canBuy ? 'can-buy' : 'locked'}">
+              ${owned ? (entry.freeStarter ? t('shopStarterTag') : t('shopOwnedTag')) : formatCreditsCompact(entry.price, i18n.isZh)}
+            </span>
+          </div>
         </div>
       `;
       card.addEventListener('click', () => {
