@@ -124,9 +124,12 @@ export function buildCustomRimPart(params: {
   const rimR = fit.bead;
   const width = 2 * fit.sidewallX;
   const outerFaceX = side * (fit.sidewallX - 0.004);
-  const faceDepth = Math.min(0.044, fit.sidewallX - fit.brakeX - 0.008);
+  const faceDepth = Math.min(0.044, fit.sidewallX - fit.brakeX - 0.010);
   const spokeCenterX = outerFaceX - side * faceDepth * 0.5;
-  const hubX = spokeCenterX;
+  const six = style === 'te37-6spoke', lock = style === 'gt3-yspoke', star = style === 'deep-dish-star';
+  const forged = six || lock || star;
+  const hubDepth = faceDepth * (forged ? .46 : 1);
+  const hubX = outerFaceX - side * (faceDepth - hubDepth / 2);
   const dish = faceDepth * 0.45 / (rimR * 0.74);
 
   // 1. Deep-dish outer lip torus + stepped inner barrel (open-ended cylinders rotated onto X axis)
@@ -151,22 +154,75 @@ export function buildCustomRimPart(params: {
   pushGeo(darkBucket, barrel);
 
   // Center hub bell & center-lock anodized nut
-  const hubBell = new THREE.CylinderGeometry(rimR * 0.24, rimR * 0.28, faceDepth, 16);
+  const hubBell = new THREE.CylinderGeometry(rimR * 0.24, rimR * 0.28, hubDepth, 24);
   hubBell.rotateZ(-side * Math.PI / 2);
   hubBell.translate(hubX, 0, 0);
   pushGeo(rimBucket, hubBell);
 
-  const centerNut = new THREE.CylinderGeometry(rimR * 0.11, rimR * 0.13, 0.018, 6);
+  const nutX = hubX + side * (hubDepth / 2 + (forged ? .006 : 0));
+  const centerNut = new THREE.CylinderGeometry(rimR * (lock ? .157 : .11), rimR * (lock ? .166 : .13), .018, six ? 24 : 6);
   centerNut.rotateZ(-side * Math.PI / 2);
-  centerNut.translate(outerFaceX, 0, 0);
-  pushGeo(darkBucket, centerNut);
+  centerNut.translate(nutX, 0, 0);
+  pushGeo(lock ? rimBucket : darkBucket, centerNut);
+  const anodized = lock ? rimBucket[rimBucket.length-1] : undefined;
 
   const mat4 = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const vPos = new THREE.Vector3();
   const vScale = new THREE.Vector3(1, 1, 1);
 
-  if (style === 'forged-5') {
+  if (forged) {
+    // Loft chamfered spoke sections in radial, tangential and outboard hub space.
+    // Each depth is a fraction of the measured gap from the brakes to the face.
+    type Section = [radius: number, offset: number, halfWidth: number, depth: number];
+    function spoke(angle: number, sections: Section[]) {
+      const points: number[] = [], indices: number[] = [];
+      for (const [r, offset, w, d] of sections) {
+        const base = points.length / 3;
+        for (const [t, h] of [[-1,0],[-1,.21],[-.7,.29],[.7,.29],[1,.21],[1,0]]) {
+          points.push(outerFaceX - side * faceDepth * (1-d-h), rimR*r, rimR*(offset+t*w));
+        }
+        if (base) for (let i=0; i<6; i++) {
+          const a = base+i, b = base+(i+1)%6;
+          indices.push(a-6,b-6,a,a,b-6,b);
+        }
+      }
+      if (side > 0) indices.reverse();
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(points,3));
+      geo.setIndex(indices);
+      geo.rotateX(angle);
+      pushGeo(rimBucket,geo);
+    }
+    const count = six ? 6 : 5;
+    for (let i=0; i<count; i++) {
+      const a = i * Math.PI * 2 / count;
+      if (lock) {
+        spoke(a, [[.19,0,.079,.07],[.46,0,.052,.31]]);
+        for (const s of [-1,1]) spoke(a, [[.41,0,.049,.26],[.59,.113*s,.042,.46],[.89,.295*s,.034,.58]]);
+      } else if (six) {
+        spoke(a, [[.19,0,.096,.08],[.40,0,.103,.17],[.78,0,.084,.62],[.94,0,.108,.59]]);
+      } else {
+        spoke(a, [[.18,0,.15,.06],[.37,0,.13,.12],[.75,0,.054,.22],[.89,0,.074,.26]]);
+      }
+    }
+    const step = star ? .81 : .91;
+    const lip = new THREE.LatheGeometry([new THREE.Vector2(step*rimR,-faceDepth*.76),
+      new THREE.Vector2(step*rimR,-faceDepth*.24), new THREE.Vector2((step+.018)*rimR,-faceDepth*.16),
+      new THREE.Vector2(.958*rimR,0)].reverse(), 64);
+    lip.rotateZ(-side * Math.PI / 2).translate(outerFaceX,0,0);
+    pushGeo(rimBucket,lip);
+    const collar = new THREE.TorusGeometry(rimR*(lock ? .18 : .14),.004,6,32);
+    collar.rotateY(Math.PI / 2).translate(nutX,0,0);
+    pushGeo(lock ? darkBucket : rimBucket,collar);
+    const bolts = star ? 24 : six ? 6 : 0;
+    for (let i=0;i<bolts;i++) {
+      const a = (i+.5)*Math.PI*2/bolts, r = rimR*(star ? .86 : .195);
+      const bolt = new THREE.CylinderGeometry(.005,.007,.009,6);
+      bolt.rotateZ(-side*Math.PI/2).translate(star ? outerFaceX : nutX-side*.004, r*Math.cos(a),r*Math.sin(a));
+      pushGeo(darkBucket,bolt);
+    }
+  } else if (style === 'forged-5') {
     // Deep-dish split Y-5-spoke track forged wheel
     const spokeLen = rimR * 0.72;
     const midR = rimR * 0.56;
@@ -244,7 +300,9 @@ export function buildCustomRimPart(params: {
   for (const bucket of [rimBucket, darkBucket]) {
     for (const g of bucket) {
       const colors = new Float32Array(g.getAttribute('position').count * 3);
-      g.setAttribute('color', new THREE.BufferAttribute(colors.fill(bucket === rimBucket ? 1 : 0.21), 3));
+      colors.fill(bucket === rimBucket ? 1 : .21);
+      if (g === anodized) for (let i=0;i<colors.length;i+=3) colors.set([1.8,.16,.042],i);
+      g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     }
   }
   mergeBucket(group, [...rimBucket, ...darkBucket], mats.rimMat, ownedGeos, 'rim_spokes');

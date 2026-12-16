@@ -1,5 +1,6 @@
 import { i18n, t } from '../../i18n/i18n';
 import { cosmeticManager } from '../../progression/CosmeticManager';
+import { contrastingStripes, LIVERY_PRESETS } from '../../progression/LiveryPresets';
 import { LIVERY_PATTERN_OPTIONS, VehicleVisualLoadout } from '../../progression/VehicleVisualLoadout';
 import type { CarSpec } from '../../types';
 
@@ -17,6 +18,28 @@ function button(text: string, title = text) {
   btn.title = title;
   btn.setAttribute('aria-label', title);
   return btn;
+}
+
+export function presetCards(visual: VehicleVisualLoadout, apply: (patch: Partial<VehicleVisualLoadout>) => void) {
+  const grid = document.createElement('div');
+  grid.className = 'preset-cards';
+  for (const { id, nameZh, nameEn, tagZh, tagEn, recipe } of LIVERY_PRESETS) {
+    const label = i18n.isZh ? nameZh : nameEn;
+    const b = button('', label);
+    b.dataset.livery = id;
+    b.setAttribute('aria-pressed',String(Object.entries(recipe).every(([key,v]) => visual[key as keyof typeof recipe] === v)));
+    const stripes = document.createElement('span');
+    stripes.style.setProperty('--base',hex(recipe.primaryRgb));
+    stripes.style.setProperty('--stripe',hex(recipe.liverySecondaryRgb));
+    stripes.style.setProperty('--edge',hex(recipe.liveryAccentRgb));
+    const name = document.createElement('strong'), tag = document.createElement('small');
+    name.textContent = label;
+    tag.textContent = `${i18n.isZh ? tagZh : tagEn} · #${formatNumber(recipe.raceNumber)}`;
+    b.append(stripes,name,tag);
+    b.onclick = () => apply(recipe);
+    grid.append(b);
+  }
+  return grid;
 }
 
 // Update in place: the native color dialog must retain its input throughout a drag.
@@ -64,6 +87,20 @@ export function paintChannel(spec: CarSpec, visual: VehicleVisualLoadout, channe
 export function liveryControls(spec: CarSpec, visual: VehicleVisualLoadout, edit: Edit) {
   const panel = document.createElement('div');
   panel.className = 'livery-controls';
+  const current = { ...visual };
+  function change(patch: LiveryPatch) {
+    if (patch.liveryPattern && patch.liveryPattern !== 'none' && current.liverySecondaryRgb === null) {
+      const base = current.primaryRgb ?? cosmeticManager.getPackById(current.packId).primaryColor ?? spec.primaryColor;
+      Object.assign(patch, contrastingStripes(base));
+      if (current.liveryAccentRgb !== null) patch.liveryAccentRgb = current.liveryAccentRgb;
+      Object.assign(current,patch);
+      for (const key of ['liverySecondaryRgb','liveryAccentRgb'] as const) {
+        panel.querySelector(`[data-channel=${key}]`)?.replaceWith(paintChannel(spec,current,key,change));
+      }
+    }
+    Object.assign(current,patch);
+    edit(patch);
+  }
   const patterns = document.createElement('div');
   patterns.className = 'livery-patterns';
   const choices = LIVERY_PATTERN_OPTIONS.map(opt => {
@@ -72,7 +109,7 @@ export function liveryControls(spec: CarSpec, visual: VehicleVisualLoadout, edit
     b.setAttribute('aria-pressed', String(opt.id === visual.liveryPattern));
     b.onclick = () => {
       choices.forEach(chip => chip.setAttribute('aria-pressed',String(chip === b)));
-      edit({ liveryPattern: opt.id });
+      change({ liveryPattern: opt.id });
     };
     patterns.append(b);
     return b;
@@ -87,7 +124,7 @@ export function liveryControls(spec: CarSpec, visual: VehicleVisualLoadout, edit
     number = (next + 100) % 100;
     output.textContent = formatNumber(number);
     choices.forEach(chip => chip.setAttribute('aria-pressed',String(chip.dataset.pattern === 'circuit-number')));
-    edit({ raceNumber: number, liveryPattern: 'circuit-number' });
+    change({ raceNumber: number, liveryPattern: 'circuit-number' });
   };
   minus.onclick = () => setNumber(number-1);
   plus.onclick = () => setNumber(number+1);
@@ -99,7 +136,7 @@ export function liveryControls(spec: CarSpec, visual: VehicleVisualLoadout, edit
     preset.onclick = () => setNumber(n);
     stepper.append(preset);
   }
-  panel.append(patterns,stepper,paintChannel(spec,visual,'liverySecondaryRgb',edit),
-    paintChannel(spec,visual,'liveryAccentRgb',edit));
+  panel.append(patterns,stepper,paintChannel(spec,visual,'liverySecondaryRgb',change),
+    paintChannel(spec,visual,'liveryAccentRgb',change));
   return panel;
 }

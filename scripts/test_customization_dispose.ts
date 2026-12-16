@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { CAR_SPECS } from '../src/config/cars';
 import {
   BodyKitId,
-  RimStyleId,
+  RIM_STYLE_OPTIONS, createDefaultLoadout,
   EXHAUST_STYLE_OPTIONS,
   SPOILER_OPTIONS,
   TireStyleId,
@@ -15,6 +15,8 @@ import { getModelMountProfile } from '../src/vehicle/ModelMountProfiles';
 import { buildSpoilerPart } from '../src/vehicle/SpoilerBuilder';
 import { buildExhaustPart } from '../src/vehicle/ExhaustBuilder';
 import { CarModel } from '../src/vehicle/CarModel';
+import { LIVERY_PRESETS } from '../src/progression/LiveryPresets';
+import { COSMETIC_PACKS } from '../src/progression/CosmeticManager';
 import { supercarAssets } from '../src/vehicle/SupercarLoader';
 import { buildCustomRimPart, buildTireSidewallPart } from '../src/vehicle/WheelBuilder';
 
@@ -28,7 +30,7 @@ const glowMat = new THREE.MeshBasicMaterial({ color: 0x00f2ff });
 
 const SPOILERS = SPOILER_OPTIONS.map(o=>o.id);
 const BODY_KITS: BodyKitId[] = ['stock', 'carbon-street', 'gt-wide'];
-const RIM_STYLES: RimStyleId[] = ['stock', 'forged-5', 'mesh-bbs', 'turbofan', 'cyber-blade'];
+const RIM_STYLES = RIM_STYLE_OPTIONS.map(o=>o.id);
 const TIRE_STYLES: TireStyleId[] = ['stock', 'racing-white', 'neon-red', 'neon-cyan', 'gold-stripe'];
 
 function watchDisposal(
@@ -131,7 +133,7 @@ for (const spec of CAR_SPECS) {
   assert.equal(kitSigs.size, 3, `${spec.id} must have 3 distinct body kits`);
 }
 
-// 4. Verify all 5 rim styles & 5 tire sidewall styles build distinct meshes within wheel bounds & dispose cleanly
+// 4. All rim styles and sidewalls build distinct meshes within wheel bounds.
 const fit = { bead: 0.3, sidewallX: 0.15, brakeX: 0.1, brakeRadius: 0.26, supportY: [0.39, 0.394, 0.398] as [number, number, number] };
 const mounts = ([-1, 1] as const).map(side => ({
   fit, side, steerPivot: new THREE.Group(), camberPivot: new THREE.Group(), spinPivot: new THREE.Group(),
@@ -159,7 +161,7 @@ for (const { side } of mounts) {
     rimSigs.add(hash.digest('hex'));
     totalDisposedGeos += watchDisposal(handle, style !== 'stock')();
   }
-  assert.equal(rimSigs.size, 5);
+  assert.equal(rimSigs.size, 8);
 }
 
 // Exercise the browser CanvasTexture branch. Only rasterization is stubbed, not Three resources.
@@ -243,6 +245,17 @@ try {
   for (const name of textureMethods) sharedPartPool[name] = () => stubTexture;
   for (const spec of CAR_SPECS) {
     const car = new CarModel(spec,undefined,undefined,true);
+    const paint = car.inspection.materials.paint;
+    const version = paint.version;
+    let paintReleases = 0;
+    paint.addEventListener('dispose',()=>paintReleases++);
+    for (const {recipe} of LIVERY_PRESETS) {
+      car.applyVisualLoadout({ ...createDefaultLoadout(), ...recipe },COSMETIC_PACKS[0]);
+      assert.equal(car.inspection.materials.paint,paint);
+      assert.equal(paint.version,version);
+      assert.equal(paint.color.getHex(),recipe.primaryRgb);
+      assert.equal(paintReleases,0);
+    }
     const profile = getModelMountProfile(spec.modelFile);
     for (const { id } of EXHAUST_STYLE_OPTIONS) {
       const handle = buildExhaustPart(profile,id);
@@ -279,6 +292,7 @@ try {
     const verify = observe();
     car.dispose();
     car.dispose();
+    assert.equal(paintReleases,1);
     verify();
   }
 } finally {
@@ -296,5 +310,5 @@ brakeDiscMat.dispose();
 glowMat.dispose();
 
 console.log(
-  `[PASS] 5 cars × (8 spoilers + 3 body kits + 5 rims + 5 tire decals + 5 exhausts) + 5 × 100 swaps incl. flames (${totalDisposedGeos} handle geometry releases)`
+  `[PASS] 5 cars × (8 spoilers + 3 body kits + 8 rims + 5 tire decals + 6 exhausts + 12 liveries) + 5 × 100 swaps incl. flames (${totalDisposedGeos} handle geometry releases)`
 );

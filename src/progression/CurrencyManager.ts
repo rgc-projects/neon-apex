@@ -91,6 +91,7 @@ const EXHAUST_PRICES: Record<ExhaustStyleId, number> = {
   'center-cannon': 3800,
   'dual-side-exit': 4400,
   'twin-center-dtm': 2400,
+  'pagani-quad-center': 5800,
 };
 
 const BODY_KIT_PRICES: Record<BodyKitId, number> = {
@@ -105,6 +106,9 @@ const RIM_STYLE_PRICES: Record<RimStyleId, number> = {
   'mesh-bbs': 3200,
   turbofan: 3800,
   'cyber-blade': 4500,
+  'te37-6spoke': 4200,
+  'gt3-yspoke': 5400,
+  'deep-dish-star': 4900,
 };
 
 const TIRE_STYLE_PRICES: Record<TireStyleId, number> = {
@@ -155,6 +159,26 @@ const HEADLIGHT_TINT_PRICES: Record<HeadlightTintId, number> = {
 
 export function makePartKey(slot: PurchasableSlot, value: string | number | null): string {
   return `${slot}:${value === null ? 'null' : String(value)}`;
+}
+
+const VISUAL_SLOTS = ['exhaustStyle', 'spoiler', 'bodyKit', 'rimStyle', 'tireStyle', 'finish',
+  'stance', 'camberDeg', 'windowTint', 'headlightTint', 'rimRgb', 'caliperRgb', 'underglowRgb',
+  'flameRgb', 'smokeRgb'] as const satisfies readonly PurchasableSlot[];
+
+export interface PricedPart {
+  slot: PurchasableSlot;
+  value: string | number | null;
+  price: number;
+}
+
+export function pricedParts(visual: Partial<VehicleVisualLoadout>, mech?: Partial<VehicleMechanicalLoadout>) {
+  const parts: PricedPart[] = [];
+  function add(slot: PurchasableSlot, value: PricedPart['value'] | undefined) {
+    if (value !== undefined) parts.push({ slot, value, price: getPartPrice(slot, value) });
+  }
+  for (const slot of VISUAL_SLOTS) add(slot, visual[slot]);
+  if (mech) for (const slot of MECHANICAL_SLOTS) add(slot, mech[slot]);
+  return parts;
 }
 
 export function getPartPrice(slot: PurchasableSlot, value: string | number | null): number {
@@ -386,30 +410,17 @@ export class CurrencyManagerImpl {
     return this.ownedByCar[this.resolveCarId(carId)]?.has(makePartKey(slot, value)) ?? false;
   }
 
+  public getOwnedParts(id: CarId): ReadonlySet<string> {
+    return new Set(this.ownedByCar[id]);
+  }
+
   /** Seeds any already-equipped custom items from an existing save as owned so legacy players never pay twice */
   public grantEquippedLoadoutAsOwned(carId: string, loadout: VehicleVisualLoadout): void {
     const cid = this.resolveCarId(carId);
-    const slots: [PurchasableSlot, string | number | null][] = [
-      ['exhaustStyle', loadout.exhaustStyle],
-      ['spoiler', loadout.spoiler],
-      ['bodyKit', loadout.bodyKit],
-      ['rimStyle', loadout.rimStyle],
-      ['tireStyle', loadout.tireStyle],
-      ['finish', loadout.finish],
-      ['stance', loadout.stance],
-      ['camberDeg', loadout.camberDeg],
-      ['windowTint', loadout.windowTint],
-      ['headlightTint', loadout.headlightTint],
-      ['rimRgb', loadout.rimRgb],
-      ['caliperRgb', loadout.caliperRgb],
-      ['underglowRgb', loadout.underglowRgb],
-      ['flameRgb', loadout.flameRgb],
-      ['smokeRgb', loadout.smokeRgb],
-    ];
     let changed = false;
-    for (const [slot, val] of slots) {
-      if (getPartPrice(slot, val) > 0) {
-        const key = makePartKey(slot, val);
+    for (const {slot, value, price} of pricedParts(loadout)) {
+      if (price > 0) {
+        const key = makePartKey(slot, value);
         if (!this.ownedByCar[cid].has(key)) {
           this.ownedByCar[cid].add(key);
           changed = true;
@@ -451,36 +462,8 @@ export class CurrencyManagerImpl {
     mech?: Partial<VehicleMechanicalLoadout>
   ): { totalCost: number; missing: { slot: PurchasableSlot; value: string | number | null; price: number }[] } {
     const cid = this.resolveCarId(carId);
-    const entries: [PurchasableSlot, string | number | null | undefined][] = [
-      ['exhaustStyle', loadout.exhaustStyle],
-      ['spoiler', loadout.spoiler],
-      ['bodyKit', loadout.bodyKit],
-      ['rimStyle', loadout.rimStyle],
-      ['tireStyle', loadout.tireStyle],
-      ['finish', loadout.finish],
-      ['stance', loadout.stance],
-      ['camberDeg', loadout.camberDeg],
-      ['windowTint', loadout.windowTint],
-      ['headlightTint', loadout.headlightTint],
-      ['rimRgb', loadout.rimRgb],
-      ['caliperRgb', loadout.caliperRgb],
-      ['underglowRgb', loadout.underglowRgb],
-      ['flameRgb', loadout.flameRgb],
-      ['smokeRgb', loadout.smokeRgb],
-    ];
-    if (mech) for (const slot of MECHANICAL_SLOTS) entries.push([slot, mech[slot]]);
-    const missing: { slot: PurchasableSlot; value: string | number | null; price: number }[] = [];
-    let totalCost = 0;
-    for (const [slot, val] of entries) {
-      if (val === undefined) continue;
-      if (!this.isOwned(cid, slot, val)) {
-        const price = getPartPrice(slot, val);
-        if (price > 0) {
-          missing.push({ slot, value: val, price });
-          totalCost += price;
-        }
-      }
-    }
+    const missing = pricedParts(loadout, mech).filter(p => !this.isOwned(cid,p.slot,p.value));
+    const totalCost = missing.reduce((sum,p) => sum+p.price,0);
     return { totalCost, missing };
   }
 

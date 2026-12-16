@@ -1,5 +1,5 @@
 import { createVehicleSelectorCard } from './components/VehicleSelectorCard';
-import { liveryControls, paintChannel } from './components/LiveryControls';
+import { liveryControls, paintChannel, presetCards } from './components/LiveryControls';
 import { VehiclePerformanceStrip } from './components/VehiclePerformanceStrip';
 import { performanceManager } from '../progression/PerformanceManager';
 import {
@@ -7,6 +7,7 @@ import {
   TUNING_KEYS, TUNING_PRESETS, tuningUnlocked, VehicleMechanicalLoadout,
 } from '../progression/VehicleMechanicalLoadout';
 import { CAR_SPECS } from '../config/cars';
+import type { Build } from '../progression/SavedBuilds';
 import { i18n, t } from '../i18n/i18n';
 import { COSMETIC_PACKS, cosmeticManager } from '../progression/CosmeticManager';
 import {
@@ -30,6 +31,7 @@ import {
   EXHAUST_STYLE_OPTIONS,
   FLAME_COLOR_OPTIONS,
   HEADLIGHT_TINT_OPTIONS,
+  isValidCarId,
   LabeledOption,
   PAINT_FINISH_OPTIONS,
   RIM_COLOR_OPTIONS,
@@ -104,7 +106,7 @@ export interface GarageCallbacks {
   onCameraPreset: (preset: GarageCameraPreset) => void;
   onToggleAutoRotate: () => boolean;
   isAutoRotate: () => boolean;
-  onTestDrive: (visual: VehicleVisualLoadout, mech: VehicleMechanicalLoadout) => void;
+  onTestDrive: (visual: VehicleVisualLoadout, mech: VehicleMechanicalLoadout, restore?: () => void) => void;
   onRevPreview: () => void;
   onExhaustPreview: () => void;
   getBackdrop: () => ShowroomBackdropMode;
@@ -228,6 +230,31 @@ export class GarageUI {
       this.renderAll();
     });
     this.driveBtn.addEventListener('click', () => this.callbacks.onTestDrive(this.getActiveLoadout(), this.getActiveMech()));
+    if (import.meta.env.DEV) {
+      const share = document.createElement('button');
+      share.id = 'btn-garage-share';
+      share.type = 'button';
+      share.dataset.i18n = 'shareOpen';
+      share.textContent = t('shareOpen');
+      share.onclick = async () => {
+        const { openSharePanel } = await import('./components/SharePanel');
+        const carId = this.getCurrentSpec().id;
+        if (!this.openState || !isValidCarId(carId)) return;
+        const current = { carId, visual:this.getActiveLoadout(), mech:this.getActiveMech() };
+        const show = (build: Build) => {
+          if (build.carId !== this.getCurrentSpec().id) this.callbacks.onSelectCar(CAR_SPECS.findIndex(c=>c.id===build.carId));
+          this.setPreview(build.visual,build.mech);
+          this.renderAll();
+        };
+        const restore = () => show(current);
+        openSharePanel(this.root.querySelector('.garage-drawer')!,current,{
+          preview:show, restore,
+          applied:(_,message) => { this.clearPreview(true); this.renderAll(); this.notify(message); },
+          drive:build => this.callbacks.onTestDrive(build.visual,build.mech,restore),
+        });
+      };
+      this.driveBtn.after(share);
+    }
     i18n.subscribe(() => { if (this.openState) this.renderAll(); });
     currencyManager.subscribe(() => {
       if (this.openState) this.crPillEl.textContent = '💰 ' + formatCredits(currencyManager.getBalance());
@@ -545,6 +572,7 @@ export class GarageUI {
         const isActive = active.rimStyle === opt.id;
         const isSaved = saved.rimStyle === opt.id;
         const card = document.createElement('button');
+        card.dataset.part = opt.id;
         card.type = 'button';
         card.className = `garage-spoiler-card ${isActive ? 'active' : ''}`;
         card.innerHTML = `
@@ -615,6 +643,13 @@ export class GarageUI {
         )
       );
     } else if (this.activeCategory === 'pack') {
+      const presets = this.makeSection(t('liveryPresets'));
+      presets.append(presetCards(active,patch => {
+        this.setPreview({ ...this.getActiveLoadout(), ...patch },this.getActiveMech());
+        this.callbacks.onCameraPreset(patch.liveryPattern === 'circuit-number' ? 'side' : 'front34');
+        this.renderBody();
+      }));
+      this.bodyEl.append(presets);
       const sec = this.makeSection(t('garageSectionPack'));
       const grid = document.createElement('div');
       grid.className = 'garage-option-grid';
@@ -644,6 +679,7 @@ export class GarageUI {
       sec.appendChild(grid);
       sec.append(paintChannel(spec,active,'primaryRgb',patch => {
         this.setPreview({ ...this.getActiveLoadout(), ...patch },this.getActiveMech());
+        presets.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
       }));
       this.bodyEl.appendChild(sec);
     } else if (this.activeCategory === 'livery') {

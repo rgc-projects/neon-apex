@@ -71,7 +71,8 @@ const OFFICIAL: Readonly<RaceSessionPolicy> = Object.freeze({
 export class GameEngine {
   private session: Readonly<RaceSessionPolicy> = OFFICIAL;
   private raceIsStock = true;
-  declare private drivePreview?: { route: RaceRouteDef; mech: VehicleMechanicalLoadout };
+  declare private drivePreview?: { route: RaceRouteDef; mech: VehicleMechanicalLoadout; restore?: () => void };
+  declare private trialSetup?: VehicleMechanicalLoadout;
   declare private labFrame?: (dt: number, now: number) => void;
   declare private previewGraphics?: GraphicsSettings;
   declare private testSpec?: (typeof CAR_SPECS)[number];
@@ -507,13 +508,13 @@ export class GameEngine {
         return next;
       },
       isAutoRotate: () => this.cameraController.isMenuAutoRotate(),
-      onTestDrive: async (visual, mech) => {
+      onTestDrive: async (visual, mech, restore) => {
         if (!import.meta.env.DEV || this.state !== 'MENU') return;
         this.audio.unlock();
         const track = await import('../dev/ProvingGroundTrack').then(m => m.PROVING_GROUND_TRACK).catch(() => null);
         if (!this.garageUI.isOpen() || this.state !== 'MENU') return;
         this.garageUI.suspendForDrive(true);
-        this.drivePreview = { route: this.selectedRoute, mech };
+        this.drivePreview = { route: this.selectedRoute, mech, restore };
         this.freePracticeActive = true;
         this.practiceStartT = .03;
         this.practiceDraft = visual;
@@ -839,6 +840,7 @@ export class GameEngine {
             const baseSpec = CAR_SPECS[this.selectedCarIndex];
             this.testSpec = tunedSpec(baseSpec, options.multipliers);
             this.practiceDraft = { ...options.loadout };
+            this.trialSetup = options.mech;
             this.startRace({ mode: 'lab-test', recordEligible: false, progressionEligible: false, ghostWriteEligible: false });
           },
           teleportPlayerToT: (tNorm, initialSpeedKmh = 0) => {
@@ -859,6 +861,7 @@ export class GameEngine {
             if (!baseSpec) return;
             const racer = this.playerRacer;
             const raw = tunedSpec(baseSpec, mul);
+            this.trialSetup = undefined;
             const mech = performanceManager.getLoadout(raw.id, loadout);
             const nextSpec = evaluateCarPerformance(raw, loadout, mech).effectiveSpec;
             const pack = cosmeticManager.getPackById(loadout.packId);
@@ -887,7 +890,7 @@ export class GameEngine {
             const base = CAR_SPECS[this.selectedCarIndex];
             const draft = this.practiceDraft ?? cosmeticManager.getLoadout(base.id);
             this.testSpec = tunedSpec(base, mul);
-            const mech = performanceManager.getLoadout(base.id, draft);
+            const mech = this.trialSetup ?? performanceManager.getLoadout(base.id, draft);
             const spec = evaluateCarPerformance(this.testSpec, draft, mech).effectiveSpec;
             Object.assign(this.playerRacer, { spec });
           },
@@ -896,7 +899,7 @@ export class GameEngine {
             this.practiceDraft = { ...loadout };
             const pack = cosmeticManager.getPackById(loadout.packId);
             const raw = this.testSpec ?? CAR_SPECS[this.selectedCarIndex];
-            const mech = performanceManager.getLoadout(raw.id, loadout);
+            const mech = this.trialSetup ?? performanceManager.getLoadout(raw.id, loadout);
             const spec = evaluateCarPerformance(raw, loadout, mech).effectiveSpec;
             Object.assign(this.playerRacer, { spec });
             this.playerRacer.model.applyVisualLoadout(loadout, pack);
@@ -981,6 +984,10 @@ export class GameEngine {
   }
 
   private handleBackAction(): boolean {
+    if (import.meta.env.DEV) {
+      const sharing = document.querySelector<HTMLDialogElement>('dialog.share-panel[open]');
+      if (sharing) { sharing.close(); return true; }
+    }
     if (import.meta.env.DEV && this.drivePreview) {
       this.enterMenu();
       return true;
@@ -1483,6 +1490,7 @@ export class GameEngine {
     if (import.meta.env.DEV) {
       this.testSpec = undefined;
       this.practiceDraft = undefined;
+      this.trialSetup = undefined;
       this.freePracticeActive = false;
       this.practiceTimeScale = 1;
       this.practiceStartT = undefined;
@@ -1516,7 +1524,9 @@ export class GameEngine {
     this.touchControls.resetAllInputs();
     this.audio.setEngineActive(false, false);
     if (import.meta.env.DEV && this.drivePreview) {
+      const { restore } = this.drivePreview;
       this.drivePreview = undefined;
+      restore?.();
       this.garageUI.suspendForDrive(false);
     }
   }
@@ -1545,7 +1555,7 @@ export class GameEngine {
     cosmeticManager.setActiveCarId(rawPlayerSpec.id);
     const playerLoadout = (import.meta.env.DEV && policy.mode === 'lab-test' ? this.practiceDraft : undefined)
       ?? cosmeticManager.getLoadout(rawPlayerSpec.id);
-    const playerMech = (import.meta.env.DEV ? this.drivePreview?.mech : undefined)
+    const playerMech = (import.meta.env.DEV ? this.drivePreview?.mech ?? this.trialSetup : undefined)
       ?? performanceManager.getLoadout(rawPlayerSpec.id, playerLoadout);
     const perfEval = evaluateCarPerformance(rawPlayerSpec, playerLoadout, playerMech);
     this.raceIsStock = perfEval.isStock;

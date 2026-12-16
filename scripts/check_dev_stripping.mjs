@@ -36,7 +36,7 @@ const FORBIDDEN_PATTERNS = [
   'LivePracticeHUD', 'freePracticeActive', 'customPracticeCfg', 'practiceTimeScale',
   'launchFreePractice', 'hotSwapPracticeCar', 'teleportPlayerToT',
   'PracticeTimers', 'PracticeTuning', 'tunedSpec', 'driftChargeMul', 'nitroCapMul',
-  'applyLivePracticeLoadout', 'applyLivePracticeSpec', 'practiceLastInput', 'practiceStartT', 'practiceDraft',
+  'applyLivePracticeLoadout', 'applyLivePracticeSpec', 'practiceLastInput', 'practiceStartT', 'practiceDraft', 'trialSetup',
 ];
 
 let totalBytes = 0;
@@ -84,7 +84,7 @@ try {
       assert.equal(createHash('sha256').update(data).digest('hex'), chunk.hash, chunk.file);
     }
     walk(distDir);
-    assert.ok(totalBytes < 10_000_000, target + ' exceeds 10 MB');
+    assert.ok(totalBytes <= 8_150_000, target + ' exceeds 8.15 MB');
     assert.ok(!fs.readFileSync(path.join(distDir, 'index.html'), 'utf8').includes('btn-open-garage'));
     assert.deepEqual(violations, []);
     const main = fs.statSync(path.join(distDir, entry.file)).size;

@@ -29,6 +29,8 @@ export function buildExhaustPart(profile: ModelMountProfile, style: ExhaustStyle
   const cannon = style === 'center-cannon';
   const side = style === 'dual-side-exit';
   const quad = style === 'quad-titanium';
+  const cluster = style === 'pagani-quad-center';
+  const burnt = quad || cluster;
   const segments = cannon ? 6 : 24;
 
   function pipe(pos: ExhaustNozzle['pos'], yawRad: number, radius: number, depth: number, lenScale: number) {
@@ -57,9 +59,9 @@ export function buildExhaustPart(profile: ModelMountProfile, style: ExhaustStyle
     ring(.067, cannon ? 1.18 : 1.06, 0x343947);
     ring(.058, 1.02, 0x191d28);
     ring(.053, 1, 0xb4bbc6);
-    ring(.032, 1, quad ? 0x9668ab : 0x8999ad);
-    ring(.013, 1.025, quad ? 0x207af3 : 0xd7e1e9);
-    ring(.003, 1.015, quad ? 0x5dd4ff : 0xcbd3dd);
+    ring(.032, 1, burnt ? 0x9668ab : 0x8999ad);
+    ring(.013, 1.025, burnt ? 0x207af3 : 0xd7e1e9);
+    ring(.003, 1.015, burnt ? 0x5dd4ff : 0xcbd3dd);
     ring(0, .96, 0xe8edf4);
     ring(.002, .84, 0x8893a4);
     ring(.011, .82, 0x202436);
@@ -69,7 +71,7 @@ export function buildExhaustPart(profile: ModelMountProfile, style: ExhaustStyle
 
   // Some templates bake chrome tips into the bumper. Blank those openings with
   // a chamfered carbon insert in the same draw as the replacement pipes.
-  if ((quad || side) && cover) {
+  if ((quad || side || cluster) && cover) {
     const [cy,w,h] = cover;
     const corners = [[w*.8,h],[-w*.8,h],[-w,h*.48],[-w,-h*.48],[-w*.74,-h],[w*.74,-h],[w,-h*.48],[w,h*.48]];
     for (const [scale,depth,hex] of [[1,0,0x161923],[.95,.024,0x505563],[.88,.025,0x323744],[.84,.016,0x10131b]]) {
@@ -90,6 +92,30 @@ export function buildExhaustPart(profile: ModelMountProfile, style: ExhaustStyle
 
   if (style === 'stock') {
     for (const x of offsets) nozzles.push({ pos: [x,y,z], yawRad: 0, radiusScale: 1, lenScale: 1 });
+  } else if (cluster) {
+    // Rounded square shroud. Keep the recessed back plate ahead of the GLB
+    // valance insert, and all four bores just proud of the titanium edge.
+    const cy = Math.max(y,.47), z0 = rearFace + (cover ? .026 : .006);
+    const n = 40;
+    let prev = -1;
+    for (const [size,d,hex] of [[.177,0,0x141823],[.165,.061,0x353b46],[.158,.069,0xadbccf],
+      [.152,.071,0xd6e9ff],[.147,.066,0x494d61],[.147,.004,0x080a10]]) {
+      const start = vertices.length/3;
+      color.setHex(hex);
+      for (let i=0;i<n;i++) {
+        const a = 2*Math.PI*i/n, x = Math.cos(a), y = Math.sin(a);
+        const k = size / Math.pow(x**6 + y**6, 1/6);
+        vertices.push(x*k,cy+y*k,z0+d);
+        colors.push(color.r,color.g,color.b);
+        const j = (i+1)%n;
+        if (prev>=0) indices.push(prev+i,prev+j,start+i, start+i,prev+j,start+j);
+      }
+      prev = start;
+    }
+    for (let i=1;i<n-1;i++) indices.push(prev,prev+i,prev+i+1);
+    for (const x of [-.069,.069]) for (const dy of [-.069,.069]) {
+      pipe([x,cy+dy,z0+.115],0,.061,.111,.81);
+    }
   } else if (side) {
     for (const sign of [-1,1]) {
       const yaw = sign * THREE.MathUtils.degToRad(42);

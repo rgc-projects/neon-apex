@@ -5,8 +5,9 @@ export type PaintFinish = 'stock' | 'metallic' | 'matte' | 'satin' | 'iridescent
   | 'chrome' | 'forged-carbon' | 'candy-flake' | 'brushed-titanium';
 export type LiveryPatternId = 'none' | 'dual-stripes' | 'offset-gt' | 'two-tone' | 'cyber-fade'
   | 'apex-chevron' | 'digital-camo' | 'touge-slash' | 'carbon-hood' | 'circuit-number';
-export type ExhaustStyleId = 'stock' | 'quad-titanium' | 'center-cannon' | 'dual-side-exit' | 'twin-center-dtm';
-export type RimStyleId = 'stock' | 'forged-5' | 'mesh-bbs' | 'turbofan' | 'cyber-blade';
+export type ExhaustStyleId = 'stock' | 'quad-titanium' | 'center-cannon' | 'dual-side-exit' | 'twin-center-dtm' | 'pagani-quad-center';
+export type RimStyleId = 'stock' | 'forged-5' | 'mesh-bbs' | 'turbofan' | 'cyber-blade'
+  | 'te37-6spoke' | 'gt3-yspoke' | 'deep-dish-star';
 export type TireStyleId = 'stock' | 'racing-white' | 'neon-red' | 'neon-cyan' | 'gold-stripe';
 export type BodyKitId = 'stock' | 'carbon-street' | 'gt-wide';
 export type StancePresetId = 'stock' | 'sport' | 'slammed';
@@ -117,6 +118,7 @@ export const EXHAUST_STYLE_OPTIONS: readonly LabeledOption<ExhaustStyleId>[] = [
   { id: 'center-cannon', nameZh: '中置聚合大炮', nameEn: 'Center Hyper-Cannon' },
   { id: 'dual-side-exit', nameZh: '车身双侧边出', nameEn: 'Side-Exit GT3 Pipes' },
   { id: 'twin-center-dtm', nameZh: '中置双联炮筒', nameEn: 'Twin Center DTM' },
+  { id: 'pagani-quad-center', nameZh: '中置四出聚阵', nameEn: 'Quad Central Cluster' },
 ];
 
 export const SPOILER_OPTIONS: readonly SpoilerOption[] = [
@@ -223,6 +225,12 @@ export const RIM_STYLE_OPTIONS: readonly RimStyleOption[] = [
     descZh: '定向旋风 5 刃未来风几何轮毂',
     descEn: 'Directional 5-blade futuristic turbine rim',
   },
+  { id: 'te37-6spoke', nameZh: '六辐深凹锻造', nameEn: 'TE37 Concave 6-Spoke',
+    descZh: '一体式宽辐搭配双阶轮唇与圆形轴盖', descEn: 'Broad forged spokes, stepped lip and round center cap' },
+  { id: 'gt3-yspoke', nameZh: 'GT3 中锁 Y 辐', nameEn: 'GT3 Center-Lock Y-Spoke',
+    descZh: '五组分叉细辐搭配阳极氧化六角中锁', descEn: 'Five split forks with an anodized hex center lock' },
+  { id: 'deep-dish-star', nameZh: '三片深抛星芒', nameEn: '3-Piece Deep-Dish Star',
+    descZh: '内凹五星轮芯搭配铆钉抛光宽唇', descEn: 'Recessed five-point star behind a riveted polished lip' },
 ];
 
 export const TIRE_STYLE_OPTIONS: readonly TireStyleOption[] = [
@@ -261,6 +269,7 @@ export const HEADLIGHT_TINT_OPTIONS: readonly HeadlightTintOption[] = [
 
 export const RIM_COLOR_OPTIONS: readonly ColorSwatchOption[] = [
   { id: 'stock', rgb: null, hex: '#cbd5e1', nameZh: '原厂银灰', nameEn: 'Factory Alloy' },
+  { id: 'silver', rgb: 0xcbd5e1, hex: '#cbd5e1', nameZh: '亮银抛光', nameEn: 'Polished Silver' },
   { id: 'obsidian', rgb: 0x1e222b, hex: '#272c38', nameZh: '黑曜锻造', nameEn: 'Obsidian' },
   { id: 'gold', rgb: 0xd4a438, hex: '#d4a438', nameZh: '赛道锻金', nameEn: 'BBS Gold' },
   { id: 'bronze', rgb: 0x9c6b43, hex: '#9c6b43', nameZh: '古铜竞速', nameEn: 'Track Bronze' },
@@ -329,13 +338,7 @@ export function isValidExhaustStyleId(id: unknown): id is ExhaustStyleId {
 }
 
 export function isValidRimStyleId(id: unknown): id is RimStyleId {
-  return (
-    id === 'stock' ||
-    id === 'forged-5' ||
-    id === 'mesh-bbs' ||
-    id === 'turbofan' ||
-    id === 'cyber-blade'
-  );
+  return RIM_STYLE_OPTIONS.some(o => o.id === id);
 }
 
 export function isValidTireStyleId(id: unknown): id is TireStyleId {

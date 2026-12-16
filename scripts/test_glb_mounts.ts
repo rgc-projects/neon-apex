@@ -121,8 +121,16 @@ try {
       car.setExhaustStyle(id);
       pose(0);
       const expected = { stock: car.inspection.profile.exhaust.offsets.length, 'quad-titanium':4,
-        'center-cannon':1, 'dual-side-exit':2, 'twin-center-dtm':2 }[id];
+        'center-cannon':1, 'dual-side-exit':2, 'twin-center-dtm':2, 'pagani-quad-center':4 }[id];
       assert.equal(car.getExhaustNozzlesWorld(ports), expected);
+      if (id === 'pagani-quad-center') {
+        const jets = nozzles().map(p => p.pos);
+        const axes = [0,1,2].map(k => [...new Set(jets.map(p => p[k]))].sort((a,b)=>a-b));
+        assert.deepEqual(axes.map(a => a.length),[2,2,1]);
+        assert.equal(new Set(jets.map(p => p.join(','))).size,4);
+        assert.equal(axes[0][0],-axes[0][1]);
+        for (const [a,b] of axes.slice(0,2)) assert.ok(b-a>=.125 && b-a<=.15);
+      }
       assert.equal(meshes(exhaust).length, id === 'stock' ? 0 : 1);
       assert.equal(flames.children.length, 2);
       const l = new THREE.Vector3(), r = new THREE.Vector3();
@@ -295,7 +303,7 @@ try {
               }
             }
           }
-          if (wing === 'time-attack' && kitId === 'gt-wide' && rim === 'forged-5') {
+          if (wing === 'time-attack' && kitId === 'gt-wide' && rim !== 'stock') {
             finite();
             const decals = meshes(car.inspection.sidewalls)[0] as THREE.InstancedMesh;
             assert.equal(decals.count, 4);
@@ -341,7 +349,7 @@ try {
     car.dispose();
   }
   console.table(results);
-  assert.equal(combinations, 3000);
+  assert.equal(combinations, 5*8*3*8*6);
   assert.deepEqual([...new Set(failures)], []);
   console.log(`[PASS] ${combinations} real GLB combinations, no exhaust/body, exhaust/aero, exhaust/tire, kit/tire, kit/fixed or custom rim/brake hits`);
   assert.equal(results.length, 5);

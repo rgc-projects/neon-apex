@@ -6172,6 +6172,20 @@ body.garage-open #menu-overlay {
 .garage-spoiler-head { width:100%; }
 .garage-spoiler-name { overflow-wrap:anywhere; }
 .garage-cat-lbl { max-width:100%; overflow-wrap:anywhere; }
+.preset-cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.preset-cards button {
+  background:#101b2c; color:#eff6ff; overflow:hidden; text-align:left; cursor:pointer;
+  border:1px solid #354d67; border-radius:6px; min-width:0; padding:0 0 6px; line-height:1.2;
+}
+.preset-cards button:hover,.preset-cards button[aria-pressed=true] { border-color:#49f5fa; background:#14384a; }
+.preset-cards span {
+  display:block; height:26px; border-bottom:1px solid #ffffff20;
+  background:linear-gradient(170deg,#ffffff32,transparent 52%,#0004),
+    linear-gradient(119deg,var(--base) 39%,var(--edge) 39% 42%,var(--base) 42% 45%,var(--stripe) 45% 56%,
+    var(--base) 56% 59%,var(--stripe) 59% 70%,var(--base) 70% 73%,var(--edge) 73% 78%,var(--base) 78%);
+}
+.preset-cards strong,.preset-cards small { display:block; margin:5px 6px 0; font-size:12px; overflow-wrap:anywhere; }
+.preset-cards small { color:#a5c2d4; font-size:10px; margin-top:3px; }
 .livery-controls, .paint-channel { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; min-width:0; }
 .paint-channel { gap:5px; padding:6px 0; }
 .paint-channel label, .race-number { display:flex; align-items:center; gap:6px; color:#d8e8f3; font-size:12px; font-weight:700; }
@@ -6250,7 +6264,7 @@ body.garage-driving .hud-top,body.garage-driving .hud-keybinds,body.garage-drivi
   .garage-drawer { height:46vh; max-height:46dvh; gap:6px; padding:8px; }
   .garage-stage-top { top:calc(var(--top) + 49px); }
   .garage-cam-bar { top:var(--top); bottom:auto; width:auto; }
-  .garage-actions { gap:4px; }
+  .garage-actions { gap:4px; flex-wrap:wrap; justify-content:center; }
   .garage-actions button { padding:4px 6px; }
   .vehicle-performance { grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px 0; }
   .vp-head { grid-column:1/-1; }

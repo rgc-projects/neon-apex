@@ -3,9 +3,9 @@ import { CAR_SPECS } from '../config/cars';
 import { TRACK_CONFIGS } from '../config/tracks';
 import { i18n, t } from '../i18n/i18n';
 import { evaluateCarPerformance } from '../progression/PerformanceCalculator';
-import { performanceManager } from '../progression/PerformanceManager';
 import { createVehicleSelectorCard } from '../ui/components/VehicleSelectorCard';
-import type { TuningMulState } from './PracticeTuning';
+import { KIT_PRESETS, type TuningMulState } from './PracticeTuning';
+import type { Build } from '../progression/SavedBuilds';
 export { tunedSpec } from './PracticeTuning';
 import { CommandPalette, PaletteCommand } from './CommandPalette';
 import { ComparisonBar } from './ComparisonBar';
@@ -1761,7 +1761,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
 
   const studioStage = new StudioStage(host);
   const redraw = () => { if (isOpen) renderActiveTab(); };
-  const vehicleTab = new VehicleLabTab(host, redraw);
+  const vehicleTab = new VehicleLabTab(host, redraw, build => startProvingGround(KIT_PRESETS.stock,true,undefined,undefined,build));
   const socketTab = new SocketMemoryTab(host, redraw, () => vehicleTab.applyDraftToCar(), () => syncDockButtons());
   const vfxAudioTab = new VfxAudioStudioTab(host, redraw, (pose) => {
     vehicleTab.applyExternalPose(pose);
@@ -1893,16 +1893,18 @@ export function mountDevApexLab(host: DevHostContext): () => void {
   const practiceHud = new LivePracticeHUD(host, () => stopLiveTestDrive(true));
 
   const startProvingGround = (multipliers = dynoTab.getMultipliers(), useArena = true, startT?: number,
-                              trackIndex = host.getSelectedTrackIndex()): void => {
+                              trackIndex = host.getSelectedTrackIndex(), trial?: Build): void => {
     if (host.getState() !== 'MENU' || !isOpen || socketTab.busy) return;
     driving = session.capture();
-    const loadout = structuredClone(driving.pose.loadout);
+    const loadout = structuredClone(trial?.visual ?? driving.pose.loadout);
     setOpen(false);
+    if (trial && trial.carId!==driving.carId) host.selectCar(CAR_SPECS.findIndex(c=>c.id===trial.carId));
     isLiveDriving = true;
     document.body.classList.add('devlab-driving');
     if (useArena) {
       host.launchFreePractice({
         loadout,
+        mech:trial?.mech,
         customTrack: PROVING_GROUND_TRACK,
         startT: startT ?? PROVING_GROUND_ZONES[0].t,
         multipliers,
@@ -2405,7 +2407,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
 
     if (perfBodyEl) {
       const baseEval = evaluateCarPerformance(spec, { spoiler: 'stock', bodyKit: 'stock' });
-      const curEval = evaluateCarPerformance(spec, draft, performanceManager.getLoadout(spec.id, draft));
+      const curEval = evaluateCarPerformance(spec, draft, vehicleTab.getDraftMech());
       const piDiff = Math.round((curEval.pi - baseEval.pi) * 10) / 10;
       const isModified =
         piDiff !== 0 ||
@@ -2618,6 +2620,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
   });
 
   const onKeyDown = (e: KeyboardEvent): void => {
+    if (document.querySelector('dialog.share-panel[open]')) return;
     const typing = e.target instanceof HTMLTextAreaElement ||
       (e.target instanceof HTMLInputElement && e.target.type !== 'range' && e.target.type !== 'color');
     if (e.code.startsWith('Arrow')) {

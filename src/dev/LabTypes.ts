@@ -4,6 +4,7 @@ import { CameraController } from '../camera/CameraController';
 import { GraphicsSettings, SteeringAssistMode } from '../settings/SettingsManager';
 import { TrackSpline } from '../track/TrackSpline';
 import type { VehicleVisualLoadout } from '../progression/VehicleVisualLoadout';
+import type { VehicleMechanicalLoadout } from '../progression/VehicleMechanicalLoadout';
 import type { TuningMulState } from './PracticeTuning';
 import { GameState, InputState, RaceRouteDef, TrackConfig } from '../types';
 import { CarModel } from '../vehicle/CarModel';
@@ -19,6 +20,7 @@ export interface LabMemorySnapshot {
 }
 
 export interface FreePracticeOptions {
+  mech?: VehicleMechanicalLoadout;
   loadout: VehicleVisualLoadout;
   customTrack?: TrackConfig;
   trackIndex?: number;

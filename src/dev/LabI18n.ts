@@ -142,7 +142,7 @@ const LAB_ZH = {
   lblBodyRoll: '车身侧倾',
   lblBodyPitch: '加减速俯仰',
   lblSuspY: '悬架高低',
-  btnSaveLoadout: '💾 写入玩家当前车',
+  btnSaveLoadout: '💾 保存外观',
   btnRestoreCar: '↺ 还原展示',
   msgSavedLoadout: '已同步写入当前车外观配置',
 
@@ -382,7 +382,7 @@ const LAB_EN: Record<LabI18nKey, string> = {
   lblBodyRoll: 'Body Roll',
   lblBodyPitch: 'Pitch',
   lblSuspY: 'Susp Y',
-  btnSaveLoadout: '💾 Save to Player',
+  btnSaveLoadout: '💾 Save look',
   btnRestoreCar: '↺ Reload',
   msgSavedLoadout: 'Synced preview to player loadout',
 

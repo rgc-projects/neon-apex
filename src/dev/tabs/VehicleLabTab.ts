@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { CAR_SPECS } from '../../config/cars';
 import { getCarSignature } from '../../config/carSignatures';
 import { i18n, t } from '../../i18n/i18n';
-import { liveryControls, paintChannel } from '../../ui/components/LiveryControls';
+import { liveryControls, paintChannel, presetCards } from '../../ui/components/LiveryControls';
 import { COSMETIC_PACKS, cosmeticManager } from '../../progression/CosmeticManager';
 import { currencyManager, formatCredits } from '../../progression/CurrencyManager';
+import { performanceManager } from '../../progression/PerformanceManager';
+import type { Build } from '../../progression/SavedBuilds';
+import { openSharePanel } from '../../ui/components/SharePanel';
 import {
   getBodyKitTradeoffTags,
   getSpoilerTradeoffTags,
@@ -19,6 +22,7 @@ import {
   FLAME_COLOR_OPTIONS,
   HEADLIGHT_TINT_OPTIONS,
   HeadlightTintId,
+  isValidCarId,
   PAINT_FINISH_OPTIONS,
   PaintFinish,
   RIM_COLOR_OPTIONS,
@@ -53,6 +57,7 @@ export class VehicleLabTab {
   private suspY = 0;
   private draftLoadout: VehicleVisualLoadout | null = null;
   private draftCarId = '';
+  private importPreview?: Build;
   private statusToast: '' | 'error' | 'partialSave' | 'msgSavedLoadout' | 'msgDevGrantedCr' = '';
   private smokePreviewTimer = 0;
   private smokeAccum = 0;
@@ -63,7 +68,38 @@ export class VehicleLabTab {
   private readonly _fwd = new THREE.Vector3();
   private readonly _up = new THREE.Vector3();
 
-  constructor(private readonly host: DevHostContext, private readonly redraw: () => void) {}
+  constructor(private readonly host: DevHostContext, private readonly redraw: () => void,
+    private readonly trial: (build: Build) => void) {}
+
+  private share(anchor: HTMLElement) {
+    const carId = CAR_SPECS[this.host.getSelectedCarIndex()].id;
+    if (!isValidCarId(carId)) return;
+    const snapshot = this.snapshot();
+    const visual = snapshot.loadout;
+    const select = (id: string) => {
+      const index = CAR_SPECS.findIndex(c=>c.id===id);
+      if (index!==this.host.getSelectedCarIndex()) this.host.selectCar(index);
+    };
+    const restore = () => {
+      this.importPreview = undefined;
+      select(carId);
+      this.restore(snapshot);
+      this.redraw();
+    };
+    openSharePanel(anchor,{ carId, visual, mech:performanceManager.getLoadout(carId,visual) },{
+      preview:build => {
+        select(build.carId);
+        this.importPreview = build;
+        this.draftCarId = build.carId;
+        this.draftLoadout = { ...build.visual };
+        this.applyDraftToCar();
+        this.redraw();
+      },
+      restore,
+      applied:() => { this.importPreview=undefined; this.statusToast='msgSavedLoadout'; this.redraw(); },
+      drive:build => { restore(); this.trial(build); },
+    });
+  }
 
   public focusSubTab(sub: VehicleSubTab): void {
     this.subTab = sub;
@@ -78,6 +114,11 @@ export class VehicleLabTab {
 
   public getDraftLoadout(): VehicleVisualLoadout {
     return this.ensureDraft();
+  }
+
+  public getDraftMech() {
+    const visual = this.ensureDraft();
+    return this.importPreview?.mech ?? performanceManager.getLoadout(this.draftCarId,visual);
   }
 
   public snapshot() {
@@ -286,7 +327,6 @@ export class VehicleLabTab {
     actionWrap.append(metaBar);
 
     const saveRow = document.createElement('div');
-    saveRow.className = 'dlab-grid-2';
     const saveBtn = document.createElement('button');
     saveBtn.type = 'button';
     saveBtn.className = 'dlab-btn accent';
@@ -310,7 +350,14 @@ export class VehicleLabTab {
       this.statusToast = '';
       this.redraw();
     });
-    saveRow.append(saveBtn, resetBtn);
+    const share = document.createElement('button');
+    share.className = 'dlab-btn';
+    share.id = 'dlab-share';
+    share.type = 'button';
+    share.textContent = t('shareOpen');
+    share.onclick = () => this.share(container.closest('.dlab-sidebar')!);
+    saveRow.className = 'dlab-grid-3';
+    saveRow.append(saveBtn, resetBtn, share);
     actionWrap.appendChild(saveRow);
     if (this.statusToast) {
       const msg = document.createElement('div');
@@ -422,6 +469,7 @@ export class VehicleLabTab {
       rimList.className = 'dlab-card-list';
       for (const rim of RIM_STYLE_OPTIONS) {
         const btn = document.createElement('button');
+        btn.dataset.part = rim.id;
         btn.type = 'button';
         btn.className = `dlab-choice-card ${draft.rimStyle === rim.id ? 'active' : ''}`;
         btn.innerHTML = `<div class="dlab-choice-head"><b>${i18n.isZh ? rim.nameZh : rim.nameEn}</b></div><small>${i18n.isZh ? rim.descZh : rim.descEn}</small>`;
@@ -509,6 +557,12 @@ export class VehicleLabTab {
       secStance.append(stanceRow, camRow);
       container.appendChild(secStance);
     } else if (this.subTab === 'paint') {
+      const presets = this.makeSection('presets',t('liveryPresets'));
+      presets.append(presetCards(draft,patch => {
+        edit(patch);
+        this.redraw();
+      }));
+      container.append(presets);
       const secPack = this.makeSection('paint', t('garageSectionPack'));
       const packGrid = document.createElement('div');
       packGrid.className = 'dlab-grid-2';
@@ -531,6 +585,7 @@ export class VehicleLabTab {
       secPack.appendChild(packGrid);
       const edit = (patch: Partial<VehicleVisualLoadout>) => {
         Object.assign(draft,patch);
+        presets.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
         this.applyDraftToCar();
         if (patch.liveryPattern) this.host.cameraController.setMenuCameraPreset(patch.liveryPattern === 'circuit-number' ? 'side' : 'front34');
       };
@@ -746,6 +801,7 @@ export class VehicleLabTab {
   }
 
   public dispose(): void {
+    this.importPreview = undefined;
     this.setActionPreset('idle');
     this.smokePreviewTimer = 0;
     this.flamePreviewTimer = 0;

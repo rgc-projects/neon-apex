@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CAR_SPECS } from '../config/cars';
 import { cosmeticManager } from '../progression/CosmeticManager';
+import { LIVERY_PRESETS } from '../progression/LiveryPresets';
 import { createDefaultLoadout, EXHAUST_STYLE_OPTIONS, RIM_STYLE_OPTIONS, SPOILER_OPTIONS, VehicleVisualLoadout } from '../progression/VehicleVisualLoadout';
 import { supercarAssets } from '../vehicle/SupercarLoader';
 import { auditMounts } from './MountAudit';
@@ -128,7 +129,8 @@ export class RenderInspection {
           const current = h.getPreview()!;
           const spoiler = SPOILER_OPTIONS[i % SPOILER_OPTIONS.length].id;
           const exhaustStyle = EXHAUST_STYLE_OPTIONS[1 + i % (EXHAUST_STYLE_OPTIONS.length - 1)].id;
-          current.applyVisualLoadout({ ...fullBuild, spoiler, exhaustStyle, bodyKit: i % 2 ? 'gt-wide' : 'carbon-street',
+          current.applyVisualLoadout({ ...fullBuild, ...LIVERY_PRESETS[i % LIVERY_PRESETS.length].recipe,
+            spoiler, exhaustStyle, bodyKit: i % 2 ? 'gt-wide' : 'carbon-street',
             rimStyle: RIM_STYLE_OPTIONS[1 + i % (RIM_STYLE_OPTIONS.length - 1)].id }, pack);
           await frame();
           const view = current.inspection;

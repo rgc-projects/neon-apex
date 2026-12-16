@@ -14,7 +14,8 @@ import {
 } from '../src/progression/CurrencyManager';
 import { evaluateCarPerformance } from '../src/progression/PerformanceCalculator';
 import { createDefaultLoadout, EXHAUST_STYLE_OPTIONS, LIVERY_PATTERN_OPTIONS, PAINT_FINISH_OPTIONS,
-  sanitizeLoadout, SPOILER_OPTIONS } from '../src/progression/VehicleVisualLoadout';
+  sanitizeLoadout, SPOILER_OPTIONS, RIM_STYLE_OPTIONS } from '../src/progression/VehicleVisualLoadout';
+import { LIVERY_PRESETS } from '../src/progression/LiveryPresets';
 
 class MemoryStorage {
   private map = new Map<string, string>();
@@ -68,7 +69,17 @@ class MemoryStorage {
   const spec = CAR_SPECS.find(s=>s.id===id)!;
   const stock = createDefaultLoadout();
   const baseline = evaluateCarPerformance(spec,stock);
-  assert.equal(EXHAUST_STYLE_OPTIONS.length,5);
+  assert.equal(EXHAUST_STYLE_OPTIONS.length,6);
+  assert.equal(RIM_STYLE_OPTIONS.length,8);
+  for (const {id:rimStyle} of RIM_STYLE_OPTIONS) {
+    assert.equal(getPartPrice('rimStyle',rimStyle)>0,rimStyle!=='stock');
+    for (const {recipe} of LIVERY_PRESETS) {
+      const look = { ...stock, ...recipe, rimStyle };
+      assert.deepEqual(evaluateCarPerformance(spec,look),baseline);
+      assert.equal(wallet.calculateMissingPartsCost(id,look).totalCost,
+        getPartPrice('finish',look.finish)+getPartPrice('rimStyle',rimStyle)+getPartPrice('rimRgb',look.rimRgb)+800);
+    }
+  }
   for (const { id: exhaustStyle } of EXHAUST_STYLE_OPTIONS) {
     const look = { ...stock,exhaustStyle };
     const price = getPartPrice('exhaustStyle',exhaustStyle);
