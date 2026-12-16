@@ -71,26 +71,25 @@ body.devlab-open .app-shell-bar {
 
 #dev-apex-lab-pill {
   position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  top: calc(var(--shell-h, 52px) + env(safe-area-inset-top) + 8px);
+  right: max(18px, env(safe-area-inset-right));
+  top: calc(var(--shell-h, 52px) + env(safe-area-inset-top) + 10px);
   z-index: 9400;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 6px 12px;
+  gap: 6px;
+  padding: 5px 10px;
   border-radius: 999px;
-  border: 1px solid rgba(56, 189, 248, 0.45);
-  background: rgba(13, 18, 29, 0.92);
-  backdrop-filter: blur(12px);
-  color: #e2e8f0;
-  font: 700 11.5px/1 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  background: rgba(10, 15, 28, 0.78);
+  backdrop-filter: blur(10px);
+  color: #cbd5e1;
+  font: 700 11px/1 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
   cursor: pointer;
-  box-shadow: 0 8px 24px rgba(2, 6, 23, 0.55);
+  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.45);
   transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
 }
 #dev-apex-lab-pill:hover {
-  transform: translateX(-50%) translateY(-1px);
+  transform: translateY(-1px);
   border-color: #7dd3fc;
   background: rgba(20, 29, 46, 0.96);
   color: #ffffff;
@@ -106,6 +105,7 @@ body.in-race #dev-apex-lab-pill,
 body:has(#settings-modal:not(.hidden)) #dev-apex-lab-pill,
 body:has(#achievements-modal:not(.hidden)) #dev-apex-lab-pill,
 body:has(#car-shop-modal:not(.hidden)) #dev-apex-lab-pill,
+body:has(#race-mods-popover:not(.hidden)) #dev-apex-lab-pill,
 body.garage-open #dev-apex-lab-pill,
 body.dealership-open #dev-apex-lab-pill,
 body.shell-subpage #dev-apex-lab-pill,
@@ -1703,12 +1703,12 @@ body.devlab-driving #dev-apex-lab-pill {
   .dlab-pg-badge-wrap { display: none; }
 }
 @media (max-width: 1150px) {
-  #dev-apex-lab-pill { left: 50%; transform: translateX(-50%); top: calc(56px + env(safe-area-inset-top)); min-height: 32px; }
+  #dev-apex-lab-pill { left: auto; right: max(12px, env(safe-area-inset-right)); transform: none; top: calc(var(--shell-h, 44px) + env(safe-area-inset-top) + 8px); min-height: 28px; width: max-content; }
   .dlab-subtab { padding:3px 0; white-space:normal; }
   .dlab-topbar button, .dlab-stage-bar button, .dlab-tab { min-height:32px; }
 }
 @media (max-width: 760px) and (orientation:portrait) {
-  #dev-apex-lab-pill { left: 12px; transform: none; top: calc(70px + env(safe-area-inset-top)); }
+  #dev-apex-lab-pill { left: auto; right: 12px; transform: none; top: calc(var(--shell-h, 84px) + env(safe-area-inset-top) + 8px); width: max-content; }
   #dev-apex-lab-pill > span:first-child { display:none; }
 }
 @media (max-width: 980px) {

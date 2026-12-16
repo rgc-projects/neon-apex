@@ -104,9 +104,7 @@ export class AppShellNav {
         ${def.id === 'dealership' ? '<span class="shell-tab-dot hidden" aria-hidden="true"></span>' : ''}
       `;
       btn.addEventListener('click', () => {
-        if (this.activePage === def.id && def.id !== 'lobby') {
-          this.callbacks.onNavigate('lobby');
-        } else {
+        if (this.activePage !== def.id) {
           this.callbacks.onNavigate(def.id);
         }
       });
@@ -128,6 +126,7 @@ export class AppShellNav {
     this.activePage = page;
     const isSub = page !== 'lobby';
     this.backBtn.classList.toggle('hidden', !isSub);
+    this.brandBtn.classList.toggle('hidden', isSub);
     this.root.dataset.page = page;
     document.body.classList.toggle('shell-subpage', isSub);
 

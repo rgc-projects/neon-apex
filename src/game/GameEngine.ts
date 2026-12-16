@@ -510,6 +510,7 @@ export class GameEngine {
       onSubPageChange: (page) => {
         if (!this.dealershipUI?.isOpen() && !this.garageUI?.isOpen()) {
           this.appShell.setActivePage(page);
+          this.frameGarage(false);
         }
       },
       onCarPurchased: () => {
@@ -2427,14 +2428,22 @@ export class GameEngine {
     const cam = this.cameraController.camera;
     const width = window.innerWidth, height = window.innerHeight;
     const dealerOpen = !!this.dealershipUI?.isOpen();
+    const myGarageOpen = this.appShell?.getActivePage() === 'garage';
     if (width <= 760 && height > width && this.state === 'MENU') {
-      cam.setViewOffset(width, height, 0, height * (open ? .105 : dealerOpen ? .21 : .24), width, height);
+      cam.setViewOffset(width, height, 0, height * (open ? .105 : dealerOpen ? .21 : myGarageOpen ? .22 : .2), width, height);
     } else if (dealerOpen && !open) {
       const xShift = width <= 960 ? 108 : 148;
       const yShift = height <= 540 ? 18 : 26;
       cam.setViewOffset(width, height, xShift, yShift, width, height);
-    } else if (!open) cam.clearViewOffset();
-    else {
+    } else if (myGarageOpen && !open) {
+      cam.setViewOffset(width, height, 0, height * (height <= 540 ? 0.15 : 0.11), width, height);
+    } else if (!open) {
+      if (this.state === 'MENU' && width <= 1080 && height <= 540) {
+        cam.setViewOffset(width, height, Math.round(width * 0.05), -6, width, height);
+      } else {
+        cam.clearViewOffset();
+      }
+    } else {
       const stage = document.querySelector('.garage-stage-top')!.getBoundingClientRect();
       cam.setViewOffset(width, height, (width - stage.left - stage.right) / 2, height <= 540 ? -18 : -22, width, height);
     }

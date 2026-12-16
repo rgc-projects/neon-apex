@@ -799,6 +799,18 @@ const ZH = {
   shellWorldsCount: '{worlds} 大世界 · {routes} 条赛道',
   garageSwitchCar: '切换车辆',
   garageOwnedShort: '已入库',
+  raceSetupTitle: '赛事设置',
+  raceSetupBtn: '赛事',
+  trackSwapCta: '切换赛道',
+  trackConfirmCta: '选择此赛道',
+  catAllRoutesFull: '全部赛事',
+  catStdTracksFull: '标准赛道',
+  trackStatDist: '赛道距离',
+  trackStatTime: '预计用时',
+  trackStatBank: '最大倾角',
+  trackStatTarget: '目标 / 难度',
+  trackFavBtn: '收藏',
+  trackFavActive: '已收藏',
 } as const;
 
 export type I18nKey = keyof typeof ZH;
@@ -1598,6 +1610,18 @@ const EN: Record<I18nKey, string> = {
   shellWorldsCount: '{worlds} Worlds · {routes} Routes',
   garageSwitchCar: 'Switch Vehicle',
   garageOwnedShort: 'Owned',
+  raceSetupTitle: 'Race Setup',
+  raceSetupBtn: 'Setup',
+  trackSwapCta: 'Switch',
+  trackConfirmCta: 'Select Track',
+  catAllRoutesFull: 'All Events',
+  catStdTracksFull: 'Standard',
+  trackStatDist: 'Distance',
+  trackStatTime: 'Est. Time',
+  trackStatBank: 'Max Bank',
+  trackStatTarget: 'Tier / Goal',
+  trackFavBtn: 'Favorite',
+  trackFavActive: 'Favorited',
 };
 
 const CAR_EN_DESC: Record<string, { subtitle: string; desc: string }> = {

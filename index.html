@@ -87,10 +87,6 @@
               <span id="hub-car-sub">均衡型 · 360 km/h</span>
               <span id="hub-car-mastery" class="hub-car-mastery">★ Lv.1</span>
             </div>
-            <div class="hub-car-foot">
-              <span class="hub-car-hint" data-i18n="hubClickToSwitch">点击换车</span>
-              <span id="track-trophy-pill" class="track-trophy-pill" title="Gold Trophies">0/11</span>
-            </div>
           </button>
         </div>
 
@@ -120,139 +116,130 @@
           </div>
         </section>
 
-        <!-- Bottom-Right Scenic Race Command Card (Golden Mobile Thumb Zone!) -->
+        <!-- Bottom-Right Sleek Compact Race Anchor (Golden Mobile Thumb Zone!) -->
         <section id="hub-race-card" class="hub-race-card glass-panel">
-          <div class="hub-track-banner-wrap">
-            <div id="btn-open-catalog" class="hub-track-banner" role="button" tabindex="0" data-i18n-title="btnCatalogTitle">
-              <div id="hero-poster-host" class="hub-track-poster-bg"></div>
-              <div class="hub-track-banner-scrim"></div>
-              <div class="hub-track-banner-inner">
-                <div class="hub-track-banner-top">
-                  <span id="hero-biome-tag" class="hub-biome-tag">赛博都市高架 · 夜景</span>
+          <!-- Row 1: Compact Scenic Track Selector Strip (tap anywhere to open Track Atlas) -->
+          <div id="btn-open-catalog" class="hub-track-strip" role="button" tabindex="0" data-i18n-title="btnCatalogTitle">
+            <div id="hero-poster-host" class="hub-track-poster-bg"></div>
+            <div class="hub-track-banner-scrim"></div>
+            <div class="hub-track-strip-inner">
+              <div class="hub-track-strip-main">
+                <div id="hero-track-name" class="hero-track-name">霓虹湾岸高速</div>
+                <div class="hub-track-strip-meta">
+                  <span id="hero-quick-chips" class="hero-quick-chips"></span>
                   <span id="hero-track-badge" class="card-badge">中等</span>
                 </div>
-                <div class="hub-track-banner-mid">
-                  <div class="hub-track-title-col">
-                    <div id="hero-track-name" class="hero-track-name">霓虹湾岸高速</div>
-                    <div id="hero-track-sub" class="hero-track-sub">NEON BAYSHORE EXPWY</div>
-                  </div>
-                  <div class="hub-track-mini-bp" id="hero-blueprint-box" data-i18n-title="blueprintBoxTitle">
-                    <svg id="hero-track-svg" class="hero-track-svg" viewBox="0 0 100 80"></svg>
-                  </div>
-                </div>
-                <div class="hub-track-banner-foot">
-                  <div id="hero-quick-chips" class="hero-quick-chips"></div>
-                  <span id="hub-all-tracks-cta" class="hub-all-tracks-cta">
-                    <span id="hub-all-tracks-txt">全部 27 条赛道</span>
-                    <span id="track-total-count" class="hidden">27</span>
-                  </span>
-                </div>
               </div>
+              <span id="hub-all-tracks-cta" class="hub-all-tracks-cta">
+                <span id="hub-all-tracks-txt">切换赛道</span>
+              </span>
             </div>
-            <div class="hub-track-step-rail">
-              <button id="btn-prev-track" class="hero-step-btn" type="button" data-i18n-aria="btnPrevTrack" data-i18n-title="btnPrevTrack">◀</button>
-              <button id="btn-hero-fav" class="fav-star-btn" type="button" data-i18n-aria="btnFavTrack" data-i18n-title="btnFavTrack">☆</button>
-              <button id="btn-next-track" class="hero-step-btn" type="button" data-i18n-aria="btnNextTrack" data-i18n-title="btnNextTrack">▶</button>
-            </div>
-          </div>
-
-          <div class="hub-race-quick-row">
-            <button id="btn-quick-play" class="quick-rec-btn" type="button" data-i18n="btnQuickPlay" data-i18n-title="btnQuickPlayTitle">⚡ 快速一局</button>
-            <button id="btn-unconquered" class="quick-rec-btn magenta" type="button" data-i18n="btnUnconquered" data-i18n-title="btnUnconqueredTitle">🎯 未征服</button>
-            <span id="menu-reward-mul-pill" class="reward-mul-pill"></span>
+            <span id="hero-biome-tag" class="hidden"></span>
+            <span id="hero-track-sub" class="hidden"></span>
+            <span id="track-total-count" class="hidden">27</span>
             <span id="showcase-track-name" class="hidden">霓虹湾岸高速</span>
           </div>
 
-          <!-- Floating Advanced Race Rules Popover (opened on demand via #btn-menu-mods) -->
-          <div id="race-mods-popover" class="race-mods-popover hidden" role="dialog" aria-modal="false">
-            <div class="mods-popover-header">
-              <span class="mods-popover-title" data-i18n="raceModsTitle">⚡ 进阶赛事规则</span>
-              <button id="btn-close-mods" class="mods-close-btn" type="button" aria-label="Close">✕</button>
-            </div>
-            <div class="mods-popover-list">
-              <button
-                id="btn-menu-drift-nitro"
-                class="drift-nitro-toggle"
-                type="button"
-                role="switch"
-                aria-checked="false"
-                data-i18n-title="optDriftNitroTitle"
-              >
-                <span class="dnt-label" data-i18n="optDriftNitro">🔥 漂移同喷</span>
-                <span class="dnt-right">
-                  <span class="dnt-track"><span class="dnt-thumb"></span></span>
-                  <span id="drift-nitro-state" class="dnt-state" data-i18n="stateOff">关</span>
-                </span>
-              </button>
-              <button
-                id="btn-menu-overdrive"
-                class="drift-nitro-toggle overdrive-toggle"
-                type="button"
-                role="switch"
-                aria-checked="false"
-                data-i18n-title="optOverdriveTitle"
-              >
-                <span class="dnt-label" data-i18n="optOverdrive">🚀 长道超频</span>
-                <span class="dnt-right">
-                  <span class="dnt-track"><span class="dnt-thumb"></span></span>
-                  <span id="overdrive-state" class="dnt-state" data-i18n="stateOff">关</span>
-                </span>
-              </button>
-              <button
-                id="btn-menu-hyper-nitro"
-                class="drift-nitro-toggle hyper-toggle"
-                type="button"
-                role="switch"
-                aria-checked="false"
-                data-i18n-title="optHyperNitroTitle"
-              >
-                <span class="dnt-label" data-i18n="optHyperNitro">⚡ 长道满氮</span>
-                <span class="dnt-right">
-                  <span class="dnt-track"><span class="dnt-thumb"></span></span>
-                  <span id="hyper-nitro-state" class="dnt-state" data-i18n="stateOff">关</span>
-                </span>
-              </button>
-            </div>
+          <!-- Row 2: Compact Race Setup Button + Primary Launch CTA -->
+          <div class="hub-action-row">
+            <button
+              id="btn-menu-mods"
+              class="hub-setup-btn"
+              type="button"
+              aria-expanded="false"
+              aria-controls="race-mods-popover"
+              data-i18n-title="btnRaceModsTitle"
+              title="配置圈数、AI 难度与进阶赛事规则"
+            >
+              <span id="hub-setup-ico" class="hub-setup-ico"></span>
+              <span id="hub-setup-summary" class="hub-setup-summary">3圈 · 标准</span>
+              <span id="mods-active-count" class="mods-count hidden">0</span>
+            </button>
+            <button id="btn-start-race" class="launch-btn hub-launch-btn" type="button">
+              <span class="launch-bg"></span>
+              <span class="launch-text" data-i18n="startRace">立即开赛</span>
+              <span id="launch-sub" class="launch-sub hidden">3 圈 · 6 台赛车</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- 1-Tap Race Setup Sheet / Popover (direct child of .hub-body so backdrop-filter never clips fixed/sheet layout) -->
+        <div id="race-mods-popover" class="race-mods-popover race-setup-sheet hidden" role="dialog" aria-modal="false">
+          <div class="mods-popover-header">
+            <span class="mods-popover-title" data-i18n="raceSetupTitle">赛事设置</span>
+            <span id="menu-reward-mul-pill" class="reward-mul-pill"></span>
+            <button id="btn-close-mods" class="mods-close-btn" type="button" aria-label="Close">✕</button>
           </div>
 
-          <div class="menu-race-opts hub-race-opts">
-            <div id="lap-selector" class="lap-selector" role="group" data-i18n-aria="lapsLabel" aria-label="圈数">
-              <span class="lap-sel-label" data-i18n="lapsLabel">🏁</span>
+          <div class="setup-section">
+            <div id="lap-selector" class="lap-selector setup-seg" role="group" data-i18n-aria="lapsLabel" aria-label="圈数">
+              <span class="lap-sel-label" data-i18n="lapsLabel">圈数</span>
               <button type="button" class="lap-opt-btn" data-laps="1">1 圈</button>
               <button type="button" class="lap-opt-btn" data-laps="2">2 圈</button>
               <button type="button" class="lap-opt-btn" data-laps="3">3 圈</button>
             </div>
-            <div id="ai-diff-selector" class="lap-selector ai-diff-selector" role="group" data-i18n-aria="optAiDifficulty" aria-label="AI 难度">
-              <span class="lap-sel-label" data-i18n="aiDiffLabel">🤖</span>
+            <div id="ai-diff-selector" class="lap-selector ai-diff-selector setup-seg" role="group" data-i18n-aria="optAiDifficulty" aria-label="AI 难度">
+              <span class="lap-sel-label" data-i18n="aiDiffLabel">难度</span>
               <button type="button" class="lap-opt-btn ai-opt-btn" data-ai="rookie" data-i18n="aiRookie">休闲</button>
               <button type="button" class="lap-opt-btn ai-opt-btn" data-ai="pro" data-i18n="aiPro">标准</button>
               <button type="button" class="lap-opt-btn ai-opt-btn" data-ai="expert" data-i18n="aiExpert">专家</button>
               <button type="button" class="lap-opt-btn ai-opt-btn" data-ai="apex" data-i18n="aiApex">车神</button>
             </div>
-            <button
-              id="btn-menu-mods"
-              class="mods-trigger-btn"
-              type="button"
-              aria-expanded="false"
-              aria-controls="race-mods-popover"
-              data-i18n-title="btnRaceModsTitle"
-              title="配置漂移同喷、长道超频与长道满氮规则"
-            >
-              <span class="mods-ico">⚡</span>
-              <span data-i18n="btnRaceMods">规则</span>
-              <span id="mods-active-count" class="mods-count hidden">0</span>
-            </button>
           </div>
 
-          <button id="btn-start-race" class="launch-btn hub-launch-btn" type="button">
-            <span class="launch-bg"></span>
-            <span class="launch-text" data-i18n="startRace">立即开赛</span>
-            <span id="launch-sub" class="launch-sub">3 圈 · 6 台赛车 · 漂移集气加速</span>
-          </button>
-        </section>
+          <div class="setup-quick-row">
+            <button id="btn-quick-play" class="quick-rec-btn" type="button" data-i18n="btnQuickPlay" data-i18n-title="btnQuickPlayTitle">快速一局</button>
+            <button id="btn-unconquered" class="quick-rec-btn magenta" type="button" data-i18n="btnUnconquered" data-i18n-title="btnUnconqueredTitle">未征服</button>
+          </div>
+
+          <div class="mods-popover-list">
+            <button
+              id="btn-menu-drift-nitro"
+              class="drift-nitro-toggle"
+              type="button"
+              role="switch"
+              aria-checked="false"
+              data-i18n-title="optDriftNitroTitle"
+            >
+              <span class="dnt-label" data-i18n="optDriftNitro">漂移同喷</span>
+              <span class="dnt-right">
+                <span class="dnt-track"><span class="dnt-thumb"></span></span>
+                <span id="drift-nitro-state" class="dnt-state" data-i18n="stateOff">关</span>
+              </span>
+            </button>
+            <button
+              id="btn-menu-overdrive"
+              class="drift-nitro-toggle overdrive-toggle"
+              type="button"
+              role="switch"
+              aria-checked="false"
+              data-i18n-title="optOverdriveTitle"
+            >
+              <span class="dnt-label" data-i18n="optOverdrive">长道超频</span>
+              <span class="dnt-right">
+                <span class="dnt-track"><span class="dnt-thumb"></span></span>
+                <span id="overdrive-state" class="dnt-state" data-i18n="stateOff">关</span>
+              </span>
+            </button>
+            <button
+              id="btn-menu-hyper-nitro"
+              class="drift-nitro-toggle hyper-toggle"
+              type="button"
+              role="switch"
+              aria-checked="false"
+              data-i18n-title="optHyperNitroTitle"
+            >
+              <span class="dnt-label" data-i18n="optHyperNitro">长道满氮</span>
+              <span class="dnt-right">
+                <span class="dnt-track"><span class="dnt-thumb"></span></span>
+                <span id="hyper-nitro-state" class="dnt-state" data-i18n="stateOff">关</span>
+              </span>
+            </button>
+          </div>
+        </div>
 
         <!-- My Garage Quick-Switch Bottom Slide-Up Drawer (Owned Cars Only + Quick Paint) -->
-        <section id="my-garage-drawer" class="my-garage-drawer glass-panel hidden" role="dialog" aria-modal="false">
+        <section id="my-garage-drawer" class="my-garage-drawer glass-panel hidden" role="region" aria-label="My Garage">
           <div class="garage-drawer-head">
             <div class="panel-heading">
               <span class="accent-bar"></span>
@@ -261,12 +248,11 @@
             </div>
             <div class="garage-drawer-actions">
               <button id="btn-drawer-customize" class="catalog-trigger-btn garage-trigger-btn" type="button">
-                🎨 <span data-i18n="hubDrawerCustomize">进入改装车间</span>
+                <span data-i18n="hubDrawerCustomize">进入改装车间</span>
               </button>
               <button id="btn-drawer-dealer" class="catalog-trigger-btn dealer-jump-btn" type="button">
-                🛒 <span data-i18n="hubDrawerGoDealer">前往车行购车</span>
+                <span data-i18n="hubDrawerGoDealer">前往车行</span>
               </button>
-              <button id="btn-close-garage-drawer" class="close-btn" type="button" aria-label="Close">✕</button>
             </div>
           </div>
           <div class="garage-drawer-body">
@@ -280,42 +266,40 @@
       </div>
     </div>
 
-    <!-- Full-Catalog Scalable Circuit Browser Modal -->
+    <!-- Full-Screen Master-Detail Track Atlas (Below Unified Shell Bar) -->
     <div id="circuit-catalog-modal" class="modal hidden" role="dialog" aria-modal="true" data-i18n-aria="catalogTitle">
       <div class="modal-card glass-panel catalog-modal-card">
-        <div class="catalog-header">
-          <div class="catalog-title-row">
-            <div class="panel-heading">
-              <span class="accent-bar magenta"></span>
-              <h2 data-i18n="catalogTitle">全球赛道图库</h2>
-              <span id="catalog-match-badge" class="catalog-match-badge">10 / 10</span>
-            </div>
-            <button id="btn-close-catalog" class="close-btn" type="button" aria-label="Close">✕</button>
+        <div class="atlas-toolbar">
+          <div class="catalog-search-wrap">
+            <span class="search-ico"></span>
+            <input
+              id="catalog-search-input"
+              class="catalog-search-input"
+              type="search"
+              data-i18n-placeholder="catalogSearchPlaceholder"
+              placeholder="搜索赛道名、特点（如 苍松 / 漂移 / 60km）..."
+              autocomplete="off"
+            />
           </div>
-          <div class="catalog-toolbar">
-            <div class="catalog-search-wrap">
-              <span class="search-ico">🔍</span>
-              <input
-                id="catalog-search-input"
-                class="catalog-search-input"
-                type="search"
-                data-i18n-placeholder="catalogSearchPlaceholder"
-                placeholder="搜索赛道名、特点（如 苍松 / 漂移 / 60km）..."
-                autocomplete="off"
-              />
-            </div>
-            <select id="catalog-sort-select" class="catalog-sort-select">
-              <option value="default" data-i18n="sortDefault">排序：默认推荐</option>
-              <option value="len-asc" data-i18n="sortLenAsc">里程：短 → 长</option>
-              <option value="len-desc" data-i18n="sortLenDesc">里程：长 → 短</option>
-              <option value="bank-desc" data-i18n="sortBankDesc">倾角：高 → 低</option>
-            </select>
-          </div>
+          <select id="catalog-cat-select" class="catalog-sort-select atlas-cat-select" aria-label="Track Category"></select>
+          <select id="catalog-sort-select" class="catalog-sort-select">
+            <option value="default" data-i18n="sortDefault">排序：默认推荐</option>
+            <option value="len-asc" data-i18n="sortLenAsc">里程：短 → 长</option>
+            <option value="len-desc" data-i18n="sortLenDesc">里程：长 → 短</option>
+            <option value="bank-desc" data-i18n="sortBankDesc">倾角：高 → 低</option>
+          </select>
+          <button id="btn-catalog-fav-only" class="atlas-fav-filter-btn" type="button" aria-pressed="false" data-i18n-title="catFav"></button>
+          <span id="track-trophy-pill" class="track-trophy-pill atlas-trophy-pill" title="Gold Trophies">0/11</span>
+          <span id="catalog-match-badge" class="catalog-match-badge">11</span>
+          <button id="btn-close-catalog" class="hidden" type="button" aria-label="Close">✕</button>
         </div>
 
-        <div id="catalog-cat-tabs" class="catalog-cat-tabs" role="tablist"></div>
+        <div id="catalog-cat-tabs" class="hidden" role="tablist"></div>
 
-        <div id="catalog-grid" class="catalog-grid"></div>
+        <div class="atlas-master-detail">
+          <div id="catalog-grid" class="catalog-grid"></div>
+          <aside id="catalog-inspector" class="atlas-inspector glass-panel"></aside>
+        </div>
       </div>
     </div>
 
