@@ -26,7 +26,7 @@ export default defineRgcConfig({
     android: {
       shell: 'web',
       platform: 'capacitor',
-      cloud: 'local',
+      cloud: 'taptap-cloud',
       appId: 'top.gcrdev.neonapex',
       orientation: 'landscape',
       defaultRemoteConfig: { adsEnabled: false },

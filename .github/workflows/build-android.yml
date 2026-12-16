@@ -38,7 +38,7 @@ jobs:
         run: npm ci
 
       - name: Build production web bundle
-        run: npm run build
+        run: npx rgc build --target android
 
       - name: Sync Capacitor Android native project
         run: npx cap sync android
@@ -58,6 +58,8 @@ jobs:
       - name: Compile Android Release APK & Play Store AAB
         working-directory: android
         env:
+          TAPSDK_CLIENT_ID: ${{ secrets.TAPSDK_CLIENT_ID }}
+          TAPSDK_CLIENT_TOKEN: ${{ secrets.TAPSDK_CLIENT_TOKEN }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}

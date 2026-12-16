@@ -6,6 +6,7 @@ import {
   mergeProfiles,
   normalizeProfile,
   project,
+  same,
   type Baseline,
   type NeonApexProfileV1 as Profile,
 } from '../core/profile';
@@ -20,7 +21,8 @@ import { newWriter, ProfileSlots, type LocalState } from './ProfileSlots';
 
 export let liveProfile: ProfileRepository | undefined;
 export class ProfileRepository implements StorageLike {
-  readonly slots: ProfileSlots;
+  private currentSlots: ProfileSlots;
+  get slots() { return this.currentSlots; }
   private state: LocalState;
   private projection: Map<string, string>;
   private draft?: Map<string, string>;
@@ -37,7 +39,7 @@ export class ProfileRepository implements StorageLike {
     storage: KeyValueStorageLike | null,
     options: { scope?: string; sdk?: RgcGameSdk['storage']; writable?: boolean } = {}
   ) {
-    this.slots = new ProfileSlots(storage, options.scope ?? 'guest', options.sdk, options.writable);
+    this.currentSlots = new ProfileSlots(storage, options.scope ?? 'guest', options.sdk, options.writable);
     this.state = this.slots.load();
     this.projection = project(this.state.profile);
   }
@@ -147,14 +149,32 @@ export class ProfileRepository implements StorageLike {
     this.refresh(true);
     return true;
   }
-  // P0 never initiates a network request. Call only on a scoped, authorized repository.
+  /** Keep manager bindings and subscribers alive when the active account changes. */
+  switchTo(next: ProfileRepository, claimGuestFor?: string) {
+    check(!this.draft && next.healthy, 'storage');
+    if (claimGuestFor && !isFreshEmpty(this.state.profile) &&
+        (!this.state.claimedBy || this.state.claimedBy === claimGuestFor)) {
+      const { merged } = next.preview(this.state.profile);
+      // Reserve before copying: a crash can retry the idempotent merge, never give it to a second account.
+      if (!this.state.claimedBy) check(this.commit({ ...this.state, claimedBy: claimGuestFor }), 'storage');
+      if (!same(merged, next.state.profile)) check(next.commit({ ...next.state, profile: merged }), 'storage');
+    }
+    this.sync = undefined;
+    this.currentSlots = next.slots;
+    this.state = next.state;
+    this.projection = next.projection;
+    this.generation++;
+    this.refresh(true);
+  }
+
   createCloudSync(storage: RgcGameSdk['storage']) {
+    const slots = this.slots;
     const options = {
       slot: 'main',
       schemaVersion: 1,
       isFreshEmpty,
       readLocal: () => {
-        check(this.healthy, 'storage');
+        check(this.slots === slots && this.healthy, 'storage');
         const local = this.snapshot();
         check(new TextEncoder().encode(JSON.stringify(local)).length <= 131072, 'size');
         return local;
@@ -169,6 +189,7 @@ export class ProfileRepository implements StorageLike {
       },
       merge: mergeProfiles,
       writeLocal: (profile: Profile) => {
+        check(this.slots === slots, 'scope');
         check(new TextEncoder().encode(JSON.stringify(profile)).length <= 131072, 'size');
         check(!this.draft && this.commit({ ...this.state, profile: normalizeProfile(profile) }, true), 'storage');
         this.refresh(true);

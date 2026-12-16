@@ -2,6 +2,7 @@
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 .save-pane {
+  min-width: 0;
   flex: none;
   color: #f2f7ff;
   font-size: 13px;
@@ -97,7 +98,7 @@
 .save-tools textarea::placeholder {
   color: #92a5bf;
 }
-.save-tools button {
+.save-pane button {
   flex: none;
   white-space: nowrap;
   min-height: 34px;
@@ -110,9 +111,37 @@
   font-weight: 800;
   cursor: pointer;
 }
-.save-tools button:enabled:hover {
+.save-pane button:enabled:hover {
   filter: brightness(1.2);
 }
+.save-account {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 12px 0 14px;
+  border-bottom: 1px solid #29425d;
+}
+.save-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  color: #07182b;
+  background: #42eddb;
+  font: bold italic 23px system-ui;
+  overflow: hidden;
+}
+.save-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.save-user { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.save-user b { display: block; font-size: 15px; }
+.save-status.muted { color: #bbcee1; }
+.save-actions { display: flex; gap: 8px; }
+#save-login, #save-sync { color: #031f2c; background: #48efde; border-color: transparent; }
+#save-logout { background: transparent; color: #ccd8e9; border-color: #435879; }
+.save-actions button:disabled { opacity: .65; cursor: wait; }
 #save-confirm {
   color: #06172b;
   background: #39ebff;
@@ -139,6 +168,12 @@
   display: none;
 }
 @media (max-width: 620px) {
+  .save-account { gap: 8px; flex-wrap: wrap; margin-bottom: 8px; padding: 0 0 10px; }
+  .save-user { flex-basis: 130px; }
+  .save-user b { font-size: 13px; }
+  .save-avatar { width: 34px; height: 34px; }
+  .save-actions { flex: 1 0 auto; }
+  .save-actions button { flex: 1; }
   #settings-tabs {
     gap: 4px;
   }
@@ -171,8 +206,11 @@
   }
 }
 @media (max-height: 540px) and (min-width: 621px) {
+  .save-account { padding: 0; margin: 0 0 6px; border: none; }
+  .save-user b { display: inline; margin-right: 12px; }
+  .save-avatar { width: 30px; height: 30px; font-size: 18px; }
+  .save-account button { min-height: 30px; }
   .save-heading {
-    float: right;
     gap: 12px;
   }
   .save-heading h3 {
@@ -181,7 +219,7 @@
   .save-stats {
     clear: both;
     padding: 4px 0;
-    margin: 5px 0;
+    margin: 3px 0;
   }
   .save-stats strong {
     font-size: 14px;

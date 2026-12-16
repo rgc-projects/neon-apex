@@ -13,6 +13,7 @@ export type LocalState = {
   profile: NeonApexProfileV1;
   writer: string;
   runs: string[];
+  claimedBy?: string;
 };
 export function newWriter() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -26,7 +27,9 @@ function validate(raw: unknown): LocalState {
       s.runs.length <= 64 &&
       s.runs.every((id) => typeof id === 'string' && id.length <= 256)
   );
-  return { schemaVersion: 1, profile: normalizeProfile(s.profile), writer: writerId(s.writer), runs: s.runs };
+  if (s.claimedBy !== undefined) check(/^tap_[a-f0-9]{56}$/.test(s.claimedBy));
+  return { schemaVersion: 1, profile: normalizeProfile(s.profile), writer: writerId(s.writer), runs: s.runs,
+    ...(s.claimedBy ? { claimedBy: s.claimedBy } : {}) };
 }
 const empty = { getItem: () => null };
 export class ProfileSlots {

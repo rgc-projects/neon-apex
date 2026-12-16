@@ -2,6 +2,8 @@ import { t } from '../../i18n/i18n';
 import { ALL_CAR_IDS } from '../../progression/VehicleVisualLoadout';
 import { TRACK_CONFIGS } from '../../config/tracks';
 import { liveProfile } from '../../progression/ProfileRepository';
+import { tapSession } from '../../progression/TapCloudSession';
+import { nativeBridge } from '../../platform/NativeBridge';
 import {
   decodeProfileBackupCode,
   encodeProfileBackupCode,
@@ -30,7 +32,57 @@ function details(a: Profile, b: Profile) {
     t('saveDetails', { cars, builds, packs: b.unlocked.length - a.unlocked.length }),
   ];
 }
+function download(code: string) {
+  const date = new Date();
+  const stamp = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, '0')).join('');
+  const filename = `neon-apex-save-${stamp}.neonapex`;
+  const plugin = nativeBridge.tapSdk;
+  if (plugin?.exportBackup) return plugin.exportBackup({ filename, code });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([code], { type: 'application/octet-stream' }));
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+
+function accountSection(el: HTMLElement) {
+  const session = tapSession;
+  if (!session?.isConfigured) return;
+  const player = session.player;
+  const state = session.status;
+  const label = state === 'auth-required' ? 'saveExpired' : state === 'error' || state === 'unsupported'
+    ? 'saveSyncError' : !player ? 'saveGuest' : state === 'synced' ? 'saveSynced'
+    : state === 'pending' ? 'savePending' : 'saveSyncing';
+  el.innerHTML = `<div class="save-account">
+    <span class="save-avatar" aria-hidden="true"></span>
+    <div class="save-user"><b></b><span class="save-status ${state === 'synced' ? '' : 'muted'}">${t(label)}</span></div>
+    <div class="save-actions">${player ? `<button id="save-sync">${t('saveSync')}</button>
+      <button id="save-logout">${t('saveLogout')}</button>` : `<button id="save-login">${t('saveLogin')}</button>`}</div>
+    </div>`;
+  const avatar = el.querySelector<HTMLElement>('.save-avatar')!;
+  avatar.textContent = player ? Array.from(player.nickname)[0] : 'T';
+  if (player?.avatarUrl && /^https:\/\//i.test(player.avatarUrl)) {
+    const img = new Image();
+    img.alt = '';
+    img.referrerPolicy = 'no-referrer';
+    img.onload = () => avatar.replaceChildren(img);
+    img.src = player.avatarUrl;
+  }
+  el.querySelector('b')!.textContent = player ? `${player.nickname} · ${t('saveCloud')}` : t('saveCloud');
+  for (const btn of el.querySelectorAll('button')) {
+    btn.type = 'button';
+    btn.disabled = session.working;
+    btn.onclick = () => void (btn.id === 'save-login' ? session.login() : btn.id === 'save-sync' ? session.syncNow() : session.logout());
+  }
+}
+
+let unsubscribe: (() => void) | undefined;
+export function closeSaveTab() {
+  unsubscribe?.();
+  unsubscribe = undefined;
+}
 export function renderSaveTab(root: HTMLElement, previous?: string) {
+  closeSaveTab();
   const repo = liveProfile;
   if (!repo) {
     root.textContent = t('saveWarning');
@@ -46,22 +98,26 @@ export function renderSaveTab(root: HTMLElement, previous?: string) {
   ];
   root.scrollTop = 0;
   root.innerHTML = `<section class="save-pane">
+    <div id="save-cloud" aria-live="polite"></div>
     <div class="save-line save-heading"><h3>${t('saveTitle')}</h3>
       <span class="save-status ${repo.healthy ? '' : 'warn'}">${t(repo.healthy ? 'saveHealth' : 'saveWarning')}</span>
     </div>
-    <p>${t('saveOffline')}</p>
+    ${tapSession?.isConfigured ? '' : `<p>${t('saveOffline')}</p>`}
     <div class="save-stats">${stats.map(([label, value]) => `<div>${label}<strong>${value}</strong></div>`).join('')}</div>
     ${p.wallet.debtCr ? `<p class="warn">${t('saveDebt', { cr: format(p.wallet.debtCr) })}</p>` : ''}
     <div class="save-tools">
       <section>
         <div class="save-line"><label for="save-out">${t('saveExport')}</label>
-          <button type="button" id="save-copy">${t('saveCopy')}</button></div>
-        <textarea id="save-out" readonly spellcheck="false" placeholder="NAP1:…"></textarea>
+          <button type="button" id="save-file-out" disabled>${t('saveFileOut')}</button></div>
+        <textarea id="save-out" readonly spellcheck="false" placeholder="NAP2:…"></textarea>
+        <button type="button" id="save-copy" disabled>${t('saveCopy')}</button>
         <p id="save-message" role="status"></p>
         <p>${t('savePrivacy')}</p>
       </section>
       <section>
-        <label for="save-in">${t('saveImport')}</label>
+        <div class="save-line"><label for="save-in">${t('saveImport')}</label>
+          <button type="button" id="save-file-in">${t('saveFileIn')}</button></div>
+        <input type="file" hidden accept=".neonapex,.txt,.json" id="save-file">
         <textarea id="save-in" maxlength="${MAX_CODE_LENGTH}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${t('savePaste')}"></textarea>
         <div id="save-preview" aria-live="polite"></div>
         <button type="button" id="save-confirm" disabled>${t('saveConfirm')}</button>
@@ -73,14 +129,31 @@ export function renderSaveTab(root: HTMLElement, previous?: string) {
   const confirm = root.querySelector<HTMLButtonElement>('#save-confirm')!;
   const preview = root.querySelector<HTMLElement>('#save-preview')!;
   const status = root.querySelector<HTMLElement>('#save-message')!;
+  const fileOut = root.querySelector<HTMLButtonElement>('#save-file-out')!;
+  const file = root.querySelector<HTMLInputElement>('#save-file')!;
+  // Android's MIME map drops unknown extensions, including our binary document type.
+  if (nativeBridge.isNative) file.accept += ',application/octet-stream';
+  const cloud = root.querySelector<HTMLElement>('#save-cloud')!;
+  const startVersion = repo.version;
+  accountSection(cloud);
+  unsubscribe = tapSession?.subscribe(() => {
+    if (repo.version !== startVersion) renderSaveTab(root);
+    else accountSection(cloud);
+  });
+  function ready(code: string) {
+    out.value = code;
+    copy.disabled = fileOut.disabled = false;
+  }
   if (previous) {
-    out.value = previous;
+    ready(previous);
     status.textContent = t('saveBefore');
     preview.textContent = t('saveRestored');
-  }
+  } else void encodeProfileBackupCode(p).then(ready).catch(() => { status.textContent = t('saveCorrupt'); });
+  fileOut.onclick = async () => {
+    try { await download(out.value); } catch { status.textContent = t('saveFileError'); }
+  };
   out.onclick = () => out.select();
   copy.onclick = async () => {
-    out.value = encodeProfileBackupCode(repo.snapshot());
     status.textContent = '';
     try {
       await navigator.clipboard.writeText(out.value);
@@ -96,14 +169,20 @@ export function renderSaveTab(root: HTMLElement, previous?: string) {
     version: 'saveVersion',
     corrupt: 'saveCorrupt',
   } as const;
-  function show(choice?: Baseline) {
+  let sequence = 0;
+  function invalidate() {
     confirm.disabled = true;
     confirm.onclick = null;
     preview.replaceChildren();
+    return ++sequence;
+  }
+  async function show(choice?: Baseline) {
+    const request = invalidate();
     const code = input.value;
     input.scrollTop = 0;
     if (!code.trim() || !repo) return;
-    const decoded = decodeProfileBackupCode(code);
+    const decoded = await decodeProfileBackupCode(code);
+    if (request !== sequence || !input.isConnected) return;
     if (!decoded.ok) {
       preview.textContent = t(errors[decoded.reason]);
       return;
@@ -125,9 +204,12 @@ export function renderSaveTab(root: HTMLElement, previous?: string) {
         return;
       }
       confirm.disabled = false;
-      confirm.onclick = () => {
+      confirm.onclick = async () => {
         if (input.value !== code || repo.version !== version) return show();
-        const before = encodeProfileBackupCode(local);
+        confirm.disabled = true;
+        const before = await encodeProfileBackupCode(local).catch(() => null);
+        if (!input.isConnected || request !== sequence || input.value !== code) return;
+        if (!before) { preview.textContent = t('saveCorrupt'); return; }
         if (repo.restore(remote, version, choice)) renderSaveTab(root, before);
         else {
           preview.textContent = t('saveWarning');
@@ -151,4 +233,22 @@ export function renderSaveTab(root: HTMLElement, previous?: string) {
     }
   }
   input.oninput = () => show();
+  root.querySelector<HTMLButtonElement>('#save-file-in')!.onclick = () => file.click();
+  file.onchange = async () => {
+    const selected = file.files?.[0];
+    if (!selected) return;
+    file.value = '';
+    const request = invalidate();
+    input.value = '';
+    try {
+      if (selected.size > MAX_CODE_LENGTH) throw Error('size');
+      const code = await selected.text();
+      if (request !== sequence || !input.isConnected) return;
+      input.value = code.trim();
+      if (!input.value) throw Error('empty');
+      await show();
+    } catch {
+      if (request === sequence) preview.textContent = t('saveFileError');
+    }
+  };
 }

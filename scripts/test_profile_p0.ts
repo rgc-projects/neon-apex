@@ -8,6 +8,7 @@ import {
   mergeProfiles,
   normalizeProfile,
   encodeProfileBackupCode,
+  encodeLegacyBackupCode,
   decodeProfileBackupCode,
   unpackPair,
 } from '../src/core/profile';
@@ -172,12 +173,12 @@ for (const route of getAllRoutes())
 mem.put(STORAGE_KEY_V3, stress.getStoreSnapshot());
 const full = migrateLegacyToProfile(mem);
 assert.equal(Object.keys(full.entries).length, 63);
-const code = encodeProfileBackupCode(full);
+const code = encodeLegacyBackupCode(full);
 assert.match(code, /^NAP1:[a-zA-Z0-9_-]+\.[a-f0-9]{4}$/);
-assert.deepEqual(decodeProfileBackupCode(code), { ok: true, profile: full });
-assert.deepEqual(decodeProfileBackupCode(code.replace('NAP1:', 'NAP2:')), { ok: false, reason: 'version' });
-assert.deepEqual(decodeProfileBackupCode('NAP1:ab'), { ok: false, reason: 'format' });
-assert.deepEqual(decodeProfileBackupCode(code.slice(0, 5) + 'x' + code.slice(6)), {
+assert.deepEqual(await decodeProfileBackupCode(code), { ok: true, profile: full });
+assert.deepEqual(await decodeProfileBackupCode(code.replace('NAP1:', 'NAP3:')), { ok: false, reason: 'version' });
+assert.deepEqual(await decodeProfileBackupCode('NAP1:ab'), { ok: false, reason: 'format' });
+assert.deepEqual(await decodeProfileBackupCode(code.slice(0, 5) + 'x' + code.slice(6)), {
   ok: false,
   reason: 'checksum',
 });
@@ -250,6 +251,16 @@ assert.equal(merged.mastery[id]?.[2], 1);
 assert.equal(merged.wallet.credits, 8000 + payA.totalCr + payB.totalCr - 1500 - 4200 - 2600);
 assert.deepEqual(mergeProfiles(A, merged), merged);
 assert.deepEqual(mergeProfiles(B, A), merged);
+for (const [label, profile] of Object.entries({ fresh: new ProfileRepository(new Memory()).snapshot(), early: A, mid: merged, full })) {
+  const old = encodeLegacyBackupCode(profile);
+  const next = await encodeProfileBackupCode(profile);
+  assert.match(next, /^NAP2:[a-zA-Z0-9_-]+\.[a-f0-9]{4}$/);
+  assert.deepEqual(await decodeProfileBackupCode(next), { ok: true, profile });
+  assert.deepEqual(await decodeProfileBackupCode(next.slice(0, -1) + (next.endsWith('0') ? '1' : '0')),
+    { ok: false, reason: 'checksum' });
+  console.log(`[NAP2] ${label}: ${old.length} -> ${next.length} bytes/chars, ${((1 - next.length / old.length) * 100).toFixed(1)}% smaller`);
+  assert.ok(next.length <= old.length * 0.35);
+}
 const duplicate = new ProfileRepository(new Memory());
 duplicate.bind();
 assert.ok(currencyManager.checkout(id, { ...visual, packId: 'stock' }, mech).ok);

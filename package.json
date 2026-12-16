@@ -21,13 +21,13 @@
     "android:open": "cap open android"
   },
   "dependencies": {
-    "@rgc/game-kit": "github:rgc-projects/rgc-game-kit#v0.1.1",
     "@capacitor/android": "^7.6.11",
     "@capacitor/app": "^7.1.2",
     "@capacitor/core": "^7.6.11",
     "@capacitor/haptics": "^7.0.5",
     "@capacitor/screen-orientation": "^7.0.4",
     "@capacitor/status-bar": "^7.0.6",
+    "@rgc/game-kit": "github:rgc-projects/rgc-game-kit#v0.1.2",
     "three": "^0.170.0"
   },
   "devDependencies": {

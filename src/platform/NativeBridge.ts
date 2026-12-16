@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core';
+import type { TapSdkPlugin } from '@rgc/game-kit/adapter/capacitor';
 import { App } from '@capacitor/app';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { ScreenOrientation } from '@capacitor/screen-orientation';
@@ -10,6 +11,14 @@ import { StatusBar, Style } from '@capacitor/status-bar';
  * edge-to-edge immersive fullscreen, landscape lock, hardware Back button handling, and Haptics.
  */
 class NativeBridgeImpl {
+  get tapSdk() {
+    type AndroidTap = TapSdkPlugin & {
+      exportBackup?(args: { filename: string; code: string }): Promise<{ saved: boolean }>;
+    };
+    if (!this.isNative || this.platform !== 'android') return undefined;
+    return (Capacitor as unknown as { Plugins?: { TapSdk?: AndroidTap } }).Plugins?.TapSdk;
+  }
+
   private backHandlers: (() => boolean)[] = [];
   private pauseHandlers: (() => void)[] = [];
   private resumeHandlers: (() => void)[] = [];

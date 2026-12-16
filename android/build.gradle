@@ -21,6 +21,7 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        maven { url 'https://tapsdk-files.tapimg.com/android/maven' }
     }
 }
 

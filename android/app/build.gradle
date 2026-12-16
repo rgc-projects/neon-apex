@@ -1,9 +1,29 @@
 apply plugin: 'com.android.application'
 
+def tapId = System.getenv("TAPSDK_CLIENT_ID")?.trim()
+def tapToken = System.getenv("TAPSDK_CLIENT_TOKEN")?.trim()
+def localEnv = file("../../.env.local")
+if ((!tapId || !tapToken) && localEnv.isFile()) {
+    localEnv.eachLine('UTF-8') { line ->
+        def match = line =~ /^\s*(TAPSDK_CLIENT_ID|TAPSDK_CLIENT_TOKEN)\s*=\s*(.*)$/
+        if (match.matches()) {
+            def value = match[0][2].trim().replaceFirst(/\s+#.*$/, '').trim()
+            if (value.size() >= 2 && value[0] in ['"', "'"] && value[-1] == value[0]) {
+                value = value.substring(1, value.size() - 1)
+            }
+            if (match[0][1] == 'TAPSDK_CLIENT_ID') tapId = tapId ?: value
+            else tapToken = tapToken ?: value
+        }
+    }
+}
+
 android {
+    buildFeatures { buildConfig true }
     namespace "top.gcrdev.neonapex"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
+        buildConfigField "String", "TAPSDK_CLIENT_ID", groovy.json.JsonOutput.toJson(tapId ?: '')
+        buildConfigField "String", "TAPSDK_CLIENT_TOKEN", groovy.json.JsonOutput.toJson(tapToken ?: '')
         applicationId "top.gcrdev.neonapex"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
@@ -48,6 +68,9 @@ repositories {
 }
 
 dependencies {
+    implementation 'com.taptap.sdk:tap-core:4.11.3'
+    implementation 'com.taptap.sdk:tap-login:4.11.3'
+    implementation 'com.taptap.sdk:tap-cloudsave:4.11.3'
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
