@@ -271,6 +271,8 @@ export interface RaceResults {
   crPayout?: {
     totalCr: number;
     raceCr: number;
+    assistBonusCr?: number;
+    isPurist?: boolean;
     driftBonus: number;
     recordBonus: number;
     milestoneBonus: number;

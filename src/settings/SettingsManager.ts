@@ -18,7 +18,7 @@ export type DrawDistanceMode = 'near' | 'medium' | 'far';
 export type FpsCap = 30 | 60 | 90 | 120 | 0;
 export type SteerMode = 'joystick' | 'buttons' | 'tilt';
 export type SteeringAssistMode = 'standard' | 'sport' | 'manual';
-export type AIDifficulty = 'rookie' | 'pro' | 'apex';
+export type AIDifficulty = 'rookie' | 'pro' | 'expert' | 'apex';
 
 export interface GraphicsSettings {
   qualityPreset: QualityPreset;

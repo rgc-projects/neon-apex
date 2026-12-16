@@ -354,6 +354,7 @@ export class SettingsUI {
             [
               { value: 'rookie', label: t('aiRookie') },
               { value: 'pro', label: t('aiPro') },
+              { value: 'expert', label: t('aiExpert') },
               { value: 'apex', label: t('aiApex') },
             ],
             c.aiDifficulty ?? 'pro'

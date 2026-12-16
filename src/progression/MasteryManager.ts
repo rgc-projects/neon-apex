@@ -169,17 +169,20 @@ export class MasteryManagerImpl {
     distanceKm: number;
     driftMeters: number;
     wonOrGold: boolean;
+    assistMul?: number;
   }): MasteryUpdateResult {
     const prev = this.getCarRecord(params.carId);
     const prevInfo = computeMasteryLevel(prev.xp);
 
     const safeKm = Math.max(0, Number.isFinite(params.distanceKm) ? params.distanceKm : 0);
     const safeDrift = Math.max(0, Number.isFinite(params.driftMeters) ? Math.round(params.driftMeters) : 0);
-    const xpGained =
+    const baseXp =
       100 +
       (params.wonOrGold ? 150 : 0) +
       Math.round(safeKm * 14) +
       Math.round((safeDrift / 100) * 10);
+    const assistMul = Math.min(1.15, Math.max(1.0, Number.isFinite(params.assistMul) ? params.assistMul! : 1.0));
+    const xpGained = Math.round(baseXp * assistMul);
 
     const updated: CarMasteryRecord = {
       carId: params.carId,

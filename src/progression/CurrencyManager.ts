@@ -1,7 +1,7 @@
 import { cosmeticManager } from './CosmeticManager';
 import { performanceManager } from './PerformanceManager';
 import { getMechanicalPart, MECHANICAL_SLOTS, MechanicalSlot, VehicleMechanicalLoadout } from './VehicleMechanicalLoadout';
-import type { AIDifficulty } from '../settings/SettingsManager';
+import type { AIDifficulty, SteeringAssistMode } from '../settings/SettingsManager';
 import { recordsManager, StorageLike } from '../records/RecordsManager';
 import { masteryManager } from './MasteryManager';
 import {
@@ -47,6 +47,39 @@ export interface EconomyStoreV1 {
   ownedByCar: Partial<Record<CarId, string[]>>;
 }
 
+export interface AssistBonusInput {
+  steeringAssist: SteeringAssistMode;
+  speedAssist: boolean;
+  autoThrottle: boolean;
+  isTouchActive: boolean;
+  arcadeModsActive: boolean;
+  assistTainted?: boolean;
+}
+
+export interface AssistBonusResult {
+  bonusPct: number;
+  multiplier: number;
+  isPurist: boolean;
+}
+
+/** Forza-style mobile-friendly assist incentive: never force-bans touch assists; rewards turning them off (+15% max + Purist). */
+export function calculateAssistBonus(input: AssistBonusInput): AssistBonusResult {
+  if (input.arcadeModsActive || input.assistTainted) {
+    return { bonusPct: 0, multiplier: 1.0, isPurist: false };
+  }
+  let bonusPct = 0;
+  if (!input.speedAssist) bonusPct += 8;
+  if (input.steeringAssist === 'manual') bonusPct += 5;
+  else if (input.steeringAssist === 'sport') bonusPct += 2;
+  if (!input.isTouchActive || !input.autoThrottle) bonusPct += 2;
+  bonusPct = Math.min(15, bonusPct);
+  return {
+    bonusPct,
+    multiplier: 1 + bonusPct / 100,
+    isPurist: bonusPct === 15,
+  };
+}
+
 export interface RacePayoutInput {
   distanceKm: number;
   rank: number;
@@ -60,12 +93,19 @@ export interface RacePayoutInput {
   licensePassed?: boolean;
   isFirstGold?: boolean;
   isFirstLicense?: boolean;
+  assistMul?: number;
+  assistBonusPct?: number;
+  isPurist?: boolean;
 }
 
 export interface RacePayoutBreakdown {
   baseCr: number;
   rankMul: number;
   diffMul: number;
+  assistMul: number;
+  assistBonusPct: number;
+  assistBonusCr: number;
+  isPurist: boolean;
   raceCr: number;
   driftBonus: number;
   recordBonus: number;
@@ -245,23 +285,31 @@ export function calculateRacePayout(input: RacePayoutInput): Omit<RacePayoutBrea
     input.raceMode === 'race'
       ? input.difficulty === 'apex'
         ? 1.35
-        : input.difficulty === 'rookie'
-          ? 0.85
-          : 1.0
+        : input.difficulty === 'expert'
+          ? 1.18
+          : input.difficulty === 'rookie'
+            ? 0.85
+            : 1.0
       : 1.0;
 
-  let raceCr = Math.round(baseCr * rankMul * diffMul);
+  const rawAssistMul = Math.min(1.15, Math.max(1.0, Number.isFinite(input.assistMul) ? input.assistMul! : 1.0));
+  const combinedMul = Math.min(1.65, diffMul * rawAssistMul);
+  const effectiveAssistMul = diffMul > 0 ? combinedMul / diffMul : 1.0;
+  const raceCrBeforeAssist = Math.round(baseCr * rankMul * diffMul);
+  let raceCr = Math.round(baseCr * rankMul * combinedMul);
+  let assistBonusCr = Math.max(0, raceCr - raceCrBeforeAssist);
   const driftRaw = Math.round((input.driftMeters * 0.45 + input.completedDrifts * 35) * 10);
   let driftBonus = Math.min(6500, Math.max(0, driftRaw));
 
   // Anti-inflation cap for short repeat sector/license runs (keeps max/median CR/h <= 1.05x)
   if (input.raceMode !== 'race') {
-    const repeatCap = Math.round((450 + 170 * safeKm) * 10);
+    const repeatCap = Math.round((450 + 170 * safeKm) * 10 * effectiveAssistMul);
     if (raceCr + driftBonus > repeatCap) {
       const over = raceCr + driftBonus - repeatCap;
       const cutDrift = Math.min(driftBonus, over);
       driftBonus -= cutDrift;
       raceCr = Math.max(0, raceCr - (over - cutDrift));
+      assistBonusCr = Math.max(0, raceCr - Math.min(raceCr, raceCrBeforeAssist));
     }
   }
 
@@ -280,6 +328,10 @@ export function calculateRacePayout(input: RacePayoutInput): Omit<RacePayoutBrea
     baseCr,
     rankMul,
     diffMul,
+    assistMul: Number(effectiveAssistMul.toFixed(3)),
+    assistBonusPct: input.assistBonusPct ?? Math.round((effectiveAssistMul - 1) * 100),
+    assistBonusCr,
+    isPurist: Boolean(input.isPurist),
     raceCr,
     driftBonus,
     recordBonus,

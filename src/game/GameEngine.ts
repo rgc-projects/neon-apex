@@ -9,11 +9,11 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 
-import { AI_PROFILES, CAR_SPECS } from '../config/cars';
+import { CAR_SPECS } from '../config/cars';
 import { getCarSignature } from '../config/carSignatures';
 import { TRACK_CONFIGS } from '../config/tracks';
 import { cosmeticManager } from '../progression/CosmeticManager';
-import { currencyManager, formatCredits } from '../progression/CurrencyManager';
+import { calculateAssistBonus, currencyManager, formatCredits } from '../progression/CurrencyManager';
 import { getCarShopEntry } from '../progression/CarShop';
 import { evaluateCarPerformance } from '../progression/PerformanceCalculator';
 import type { CarId, VehicleVisualLoadout } from '../progression/VehicleVisualLoadout';
@@ -46,6 +46,7 @@ import { CarModel } from '../vehicle/CarModel';
 import { supercarAssets } from '../vehicle/SupercarLoader';
 import { PhysicsEvents, RacerPhysics, resolveMultiCarInteractions } from '../vehicle/CarPhysics';
 import { AIDriver } from '../ai/AIDriver';
+import { buildMatchedAIGrid } from '../ai/AILoadoutMatcher';
 import { CameraController } from '../camera/CameraController';
 import { AudioEngine } from '../audio/AudioEngine';
 import { HUD } from '../ui/HUD';
@@ -191,6 +192,7 @@ export class GameEngine {
   private finishSlowMoTimer = 0;
   private showcaseRevTimer = 0;
   private garageWheelSpin = false;
+  private assistTaintedDuringRun = false;
   private overrunPopCooldown = 0;
   private elapsed = 0;
   private lastTime = performance.now();
@@ -389,6 +391,11 @@ export class GameEngine {
         if (this.playerRacer) {
           this.playerRacer.steeringAssist = s.controls.steeringAssist;
           this.playerRacer.speedAssist = Boolean(s.controls.speedAssist);
+          if (this.state === 'RACING' || this.state === 'COUNTDOWN' || this.state === 'PAUSED') {
+            if (s.controls.speedAssist || s.controls.steeringAssist !== 'manual' || (this.touchControls.enabled && s.controls.autoThrottle)) {
+              this.assistTaintedDuringRun = true;
+            }
+          }
         }
         this.cameraController.setMode(s.controls.defaultCamera);
         this.hud.setCameraLabel(this.cameraController.mode);
@@ -1739,6 +1746,7 @@ export class GameEngine {
       }
     }
     this.session = policy;
+    this.assistTaintedDuringRun = false;
     this.settlementId = 'run_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,10);
     this.garageUI?.close();
     this.cameraController.camera.clearViewOffset();
@@ -1834,7 +1842,12 @@ export class GameEngine {
       );
     } else {
       this.sectorProgress = null;
-      // Spawn 5 AI Racers + 1 Player = 6-car Grid (Player starts in P4 for instant action!)
+      // Spawn 5 PI-matched AI Racers across all 5 chassis + 1 Player = 6-car Grid (Player starts in P4!)
+      const matchedGrid = buildMatchedAIGrid(
+        perfEval.pi,
+        settingsManager.settings.controls.aiDifficulty,
+        Math.floor(Date.now() / 1000)
+      );
       const gridOrder: { isPlayer: boolean; aiIndex?: number }[] = [
         { isPlayer: false, aiIndex: 0 },
         { isPlayer: false, aiIndex: 1 },
@@ -1869,14 +1882,14 @@ export class GameEngine {
           this.racers.push(racer);
           this.playerRacer = racer;
         } else {
-          const prof = AI_PROFILES[slot.aiIndex!];
-          const aiSpec = CAR_SPECS[prof.carSpecIndex];
-          const model = new CarModel(aiSpec, prof.overridePrimary, prof.overrideNeon, false);
+          const matched = matchedGrid[slot.aiIndex!];
+          const prof = matched.profile;
+          const model = new CarModel(matched.baseSpec, prof.overridePrimary, prof.overrideNeon, false);
           this.scene.add(model.root);
           const racer = new RacerPhysics({
             id: `ai-${slot.aiIndex}`,
             name: prof.name,
-            spec: aiSpec,
+            spec: matched.effectiveSpec,
             model,
             isPlayer: false,
             colorHex: prof.overrideNeonHex,
@@ -2559,7 +2572,7 @@ export class GameEngine {
       } else {
         const ai = this.aiDrivers.get(r.id)!;
         const aiDiff = settingsManager.settings.controls.aiDifficulty ?? 'pro';
-        const { input, paceScale } = ai.computeInput(simDt, r, this.racers, player, this.spline, aiDiff);
+        const { input, paceScale } = ai.computeInput(simDt, r, this.racers, player, this.spline, aiDiff, player.raceTime);
         r.step(simDt, input, this.spline, paceScale);
         distSq = r.worldPos.distanceToSquared(camPos);
         // Distance-cull sub-pixel AI cars >520m away (saves 160K-360K tris & 15+ DC per distant car!)
@@ -2890,6 +2903,15 @@ export class GameEngine {
     const wasLicensePassedBefore =
       route.mode === 'license' && recordsManager.isLicensePassed(route.id);
 
+    const assistBonus = calculateAssistBonus({
+      steeringAssist: settingsManager.settings.controls.steeringAssist,
+      speedAssist: Boolean(settingsManager.settings.controls.speedAssist),
+      autoThrottle: Boolean(settingsManager.settings.controls.autoThrottle),
+      isTouchActive: this.touchControls.enabled,
+      arcadeModsActive: this.allowDriftNitro || this.enableStraightOverdrive || this.enableHyperNitro,
+      assistTainted: this.assistTaintedDuringRun,
+    });
+
     const settle = () => {
       const recordRes = official && policy.recordEligible ? recordsManager.submitRouteResult({
         runId: this.settlementId,
@@ -2921,6 +2943,7 @@ export class GameEngine {
         distanceKm,
         driftMeters: Math.max(p.longestDriftMeters, p.completedDrifts * 60),
         wonOrGold,
+        assistMul: assistBonus.multiplier,
       }) : null;
 
       // Save personal best v2 ghost recordings asynchronously; show "Ghost Saved" ONLY after tx commit!
@@ -2980,6 +3003,9 @@ export class GameEngine {
               licensePassed,
               isFirstGold: route.mode === 'time-trial' && medal === 'gold' && !wasGoldBefore,
               isFirstLicense: route.mode === 'license' && licensePassed && !wasLicensePassedBefore,
+              assistMul: assistBonus.multiplier,
+              assistBonusPct: assistBonus.bonusPct,
+              isPurist: assistBonus.isPurist,
             })
           : undefined;
       return {recordRes, masteryRes, unlockedCosmeticIds, crPayout};

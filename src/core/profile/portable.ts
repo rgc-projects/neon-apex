@@ -21,7 +21,7 @@ const bool = (value: unknown) => typeof value === 'boolean';
 const validators: Record<keyof Portable, (v: unknown) => boolean> = {
   steerMode: oneOf('joystick', 'buttons', 'tilt'), steeringAssist: oneOf('standard', 'sport', 'manual'),
   speedAssist: bool, autoThrottle: bool, steerSensitivity: range(.7, 1.4), defaultCamera: oneOf('CHASE', 'HOOD'),
-  aiDifficulty: oneOf('rookie', 'pro', 'apex'), buttonScale: range(.8, 1.25), buttonOpacity: range(.45, 1),
+  aiDifficulty: oneOf('rookie', 'pro', 'expert', 'apex'), buttonScale: range(.8, 1.25), buttonOpacity: range(.45, 1),
   showGhost: bool, language: oneOf('zh', 'en'),
 };
 export const portableKeys = Object.keys(validators) as (keyof Portable)[];

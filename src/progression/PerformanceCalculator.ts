@@ -11,7 +11,13 @@ export type StatKey =
   | 'nitroPower'
   | 'nitroCapacity';
 
-export type PerformanceClass = 'A' | 'S1' | 'S2' | 'X';
+export type PerformanceClass = 'C' | 'B' | 'A' | 'S1' | 'S2' | 'X';
+
+export const PERFORMANCE_CLASS_ORDER: readonly PerformanceClass[] = ['C', 'B', 'A', 'S1', 'S2', 'X'];
+
+export function getClassIndex(cls: PerformanceClass): number {
+  return PERFORMANCE_CLASS_ORDER.indexOf(cls);
+}
 
 export interface PartStatModifiers {
   maxSpeed?: number;
@@ -119,10 +125,12 @@ function formatModifierTags(mod: PartStatModifiers): TradeoffTag[] {
 }
 
 export function classifyPI(pi: number): PerformanceClass {
-  if (pi >= 960) return 'X';
-  if (pi >= 890) return 'S2';
-  if (pi >= 810) return 'S1';
-  return 'A';
+  if (pi >= 950) return 'X';
+  if (pi >= 900) return 'S2';
+  if (pi >= 800) return 'S1';
+  if (pi >= 700) return 'A';
+  if (pi >= 600) return 'B';
+  return 'C';
 }
 
 function clamp100(v: number): number {
@@ -204,15 +212,19 @@ export function evaluateCarPerformance(
     ),
   };
 
-  // Deterministic PI score (500..999) derived directly from effective physical performance
+  // Deterministic physics-direct PI score (500..999) derived directly from effective physical specs
+  // Smooth soft ceiling above 895 preserves meaningful differentiation from A/S1 -> S2 -> X.
   const rawPi =
-    ratings.speed * 2.55 +
-    ratings.accel * 2.45 +
-    ratings.handling * 2.35 +
-    ratings.drift * 1.55 +
-    ratings.nitro * 1.45 -
-    105;
-  const pi = Math.max(500, Math.min(999, Math.round(rawPi)));
+    275 +
+    (effectiveSpec.maxSpeed - 65) * 6.2 +
+    (effectiveSpec.acceleration - 30) * 4.2 +
+    (effectiveSpec.handling - 0.72) * 195 +
+    (effectiveSpec.driftControl - 0.72) * 68 +
+    (effectiveSpec.driftChargeRate - 0.75) * 40 +
+    (effectiveSpec.nitroPower - 0.85) * 265 +
+    (effectiveSpec.nitroCapacity - 0.85) * 135;
+  const curvedPi = rawPi <= 895 ? rawPi : 895 + 104 * Math.tanh((rawPi - 895) / 360);
+  const pi = Math.max(500, Math.min(999, Math.round(curvedPi)));
 
   return {
     effectiveSpec,

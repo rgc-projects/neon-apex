@@ -6700,3 +6700,83 @@ body.garage-driving .rotate-hint-banner { display:none !important; }
     align-items: flex-start;
   }
 }
+
+/* ==================== UNIFIED 6-TIER RANK BADGES & REWARD PREVIEW ==================== */
+.car-rank-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  font-family: ui-monospace, Consolas, monospace;
+  color: #fff;
+  background: #334155;
+  width: fit-content;
+  margin-top: 2px;
+}
+.car-rank-pill.lg {
+  padding: 2px 8px;
+  font-size: 11px;
+  margin-top: 0;
+}
+.car-rank-pill.promoted {
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.45);
+}
+.car-rank-pill[data-rank='C'], .vp-class[data-rank='C'] { background: linear-gradient(135deg, #475569, #64748b); color: #fff; }
+.car-rank-pill[data-rank='B'], .vp-class[data-rank='B'] { background: linear-gradient(135deg, #059669, #10b981); color: #fff; }
+.car-rank-pill[data-rank='A'], .vp-class[data-rank='A'] { background: linear-gradient(135deg, #0284c7, #38bdf8); color: #041322; }
+.car-rank-pill[data-rank='S1'], .vp-class[data-rank='S1'] { background: linear-gradient(135deg, #7c3aed, #a855f7); color: #fff; }
+.car-rank-pill[data-rank='S2'], .vp-class[data-rank='S2'] { background: linear-gradient(135deg, #d97706, #fbbf24); color: #1b1002; }
+.car-rank-pill[data-rank='X'], .vp-class[data-rank='X'] { background: linear-gradient(135deg, #db2777, #f43f5e); color: #fff; }
+
+.car-rank-strip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  background: rgba(6, 12, 28, 0.72);
+  border: 1px solid rgba(0, 242, 255, 0.2);
+}
+.car-rank-strip-meta {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.car-rank-strip-kmh {
+  margin-left: auto;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #7dd3fc;
+  white-space: nowrap;
+}
+
+.reward-mul-pill {
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  color: #7dd3fc;
+  background: rgba(14, 165, 233, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  white-space: nowrap;
+}
+.reward-mul-pill.purist {
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(251, 191, 36, 0.72);
+}
+.reward-mul-pill.arcade {
+  color: #f0abfc;
+  background: rgba(192, 38, 211, 0.2);
+  border-color: rgba(232, 121, 249, 0.55);
+}

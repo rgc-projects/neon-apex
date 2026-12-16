@@ -4,6 +4,7 @@ import { InputState } from '../types';
 import { TrackSpline } from '../track/TrackSpline';
 import { clamp, signedTrackDelta } from '../utils/math';
 import { RacerPhysics } from '../vehicle/CarPhysics';
+import { DIFFICULTY_PROFILES } from './AILoadoutMatcher';
 
 export class AIDriver {
   public readonly profile: AIRacerProfile;
@@ -22,7 +23,8 @@ export class AIDriver {
     allRacers: RacerPhysics[],
     player: RacerPhysics,
     spline: TrackSpline,
-    difficulty: AIDifficulty = 'pro'
+    difficulty: AIDifficulty = 'pro',
+    raceElapsedSec = 15
   ): { input: InputState; paceScale: number } {
     this.laneOffsetTimer -= dt;
     this.nitroCooldown = Math.max(0, this.nitroCooldown - dt);
@@ -97,17 +99,20 @@ export class AIDriver {
     // With corner-flow drift physics, AI smoothly glides through hairpins without harsh braking
     const needsEntryBrake = false;
 
-    // 6. Fair Nitro deployment: never spam nitro to run away once comfortably ahead of the player!
+    // 6. Fair Nitro deployment across 4 difficulty tiers
     const straightAhead = Math.abs(fNear.curvature) < 0.004 && Math.abs(fMid.curvature) < 0.004 && Math.abs(fFar.curvature) < 0.0045;
     const progressGap = self.totalProgress - player.totalProgress;
     let nitro = false;
-    const maxLeadForNitro = difficulty === 'rookie' ? 22 : difficulty === 'apex' ? 85 : 48;
+    const maxLeadForNitro =
+      difficulty === 'rookie' ? 22 : difficulty === 'pro' ? 48 : difficulty === 'expert' ? 72 : 120;
     const nitroThreshold =
       difficulty === 'rookie'
         ? 86
-        : difficulty === 'apex'
-          ? (this.profile.aggression > 0.65 ? 48 : 66)
-          : (this.profile.aggression > 0.7 ? 58 : 78);
+        : difficulty === 'pro'
+          ? (this.profile.aggression > 0.7 ? 58 : 78)
+          : difficulty === 'expert'
+            ? (this.profile.aggression > 0.68 ? 50 : 68)
+            : (this.profile.aggression > 0.65 ? 42 : 58);
 
     if (
       self.inHyperZone &&
@@ -127,39 +132,40 @@ export class AIDriver {
       self.nitro >= nitroThreshold
     ) {
       nitro = true;
-      const cdBase = difficulty === 'rookie' ? 6.8 : difficulty === 'apex' ? 3.6 : 4.8;
-      this.nitroCooldown = cdBase + Math.random() * 3.0;
+      const cdBase = difficulty === 'rookie' ? 6.8 : difficulty === 'pro' ? 4.8 : difficulty === 'expert' ? 4.0 : 3.2;
+      this.nitroCooldown = cdBase + Math.random() * 2.8;
     }
 
-    // 7. Fair, Anti-Slingshot Rubber-Banding:
-    //    - Catch-up ONLY engages far behind (-105m+) and tapers to ZERO before reaching the player (no unfair slingshot!)
-    //    - Once ahead (+28m+ in Pro, +50m+ in Apex), AI eases smoothly so the player can always fight back cleanly!
+    // 7. Time-Gap-Based Anti-Slingshot Rubber-Banding (fair on both 3km sprints and 60.7km Isle of Man):
+    //    - Disabled during opening 10s start & final 15% of race; ZERO rubber-banding on Apex!
+    //    - Catch-up activates smoothly only when 3..10s behind player (never teleports or breaks physics top speed).
+    const diffProfile = DIFFICULTY_PROFILES[difficulty] ?? DIFFICULTY_PROFILES.pro;
     let rubberBand = 0;
-    if (!player.finished) {
-      const leadStart = difficulty === 'rookie' ? 18 : difficulty === 'apex' ? 50 : 28;
-      const leadSpan = difficulty === 'rookie' ? 140 : difficulty === 'apex' ? 220 : 170;
-      const slowCap = difficulty === 'rookie' ? 0.13 : difficulty === 'apex' ? 0.065 : 0.095;
-      const catchStart = 105; // Zero catch-up within 105m behind player -> prevents slingshot overtakes!
-      const catchCap = difficulty === 'rookie' ? 0.025 : difficulty === 'apex' ? 0.06 : 0.045;
+    const totalRaceMeters = Math.max(1, spline.totalLength * Math.max(1, player.totalLaps));
+    const raceFraction = clamp(player.totalProgress / totalRaceMeters, 0, 1);
+    const refSpeed = Math.max(45, Math.max(player.speed, self.spec.maxSpeed * 0.68));
+    // Positive when AI is behind player; negative when AI is leading player
+    const timeBehindPlayer = -progressGap / refSpeed;
 
-      if (progressGap > leadStart) {
-        rubberBand = -clamp((progressGap - leadStart) / leadSpan, 0, slowCap);
-      } else if (progressGap < -catchStart) {
-        rubberBand = clamp((-progressGap - catchStart) / 240, 0, catchCap);
+    if (!player.finished && raceElapsedSec >= 10 && raceFraction < 0.85) {
+      if (timeBehindPlayer >= 3 && diffProfile.maxCatchupBoost > 0) {
+        rubberBand = clamp((timeBehindPlayer - 3) / 7, 0, 1) * diffProfile.maxCatchupBoost;
+      } else if (timeBehindPlayer <= -1.2 && diffProfile.maxLeadEase > 0) {
+        rubberBand = -clamp((-timeBehindPlayer - 1.2) / 5.5, 0, 1) * diffProfile.maxLeadEase;
       }
     }
 
-    const diffBias = difficulty === 'rookie' ? -0.07 : difficulty === 'apex' ? 0.025 : 0;
-    const minPace = difficulty === 'rookie' ? 0.76 : difficulty === 'apex' ? 0.91 : 0.84;
-    const maxPace = difficulty === 'rookie' ? 0.94 : difficulty === 'apex' ? 1.055 : 1.02;
-    let paceScale = clamp(this.profile.skill + diffBias + rubberBand, minPace, maxPace);
+    // Driving efficiency modulates cornering & line pace cleanly without cheating physics
+    const efficiencyOffset = (diffProfile.drivingEfficiency - 0.92) * 0.9;
+    const minPace = difficulty === 'rookie' ? 0.74 : difficulty === 'pro' ? 0.84 : difficulty === 'expert' ? 0.90 : 0.94;
+    const maxPace = difficulty === 'rookie' ? 0.94 : difficulty === 'pro' ? 1.00 : difficulty === 'expert' ? 1.03 : 1.055;
+    let paceScale = clamp(this.profile.skill + efficiencyOffset + rubberBand, minPace, maxPace);
 
-    // 8. Player Car-Class Fairness Guard: prevent faster-chassis AI (e.g. VEX-01 in PHANTOM-X) from unfairly
-    //    out-dragging a player in a drift/balanced car once close or ahead!
-    if (self.spec.maxSpeed > player.spec.maxSpeed && progressGap > -25) {
+    // 8. Gentle chassis fairness guard only on casual Rookie/Pro when AI out-specs player
+    if ((difficulty === 'rookie' || difficulty === 'pro') && self.spec.maxSpeed > player.spec.maxSpeed && progressGap > -25) {
       const classRatio = player.spec.maxSpeed / self.spec.maxSpeed;
       const maxFairSpeedRatio =
-        difficulty === 'rookie' ? classRatio * 0.96 : difficulty === 'apex' ? Math.min(1.045, classRatio * 1.045) : Math.min(1.01, classRatio * 1.015);
+        difficulty === 'rookie' ? classRatio * 0.96 : Math.min(1.01, classRatio * 1.015);
       paceScale = Math.min(paceScale, Math.max(minPace, maxFairSpeedRatio));
     }
 

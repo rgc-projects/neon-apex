@@ -172,15 +172,18 @@ export class ResultsUI {
       if (res.crPayout && res.crPayout.totalCr > 0) {
         const p = res.crPayout;
         const extras: string[] = [];
+        if ((p.assistBonusCr ?? 0) > 0) extras.push(t('resCrExtraAssist', { v: (p.assistBonusCr ?? 0).toLocaleString() }));
         if (p.driftBonus > 0) extras.push(t('resCrExtraDrift', { v: p.driftBonus.toLocaleString() }));
         if (p.recordBonus > 0) extras.push(t('resCrExtraRecord', { v: p.recordBonus.toLocaleString() }));
         if (p.milestoneBonus > 0) extras.push(t('resCrExtraMilestone', { v: p.milestoneBonus.toLocaleString() }));
-        this.crBannerEl.textContent = t('resCrEarned', {
-          total: p.totalCr.toLocaleString(),
-          race: p.raceCr.toLocaleString(),
-          extra: extras.join(''),
-          bal: p.newBalance.toLocaleString(),
-        });
+        const puristSuffix = p.isPurist ? t('resPuristTag') : '';
+        this.crBannerEl.textContent =
+          t('resCrEarned', {
+            total: p.totalCr.toLocaleString(),
+            race: p.raceCr.toLocaleString(),
+            extra: extras.join(''),
+            bal: p.newBalance.toLocaleString(),
+          }) + puristSuffix;
         this.crBannerEl.classList.remove('hidden');
       } else {
         this.crBannerEl.classList.add('hidden');

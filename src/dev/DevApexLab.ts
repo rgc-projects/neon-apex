@@ -2,7 +2,10 @@ import * as THREE from 'three';
 import { CAR_SPECS } from '../config/cars';
 import { TRACK_CONFIGS } from '../config/tracks';
 import { i18n, t } from '../i18n/i18n';
+import { currencyManager, formatCreditsCompact } from '../progression/CurrencyManager';
 import { evaluateCarPerformance } from '../progression/PerformanceCalculator';
+import { liveProfile } from '../progression/ProfileRepository';
+import { ALL_CAR_IDS } from '../progression/VehicleVisualLoadout';
 import { createVehicleSelectorCard } from '../ui/components/VehicleSelectorCard';
 import { KIT_PRESETS, type TuningMulState } from './PracticeTuning';
 import type { Build } from '../progression/SavedBuilds';
@@ -2201,6 +2204,13 @@ export function mountDevApexLab(host: DevHostContext): () => void {
             <button data-tab="socket" class="dlab-tab ${activeTab === 'socket' ? 'active' : ''}" type="button">${lt('tabSocket')}</button>
             <button data-tab="scene" class="dlab-tab ${activeTab === 'scene' ? 'active' : ''}" type="button">${lt('tabScene')}</button>
           </div>
+          <div id="dlab-econ-bar" style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:5px 8px;border-bottom:1px solid rgba(148,163,184,0.16);background:rgba(15,23,42,0.55);font-size:10.5px;">
+            <span id="dlab-econ-bal" style="color:#fde68a;font-weight:800;margin-right:auto;">💰 ${formatCreditsCompact(currencyManager.getBalance(), i18n.isZh)}</span>
+            <button id="dlab-econ-add100k" class="dlab-btn" type="button" style="padding:2px 6px;font-size:10px;">+10万</button>
+            <button id="dlab-econ-add400k" class="dlab-btn" type="button" style="padding:2px 6px;font-size:10px;">+40万</button>
+            <button id="dlab-econ-buyall" class="dlab-btn" type="button" style="padding:2px 6px;font-size:10px;">🔓 全车</button>
+            <button id="dlab-econ-reset" class="dlab-btn danger" type="button" style="padding:2px 6px;font-size:10px;" title="清空本地存档并刷新，体验 8万 CR 全新商城">🔄 新手档</button>
+          </div>
           <div id="dlab-body" class="dlab-body"></div>
         </aside>
 
@@ -2277,6 +2287,33 @@ export function mountDevApexLab(host: DevHostContext): () => void {
       root.querySelector('#dlab-perf-card')?.classList.toggle('folded', perfCardFolded);
       const btn = root.querySelector('#dlab-perf-toggle');
       if (btn) btn.textContent = perfCardFolded ? '▸' : '▾';
+    });
+
+    const syncEconBal = () => {
+      const el = root.querySelector('#dlab-econ-bal');
+      if (el) el.textContent = `💰 ${formatCreditsCompact(currencyManager.getBalance(), i18n.isZh)}`;
+      renderActiveTab();
+    };
+    root.querySelector('#dlab-econ-add100k')?.addEventListener('click', () => {
+      currencyManager.grantCredits(100_000);
+      syncEconBal();
+    });
+    root.querySelector('#dlab-econ-add400k')?.addEventListener('click', () => {
+      currencyManager.grantCredits(400_000);
+      syncEconBal();
+    });
+    root.querySelector('#dlab-econ-buyall')?.addEventListener('click', () => {
+      if (!liveProfile) return;
+      for (const carId of ALL_CAR_IDS) {
+        if (liveProfile.isCarOwned(carId)) continue;
+        while (currencyManager.getBalance() < 2_000_000) currencyManager.grantCredits(400_000);
+        liveProfile.purchaseCar(carId);
+      }
+      syncEconBal();
+    });
+    root.querySelector('#dlab-econ-reset')?.addEventListener('click', () => {
+      localStorage.clear();
+      window.location.reload();
     });
 
     root.querySelector('#dlab-mode-pg')?.addEventListener('click', () => startProvingGround(undefined, true));

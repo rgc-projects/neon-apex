@@ -4,12 +4,16 @@ import { CAR_SPECS } from '../config/cars';
 import { TRACK_CONFIGS } from '../config/tracks';
 import { i18n, t } from '../i18n/i18n';
 import { ACHIEVEMENTS } from '../progression/AchievementCatalog';
+import { DIFFICULTY_PROFILES } from '../ai/AILoadoutMatcher';
 import { getCarShopEntry } from '../progression/CarShop';
 import { COSMETIC_PACKS, cosmeticManager } from '../progression/CosmeticManager';
-import { currencyManager, formatCredits, formatCreditsCompact } from '../progression/CurrencyManager';
+import { calculateAssistBonus, currencyManager, formatCredits, formatCreditsCompact } from '../progression/CurrencyManager';
 import { masteryManager } from '../progression/MasteryManager';
+import { evaluateCarPerformance, getClassIndex } from '../progression/PerformanceCalculator';
+import { performanceManager } from '../progression/PerformanceManager';
 import { liveProfile } from '../progression/ProfileRepository';
-import type { CarId } from '../progression/VehicleVisualLoadout';
+import { createDefaultLoadout, type CarId } from '../progression/VehicleVisualLoadout';
+import { createDefaultMechanicalLoadout } from '../progression/VehicleMechanicalLoadout';
 import { computeCheckpointTs, computeRouteDistance } from '../race/RaceProgress';
 import { getAllRoutes, getTrackConfigById } from '../race/RaceRoute';
 import { recordsManager, trophyIcon } from '../records/RecordsManager';
@@ -77,6 +81,7 @@ export class MenuUI {
   private readonly trackInfoEl = document.getElementById('track-info')!;
   private readonly showcaseCarName = document.getElementById('showcase-car-name')!;
   private readonly showcaseTrackName = document.getElementById('showcase-track-name')!;
+  private readonly rewardMulPillEl = document.getElementById('menu-reward-mul-pill');
   private readonly launchSubEl = document.getElementById('launch-sub')!;
   private readonly langBtn = document.getElementById('btn-menu-lang')!;
   private readonly settingsBtn = document.getElementById('btn-menu-settings')!;
@@ -153,6 +158,7 @@ export class MenuUI {
   private specStatVals: HTMLElement[] = [];
   private specStatLabels: HTMLElement[] = [];
   private shopProgressEl: HTMLDivElement | null = null;
+  private carRankStripEl: HTMLDivElement | null = null;
 
   private currentMuted = false;
   private currentTouch = false;
@@ -311,7 +317,7 @@ export class MenuUI {
     this.aiButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
         const diff = btn.dataset.ai as AIDifficulty;
-        if (diff === 'rookie' || diff === 'pro' || diff === 'apex') {
+        if (diff === 'rookie' || diff === 'pro' || diff === 'expert' || diff === 'apex') {
           settingsManager.updateControls({ aiDifficulty: diff });
         }
       });
@@ -429,6 +435,10 @@ export class MenuUI {
     });
     cosmeticManager.subscribe(() => {
       this.renderCosmeticBar();
+      this.syncCarSelectionUI();
+    });
+    liveProfile?.onEdit(() => {
+      this.syncCarSelectionUI();
     });
     masteryManager.subscribe(() => {
       this.renderCosmeticBar();
@@ -619,6 +629,24 @@ export class MenuUI {
       } else {
         tag.className = `car-shop-tag ${canBuy ? 'can-buy' : 'locked'}`;
         tag.textContent = `${canBuy ? '🔓' : '🔒'} ${formatCreditsCompact(entry.price, i18n.isZh)}`;
+      }
+      // Dynamic Rank + PI pill (shows real promoted Rank ▲ when upgraded above stock!)
+      const stockEval = evaluateCarPerformance(car, createDefaultLoadout(), createDefaultMechanicalLoadout());
+      const curLoadout = cosmeticManager.getLoadout(car.id);
+      const curMech = performanceManager.getLoadout(car.id, curLoadout);
+      const curEval = evaluateCarPerformance(car, curLoadout, curMech);
+      const promoted = getClassIndex(curEval.carClass) > getClassIndex(stockEval.carClass);
+      const metaEl = btn.querySelector('.vehicle-meta');
+      if (metaEl) {
+        let rankPill = metaEl.querySelector<HTMLElement>('.car-rank-pill');
+        if (!rankPill) {
+          rankPill = document.createElement('span');
+          rankPill.className = 'car-rank-pill';
+          metaEl.appendChild(rankPill);
+        }
+        rankPill.dataset.rank = curEval.carClass;
+        rankPill.classList.toggle('promoted', promoted);
+        rankPill.textContent = `${curEval.carClass} ${curEval.pi}${promoted ? ' ▲' : ''}`;
       }
     });
 
@@ -846,6 +874,7 @@ export class MenuUI {
     this.driftNitroBtn.setAttribute('aria-checked', String(enabled));
     this.driftNitroStateEl.textContent = enabled ? t('stateOn') : t('stateOff');
     this.syncModsTriggerBadge();
+    if (this.routeMetas.length > 0) this.updateSelectionReadout();
   }
 
   public setOverdriveEnabled(enabled: boolean): void {
@@ -854,6 +883,7 @@ export class MenuUI {
     this.overdriveBtn.setAttribute('aria-checked', String(enabled));
     this.overdriveStateEl.textContent = enabled ? t('stateOn') : t('stateOff');
     this.syncModsTriggerBadge();
+    if (this.routeMetas.length > 0) this.updateSelectionReadout();
   }
 
   public setHyperNitroEnabled(enabled: boolean): void {
@@ -862,6 +892,7 @@ export class MenuUI {
     this.hyperNitroBtn.setAttribute('aria-checked', String(enabled));
     this.hyperNitroStateEl.textContent = enabled ? t('stateOn') : t('stateOff');
     this.syncModsTriggerBadge();
+    if (this.routeMetas.length > 0) this.updateSelectionReadout();
   }
 
   private renderCars(): void {
@@ -890,6 +921,7 @@ export class MenuUI {
 
     if (this.specStatFills.length !== 4) {
       this.carSpecsEl.innerHTML = `
+        <div class="car-rank-strip"></div>
         <p class="spec-desc"></p>
         <div class="car-shop-progress hidden"></div>
         ${this.statBarHtml(t('statSpeed'), 0)}
@@ -897,6 +929,7 @@ export class MenuUI {
         ${this.statBarHtml(t('statDrift'), 0)}
         ${this.statBarHtml(t('statNitro'), 0)}
       `;
+      this.carRankStripEl = this.carSpecsEl.querySelector<HTMLDivElement>('.car-rank-strip');
       this.specDescEl = this.carSpecsEl.querySelector<HTMLParagraphElement>('.spec-desc');
       this.shopProgressEl = this.carSpecsEl.querySelector<HTMLDivElement>('.car-shop-progress');
       this.specStatLabels = Array.from(this.carSpecsEl.querySelectorAll<HTMLElement>('.stat-label'));
@@ -989,10 +1022,36 @@ export class MenuUI {
     });
 
     const c = CAR_SPECS[this.selectedCar];
+    const stockEval = evaluateCarPerformance(c, createDefaultLoadout(), createDefaultMechanicalLoadout());
+    const curLoadout = cosmeticManager.getLoadout(c.id);
+    const curMech = performanceManager.getLoadout(c.id, curLoadout);
+    const curEval = evaluateCarPerformance(c, curLoadout, curMech);
+
+    if (this.carRankStripEl) {
+      const upgraded = curEval.pi !== stockEval.pi || curEval.carClass !== stockEval.carClass;
+      const maxKmh = Math.round(curEval.effectiveSpec.maxSpeed * 3.6);
+      const label = upgraded
+        ? t('rankPromoted', {
+            from: `${stockEval.carClass} ${stockEval.pi}`,
+            to: `${curEval.carClass} ${curEval.pi}`,
+          })
+        : t('rankStockPi', { cls: curEval.carClass, pi: curEval.pi });
+      this.carRankStripEl.innerHTML = `
+        <span class="car-rank-pill lg" data-rank="${curEval.carClass}">${curEval.carClass} ${curEval.pi}</span>
+        <span class="car-rank-strip-meta">${label}</span>
+        <span class="car-rank-strip-kmh mono">${maxKmh} km/h</span>
+      `;
+    }
+
     if (this.specDescEl) {
       this.specDescEl.textContent = i18n.getCarDesc(c);
     }
-    const vals = [c.stats.speed, c.stats.accel, c.stats.drift, c.stats.nitro];
+    const vals = [
+      Math.round(curEval.ratings.speed),
+      Math.round(curEval.ratings.accel),
+      Math.round(curEval.ratings.drift),
+      Math.round(curEval.ratings.nitro),
+    ];
     vals.forEach((val, i) => {
       if (this.specStatFills[i]) this.specStatFills[i].style.width = `${val}%`;
       if (this.specStatVals[i]) this.specStatVals[i].textContent = String(val);
@@ -1419,8 +1478,19 @@ export class MenuUI {
     const cur = settingsManager.settings.controls.aiDifficulty ?? 'pro';
     this.aiButtons.forEach((btn) => {
       const val = btn.dataset.ai as AIDifficulty;
-      btn.textContent = val === 'rookie' ? t('aiRookie') : val === 'apex' ? t('aiApex') : t('aiPro');
+      btn.textContent =
+        val === 'rookie'
+          ? t('aiRookie')
+          : val === 'expert'
+            ? t('aiExpert')
+            : val === 'apex'
+              ? t('aiApex')
+              : t('aiPro');
       btn.classList.toggle('active', val === cur);
+      const prof = DIFFICULTY_PROFILES[val];
+      if (prof) {
+        btn.title = `${t('diffRecPi', { cls: prof.recommendedRank, pi: prof.recommendedPi })} · CR ×${prof.crMultiplier.toFixed(2)}`;
+      }
     });
   }
 
@@ -1432,10 +1502,48 @@ export class MenuUI {
     const trackTitle = this.getRouteTitle(meta);
 
     const aiDiff = settingsManager.settings.controls.aiDifficulty ?? 'pro';
-    const aiLabel = aiDiff === 'rookie' ? t('aiRookie') : aiDiff === 'apex' ? t('aiApex') : t('aiPro');
+    const aiLabel =
+      aiDiff === 'rookie'
+        ? t('aiRookie')
+        : aiDiff === 'expert'
+          ? t('aiExpert')
+          : aiDiff === 'apex'
+            ? t('aiApex')
+            : t('aiPro');
 
-    this.showcaseCarName.textContent = `${car.name} · ${i18n.getCarArchetype(car)}`;
+    const curLoadout = cosmeticManager.getLoadout(car.id);
+    const curMech = performanceManager.getLoadout(car.id, curLoadout);
+    const curEval = evaluateCarPerformance(car, curLoadout, curMech);
+    this.showcaseCarName.textContent = `${car.name} · ${curEval.carClass} ${curEval.pi}`;
     this.showcaseTrackName.textContent = trackTitle;
+
+    if (this.rewardMulPillEl) {
+      const diffProf = DIFFICULTY_PROFILES[aiDiff] ?? DIFFICULTY_PROFILES.pro;
+      const arcadeMods = this.currentDriftNitro || this.currentOverdrive || this.currentHyperNitro;
+      const assist = calculateAssistBonus({
+        steeringAssist: settingsManager.settings.controls.steeringAssist,
+        speedAssist: Boolean(settingsManager.settings.controls.speedAssist),
+        autoThrottle: Boolean(settingsManager.settings.controls.autoThrottle),
+        isTouchActive: this.currentTouch,
+        arcadeModsActive: arcadeMods,
+      });
+      const baseMul = meta.route.mode === 'race' ? diffProf.crMultiplier : 1.0;
+      const totalMul = Math.min(1.65, baseMul * assist.multiplier);
+      const extraTag = arcadeMods
+        ? ` · ${t('arcadeBadge')}`
+        : assist.isPurist
+          ? ` · ${t('puristBadge')}`
+          : assist.bonusPct > 0
+            ? ` (+${assist.bonusPct}%)`
+            : '';
+      this.rewardMulPillEl.textContent = `${t('rewardMulPreview', { mul: totalMul.toFixed(2) })}${extraTag}`;
+      this.rewardMulPillEl.classList.toggle('purist', assist.isPurist);
+      this.rewardMulPillEl.classList.toggle('arcade', arcadeMods);
+      this.rewardMulPillEl.title = t('diffRecPi', {
+        cls: diffProf.recommendedRank,
+        pi: diffProf.recommendedPi,
+      });
+    }
 
     const owned = liveProfile ? liveProfile.isCarOwned(car.id) : true;
     if (!owned) {
