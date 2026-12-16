@@ -37,6 +37,7 @@ export interface MenuCallbacks {
   onToggleHyperNitro: () => boolean;
   onOpenSettings: () => void;
   onOpenGarage?: () => void;
+  onOpenDealership?: (initialCarIndex?: number) => void;
   onCarPurchased?: (carId: CarId) => void;
   onToggleLang: () => void;
   onNotify?: (msg: string) => void;
@@ -68,6 +69,20 @@ export class MenuUI {
   private readonly carSpecsEl = document.getElementById('car-specs')!;
   private readonly cosmeticBarEl = document.getElementById('cosmetic-bar');
   private readonly openGarageBtn = document.getElementById('btn-open-garage');
+  private readonly openDealerBtn = document.getElementById('btn-open-dealer');
+  private readonly hubGarageBtn = document.getElementById('btn-hub-garage');
+  private readonly hubGarageSubEl = document.getElementById('hub-garage-sub');
+  private readonly hubDealerDotEl = document.getElementById('hub-dealer-dot');
+  private readonly hubAchSubEl = document.getElementById('hub-ach-sub');
+  private readonly hubActiveCarCard = document.getElementById('hub-active-car-card');
+  private readonly hubCarRankEl = document.getElementById('hub-car-rank');
+  private readonly hubCarSubEl = document.getElementById('hub-car-sub');
+  private readonly hubCarMasteryEl = document.getElementById('hub-car-mastery');
+  private readonly garageDrawerEl = document.getElementById('my-garage-drawer');
+  private readonly garageDrawerCountEl = document.getElementById('hub-drawer-count');
+  private readonly closeGarageDrawerBtn = document.getElementById('btn-close-garage-drawer');
+  private readonly drawerCustomizeBtn = document.getElementById('btn-drawer-customize');
+  private readonly drawerDealerBtn = document.getElementById('btn-drawer-dealer');
   private readonly menuAchPillEl = document.getElementById('menu-ach-pill');
   private readonly menuCrPillEl = document.getElementById('menu-cr-pill');
   private readonly carShopModal = document.getElementById('car-shop-modal');
@@ -77,8 +92,8 @@ export class MenuUI {
   private readonly carShopConfirmBtn = document.getElementById('btn-car-shop-confirm') as HTMLButtonElement | null;
   private readonly achievementsModal = new AchievementsModal();
   private pendingBuyCarId: CarId | null = null;
-  private readonly trackListEl = document.getElementById('track-cards')!;
-  private readonly trackInfoEl = document.getElementById('track-info')!;
+  private readonly trackListEl = document.getElementById('track-cards');
+  private readonly trackInfoEl = document.getElementById('track-info');
   private readonly showcaseCarName = document.getElementById('showcase-car-name')!;
   private readonly showcaseTrackName = document.getElementById('showcase-track-name')!;
   private readonly rewardMulPillEl = document.getElementById('menu-reward-mul-pill');
@@ -103,10 +118,6 @@ export class MenuUI {
   private readonly closeControlsBtn = document.getElementById('btn-close-controls')!;
   private readonly startBtn = document.getElementById('btn-start-race')!;
   private readonly launchTextEl = document.querySelector<HTMLElement>('#btn-start-race .launch-text')!;
-  private readonly tabCarsBtn = document.getElementById('tab-cars')!;
-  private readonly tabTracksBtn = document.getElementById('tab-tracks')!;
-  private readonly panelCars = document.getElementById('menu-panel-cars')!;
-  private readonly panelTracks = document.getElementById('menu-panel-tracks')!;
   private readonly lapSelectorEl = document.getElementById('lap-selector');
   private readonly aiSelectorEl = document.getElementById('ai-diff-selector');
   private readonly lapButtons = Array.from(
@@ -133,7 +144,7 @@ export class MenuUI {
   private readonly heroBlueprintBox = document.getElementById('hero-blueprint-box')!;
   private readonly heroSvgEl = document.getElementById('hero-track-svg')!;
   private readonly heroQuickChipsEl = document.getElementById('hero-quick-chips')!;
-  private readonly sidebarCatTabsEl = document.getElementById('sidebar-cat-tabs')!;
+  private readonly sidebarCatTabsEl = document.getElementById('sidebar-cat-tabs');
 
   private readonly catalogModal = document.getElementById('circuit-catalog-modal')!;
   private readonly closeCatalogBtn = document.getElementById('btn-close-catalog')!;
@@ -266,8 +277,10 @@ export class MenuUI {
       this.syncCarShopStates();
     };
     const syncAchPill = (): void => {
-      if (this.menuAchPillEl) {
-        const done = liveProfile?.getUnlockedAchievements().size ?? 0;
+      const done = liveProfile?.getUnlockedAchievements().size ?? 0;
+      if (this.hubAchSubEl) {
+        this.hubAchSubEl.textContent = `${done}/${ACHIEVEMENTS.length}`;
+      } else if (this.menuAchPillEl) {
         this.menuAchPillEl.textContent = `🎖 ${done}/${ACHIEVEMENTS.length}`;
       }
     };
@@ -284,7 +297,35 @@ export class MenuUI {
 
     this.menuAchPillEl?.addEventListener('click', () => {
       this.setModsPopoverOpen(false);
+      this.setGarageDrawerOpen(false);
       this.achievementsModal.open();
+    });
+    this.menuCrPillEl?.addEventListener('click', () => {
+      this.setModsPopoverOpen(false);
+      this.setGarageDrawerOpen(false);
+      this.callbacks.onOpenDealership?.();
+    });
+    this.openDealerBtn?.addEventListener('click', () => {
+      this.setModsPopoverOpen(false);
+      this.setGarageDrawerOpen(false);
+      this.callbacks.onOpenDealership?.();
+    });
+    this.hubGarageBtn?.addEventListener('click', () => {
+      this.setModsPopoverOpen(false);
+      this.toggleGarageDrawer();
+    });
+    this.hubActiveCarCard?.addEventListener('click', () => {
+      this.setModsPopoverOpen(false);
+      this.toggleGarageDrawer();
+    });
+    this.closeGarageDrawerBtn?.addEventListener('click', () => this.setGarageDrawerOpen(false));
+    this.drawerCustomizeBtn?.addEventListener('click', () => {
+      this.setGarageDrawerOpen(false);
+      this.callbacks.onOpenGarage?.();
+    });
+    this.drawerDealerBtn?.addEventListener('click', () => {
+      this.setGarageDrawerOpen(false);
+      this.callbacks.onOpenDealership?.();
     });
     this.carShopCloseBtn?.addEventListener('click', () => this.closeCarShopModal());
     this.carShopCancelBtn?.addEventListener('click', () => this.closeCarShopModal());
@@ -299,7 +340,10 @@ export class MenuUI {
     this.quickPlayBtn?.addEventListener('click', () => this.pickQuickRace());
     this.unconqueredBtn?.addEventListener('click', () => this.pickUnconqueredRoute());
     this.openGarageBtn?.classList.remove('hidden');
-    this.openGarageBtn?.addEventListener('click', () => this.callbacks.onOpenGarage?.());
+    this.openGarageBtn?.addEventListener('click', () => {
+      this.setGarageDrawerOpen(false);
+      this.callbacks.onOpenGarage?.();
+    });
 
     // Lap selection
     this.lapButtons.forEach((btn) => {
@@ -411,16 +455,6 @@ export class MenuUI {
     this.controlsModal.addEventListener('click', (e) => {
       if (e.target === this.controlsModal) this.controlsModal.classList.add('hidden');
     });
-
-    // Mobile portrait tab switch (Car Selection <-> Track Selection)
-    const setMobileTab = (tab: 'cars' | 'tracks') => {
-      this.tabCarsBtn.classList.toggle('active', tab === 'cars');
-      this.tabTracksBtn.classList.toggle('active', tab === 'tracks');
-      this.panelCars.classList.toggle('mob-tab-active', tab === 'cars');
-      this.panelTracks.classList.toggle('mob-tab-active', tab === 'tracks');
-    };
-    this.tabCarsBtn.addEventListener('click', () => setMobileTab('cars'));
-    this.tabTracksBtn.addEventListener('click', () => setMobileTab('tracks'));
 
     // React seamlessly whenever language, records, cosmetics, or AI difficulty change!
     i18n.subscribe(() => {
@@ -540,6 +574,10 @@ export class MenuUI {
       this.achievementsModal.close();
       return true;
     }
+    if (this.garageDrawerEl && !this.garageDrawerEl.classList.contains('hidden')) {
+      this.setGarageDrawerOpen(false);
+      return true;
+    }
     if (!this.catalogModal.classList.contains('hidden')) {
       this.closeCatalog();
       return true;
@@ -549,6 +587,23 @@ export class MenuUI {
       return true;
     }
     return false;
+  }
+
+  private setGarageDrawerOpen(open: boolean): void {
+    if (!this.garageDrawerEl) return;
+    this.garageDrawerEl.classList.toggle('hidden', !open);
+    this.hubGarageBtn?.classList.toggle('active', open);
+    this.hubActiveCarCard?.classList.toggle('open', open);
+    if (open) {
+      this.syncCarShopStates();
+      this.carListEl.querySelector('.selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }
+
+  private toggleGarageDrawer(): void {
+    if (!this.garageDrawerEl) return;
+    const willOpen = this.garageDrawerEl.classList.contains('hidden');
+    this.setGarageDrawerOpen(willOpen);
   }
 
   public openCarShopModal(carId: string): void {
@@ -610,13 +665,19 @@ export class MenuUI {
 
   private syncCarShopStates(): void {
     const balance = currencyManager.getBalance();
+    let ownedCount = 0;
+    let canBuyAnyUnowned = false;
     this.carCardButtons.forEach((btn, idx) => {
       const car = CAR_SPECS[idx];
       const entry = getCarShopEntry(car.id);
       const owned = liveProfile ? liveProfile.isCarOwned(car.id) : true;
       const canBuy = !owned && balance >= entry.price;
+      if (owned) ownedCount++;
+      if (canBuy) canBuyAnyUnowned = true;
       btn.classList.toggle('car-locked', !owned);
       btn.classList.toggle('car-can-buy', canBuy);
+      // Inside My Garage Drawer, show owned cars cleanly (unowned cars live in Dedicated Dealership!)
+      btn.classList.toggle('hidden', Boolean(this.garageDrawerEl) && !owned);
       let tag = btn.querySelector<HTMLElement>('.car-shop-tag');
       if (!tag) {
         tag = document.createElement('span');
@@ -649,6 +710,16 @@ export class MenuUI {
         rankPill.textContent = `${curEval.carClass} ${curEval.pi}${promoted ? ' ▲' : ''}`;
       }
     });
+
+    if (this.hubGarageSubEl) {
+      this.hubGarageSubEl.textContent = `${ownedCount}/${CAR_SPECS.length}`;
+    }
+    if (this.garageDrawerCountEl) {
+      this.garageDrawerCountEl.textContent = `${ownedCount} / ${CAR_SPECS.length}`;
+    }
+    if (this.hubDealerDotEl) {
+      this.hubDealerDotEl.classList.toggle('hidden', !canBuyAnyUnowned);
+    }
 
     if (this.shopProgressEl) {
       const car = CAR_SPECS[this.selectedCar];
@@ -709,8 +780,10 @@ export class MenuUI {
       this.menuCrPillEl.textContent = `💰 ${formatCreditsCompact(bal, i18n.isZh)}`;
       this.menuCrPillEl.title = formatCredits(bal);
     }
-    if (this.menuAchPillEl) {
-      const done = liveProfile?.getUnlockedAchievements().size ?? 0;
+    const done = liveProfile?.getUnlockedAchievements().size ?? 0;
+    if (this.hubAchSubEl) {
+      this.hubAchSubEl.textContent = `${done}/${ACHIEVEMENTS.length}`;
+    } else if (this.menuAchPillEl) {
       this.menuAchPillEl.textContent = `🎖 ${done}/${ACHIEVEMENTS.length}`;
     }
     this.renderCars();
@@ -841,6 +914,7 @@ export class MenuUI {
     this.root.classList.toggle('active', visible);
     if (!visible) {
       this.setModsPopoverOpen(false);
+      this.setGarageDrawerOpen(false);
       this.closeCarShopModal();
       this.achievementsModal.close();
       this.controlsModal.classList.add('hidden');
@@ -1043,6 +1117,22 @@ export class MenuUI {
       `;
     }
 
+    // Sync top-left AAA Active Car Card
+    const maxKmh = Math.round(curEval.effectiveSpec.maxSpeed * 3.6);
+    const promoted = getClassIndex(curEval.carClass) > getClassIndex(stockEval.carClass);
+    const mInfo = masteryManager.getCarLevelInfo(c.id);
+    if (this.hubCarRankEl) {
+      this.hubCarRankEl.dataset.rank = curEval.carClass;
+      this.hubCarRankEl.classList.toggle('promoted', promoted);
+      this.hubCarRankEl.textContent = `${curEval.carClass} ${curEval.pi}${promoted ? ' ▲' : ''}`;
+    }
+    if (this.hubCarSubEl) {
+      this.hubCarSubEl.textContent = `${i18n.getCarArchetype(c)} · ${maxKmh} km/h`;
+    }
+    if (this.hubCarMasteryEl) {
+      this.hubCarMasteryEl.textContent = `★ Lv.${mInfo.level} ${i18n.isZh ? mInfo.titleZh : mInfo.titleEn}`;
+    }
+
     if (this.specDescEl) {
       this.specDescEl.textContent = i18n.getCarDesc(c);
     }
@@ -1191,13 +1281,16 @@ export class MenuUI {
             <span class="meta-pill">${t('maxBankLabel', { deg: tr.maxBankDeg })}</span>
           `;
 
-    this.trackInfoEl.innerHTML = `
-      <div class="track-desc-clamp">${this.getRouteDesc(meta)}</div>
-      <div class="track-meta-pills">${extraPills}</div>
-    `;
+    if (this.trackInfoEl) {
+      this.trackInfoEl.innerHTML = `
+        <div class="track-desc-clamp">${this.getRouteDesc(meta)}</div>
+        <div class="track-meta-pills">${extraPills}</div>
+      `;
+    }
   }
 
   private renderSidebarCategoryTabs(): void {
+    if (!this.sidebarCatTabsEl) return;
     const defs: { id: TrackCategory; label: string }[] = [
       { id: 'all', label: t('catAll') },
       { id: 'sector', label: t('catSector') },
@@ -1226,6 +1319,7 @@ export class MenuUI {
   }
 
   private renderSidebarList(scrollSelected: boolean): void {
+    if (!this.trackListEl) return;
     this.trackListEl.innerHTML = '';
     const filtered = this.routeMetas.filter((m) => this.matchesCategory(m, this.sidebarCategory));
 
@@ -1514,7 +1608,7 @@ export class MenuUI {
     const curLoadout = cosmeticManager.getLoadout(car.id);
     const curMech = performanceManager.getLoadout(car.id, curLoadout);
     const curEval = evaluateCarPerformance(car, curLoadout, curMech);
-    this.showcaseCarName.textContent = `${car.name} · ${curEval.carClass} ${curEval.pi}`;
+    this.showcaseCarName.textContent = car.name;
     this.showcaseTrackName.textContent = trackTitle;
 
     if (this.rewardMulPillEl) {

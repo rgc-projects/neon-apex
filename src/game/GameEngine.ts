@@ -50,6 +50,7 @@ import { buildMatchedAIGrid } from '../ai/AILoadoutMatcher';
 import { CameraController } from '../camera/CameraController';
 import { AudioEngine } from '../audio/AudioEngine';
 import { HUD } from '../ui/HUD';
+import { DealershipUI } from '../ui/DealershipUI';
 import { GarageUI } from '../ui/GarageUI';
 import { MenuUI } from '../ui/MenuUI';
 import { ResultsUI } from '../ui/ResultsUI';
@@ -105,6 +106,7 @@ export class GameEngine {
   private readonly speedLines: SpeedLinesOverlay;
   private readonly hud = new HUD();
   private readonly menuUI: MenuUI;
+  private readonly dealershipUI?: DealershipUI;
   private readonly garageUI?: GarageUI;
   private readonly settingsUI: SettingsUI;
   private readonly hudLayoutEditor: HudLayoutEditor;
@@ -490,7 +492,13 @@ export class GameEngine {
       },
       onOpenGarage: () => {
         this.audio.unlock();
+        this.dealershipUI?.close(false);
         this.garageUI?.open();
+      },
+      onOpenDealership: () => {
+        this.audio.unlock();
+        this.garageUI?.close();
+        this.dealershipUI?.open();
       },
       onCarPurchased: () => {
         this.audio.unlock();
@@ -502,6 +510,97 @@ export class GameEngine {
       onToggleLang: () => {
         this.audio.unlock();
         i18n.toggleLang();
+      },
+    });
+
+    this.dealershipUI = new DealershipUI({
+      getSelectedCarIndex: () => this.selectedCarIndex,
+      onPreviewCar: (idx) => {
+        this.audio.unlock();
+        this.selectedCarIndex = idx;
+        this.rebuildShowcaseCar();
+        this.revSelectedCar();
+        this.showcaseRevTimer = 0.36;
+        this.showcaseCar?.triggerBackfire(0.28);
+      },
+      onSelectOwnedCarAndClose: (idx) => {
+        this.audio.unlock();
+        this.selectedCarIndex = idx;
+        cosmeticManager.setActiveCarId(CAR_SPECS[idx].id);
+        this.menuUI.selectCarExternal(idx);
+        this.rebuildShowcaseCar();
+        this.garageUI?.syncExternalCarChange();
+        this.revSelectedCar();
+        this.showcaseRevTimer = 0.44;
+        this.showcaseCar?.triggerBackfire(0.32);
+      },
+      onRequestBuyCar: (carId) => {
+        this.audio.unlock();
+        this.menuUI.openCarShopModal(carId);
+      },
+      onOpenGarageForCar: (idx) => {
+        this.audio.unlock();
+        this.selectedCarIndex = idx;
+        cosmeticManager.setActiveCarId(CAR_SPECS[idx].id);
+        this.menuUI.selectCarExternal(idx);
+        this.rebuildShowcaseCar();
+        this.garageUI?.open();
+      },
+      onRevPreview: () => {
+        this.audio.unlock();
+        this.revSelectedCar();
+        this.showcaseRevTimer = 0.52;
+        this.showcaseCar?.triggerBackfire(0.42);
+        if (this.showcaseCar) {
+          this.particles.emitCarBackfire(this.showcaseCar, getCarSignature(this.showcaseCar.spec).vfx.backfireHex);
+        }
+      },
+      onTestDrive: (idx) => {
+        if (this.state !== 'MENU') return;
+        this.audio.unlock();
+        this.selectedCarIndex = idx;
+        const spec = CAR_SPECS[idx];
+        const visual = cosmeticManager.getLoadout(spec.id);
+        const mech = performanceManager.getLoadout(spec.id, visual);
+        const prevRoute = this.selectedRoute;
+        this.dealershipUI?.close(false);
+        this.garageDriveDraft = {
+          route: prevRoute,
+          visual,
+          mech,
+          restore: () => {
+            this.dealershipUI?.open(idx);
+          },
+        };
+        this.startRace({ mode: 'garage-test', recordEligible: false, progressionEligible: false, ghostWriteEligible: false });
+        document.body.classList.add('garage-driving');
+        const bar = document.createElement('div');
+        bar.id = 'garage-drive-bar';
+        const button = (id: string, text: string, action: () => void) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.id = id;
+          btn.textContent = text;
+          btn.addEventListener('click', action);
+          bar.append(btn);
+        };
+        button('drive-back', t('driveBack'), () => this.enterMenu());
+        button('drive-nitro', t('driveNitro'), () => { if (this.playerRacer) this.playerRacer.nitro = 100; });
+        button('drive-reset', t('driveReset'), () => this.restartRace());
+        document.getElementById('app')!.append(bar);
+      },
+      onOpenChange: (open) => {
+        this.menuUI.setVisible(!open);
+        this.frameGarage(false);
+        if (open) {
+          this.showroomStage.setMode('bay');
+          if (this.showcaseCar) this.showcaseCar.root.rotation.y = 0.35;
+        } else if (!this.garageUI?.isOpen() && !(import.meta.env.DEV && document.body.classList.contains('devlab-open'))) {
+          this.showroomStage.setMode('track');
+        }
+      },
+      onNotify: (msg) => {
+        this.hud.pushCallout(msg, 'cyan');
       },
     });
 
@@ -643,6 +742,7 @@ export class GameEngine {
           return;
         }
         this.garageUI?.close();
+    this.dealershipUI?.close(false);
         this.menuUI.openCarShopModal(carId);
       },
       onAchievementsUnlocked: (list) => {
@@ -1088,6 +1188,12 @@ export class GameEngine {
     }
     if (this.garageUI?.isOpen()) {
       this.garageUI.close();
+      return true;
+    }
+    if (this.dealershipUI?.isOpen()) {
+      if (!this.menuUI.closeOpenModal()) {
+        this.dealershipUI.close(true);
+      }
       return true;
     }
     if (this.state === 'MENU') {
@@ -1749,6 +1855,7 @@ export class GameEngine {
     this.assistTaintedDuringRun = false;
     this.settlementId = 'run_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,10);
     this.garageUI?.close();
+    this.dealershipUI?.close(false);
     this.cameraController.camera.clearViewOffset();
     this.showroomStage.setMode('track');
     document.body.classList.add('in-race');
@@ -2114,6 +2221,10 @@ export class GameEngine {
           this.settingsUI.close();
         } else if (this.garageUI?.isOpen()) {
           this.garageUI.close();
+        } else if (this.dealershipUI?.isOpen()) {
+          if (!this.menuUI.closeOpenModal()) {
+            this.dealershipUI.close(true);
+          }
         } else if (this.state === 'MENU') {
           this.menuUI.closeOpenModal();
         } else if (this.state === 'RACING' || this.state === 'PAUSED') {
@@ -2137,7 +2248,7 @@ export class GameEngine {
 
   private bindMenuShowroomDrag(canvas: HTMLCanvasElement): void {
     const points = new Map<number, { x: number; y: number }>();
-    const detail = () => this.garageUI?.isOpen() || (import.meta.env.DEV && document.body.classList.contains('devlab-open'));
+    const detail = () => this.garageUI?.isOpen() || this.dealershipUI?.isOpen() || (import.meta.env.DEV && document.body.classList.contains('devlab-open'));
     const span = () => {
       const [a, b] = points.values();
       return Math.hypot(a.x - b.x, a.y - b.y);
@@ -2249,8 +2360,13 @@ export class GameEngine {
   private frameGarage(open: boolean): void {
     const cam = this.cameraController.camera;
     const width = window.innerWidth, height = window.innerHeight;
+    const dealerOpen = !!this.dealershipUI?.isOpen();
     if (width <= 760 && height > width && this.state === 'MENU') {
-      cam.setViewOffset(width, height, 0, height * (open ? .105 : .27), width, height);
+      cam.setViewOffset(width, height, 0, height * (open ? .105 : dealerOpen ? .21 : .24), width, height);
+    } else if (dealerOpen && !open) {
+      const xShift = width <= 960 ? 108 : 148;
+      const yShift = height <= 540 ? 18 : 26;
+      cam.setViewOffset(width, height, xShift, yShift, width, height);
     } else if (!open) cam.clearViewOffset();
     else {
       const stage = document.querySelector('.garage-stage-top')!.getBoundingClientRect();
@@ -2389,7 +2505,7 @@ export class GameEngine {
         }
         this.exhaustPreviewTimer = next;
       }
-      if (this.garageUI?.isOpen()) this.particles.update(dt);
+      if (this.garageUI?.isOpen() || this.dealershipUI?.isOpen()) this.particles.update(dt);
     }
     this.cameraController.updateMenuShowcase(dt, this.showcaseOrigin, this.showcaseGroup.quaternion);
     this.speedLines.update(dt, 0, false, false, false, false);

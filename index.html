@@ -48,76 +48,129 @@
     <!-- Live FPS / Frame-Time Telemetry Badge -->
     <div id="fps-badge" class="fps-badge hidden mono">60 FPS · 16.6ms</div>
 
-    <!-- Main Menu Overlay -->
-    <div id="menu-overlay" class="overlay active">
-      <header class="menu-header">
+    <!-- Main Menu Overlay — AAA 3D Showroom Hub -->
+    <div id="menu-overlay" class="overlay active hub-menu-overlay">
+      <header class="menu-header hub-header">
         <div class="brand-lockup">
-          <div class="brand-tag-row">
-            <div class="brand-tag" data-i18n="brandTag">未来街机大奖赛 · 2099</div>
-            <span id="track-trophy-pill" class="track-trophy-pill" title="Gold Trophies">🏆 0/11</span>
-            <button id="menu-ach-pill" class="menu-ach-pill" type="button" data-i18n-title="achPillTitle" title="查看成就与奖励（共 18 项）">🎖 0/18</button>
-            <span id="menu-cr-pill" class="menu-cr-pill" title="Credits">💰 80,000 CR</span>
-          </div>
+          <div class="brand-tag" data-i18n="brandTag">未来街机大奖赛 · 2099</div>
           <h1 class="brand-title">NEON<span>APEX</span></h1>
         </div>
-        <div class="header-actions">
+        <div class="header-actions hub-header-right">
+          <span id="track-trophy-pill" class="track-trophy-pill" title="Gold Trophies">🏆 0/11</span>
+          <button id="menu-cr-pill" class="menu-cr-pill menu-cr-btn" type="button" title="Credits">💰 80,000 CR</button>
           <button id="tap-account" type="button" hidden></button>
-          <button id="btn-menu-lang" class="cyber-icon-btn lang-toggle-btn" type="button" data-i18n-title="btnLangTitle" title="切换语言 / Switch to English">
-            <span class="icon">🌐</span>
-            <span class="label" data-i18n="btnLang">EN</span>
-          </button>
           <button id="btn-menu-settings" class="cyber-icon-btn settings-trigger-btn" type="button" data-i18n-title="btnSettingsTitle" title="画质、操控、音频与语言设置">
             <span class="icon">⚙</span>
             <span class="label" data-i18n="btnSettings">设置</span>
           </button>
-          <button id="btn-menu-fullscreen" class="cyber-icon-btn" type="button" data-i18n-title="btnFullscreenTitle" title="进入 / 退出全屏模式">
-            <span class="icon">⛶</span>
-            <span class="label" data-i18n="btnFullscreen">全屏</span>
-          </button>
-          <button id="btn-menu-touch" class="cyber-icon-btn" type="button" data-i18n-title="btnTouchTitle" title="开启 / 关闭触屏按键">
-            <span class="icon">📱</span>
-            <span class="label" data-i18n="btnTouchOff">触屏: 关</span>
-          </button>
-          <button id="btn-menu-audio" class="cyber-icon-btn" type="button" data-i18n-title="btnAudioTitle" title="切换静音 (M)">
-            <span class="icon">🔊</span>
-            <span class="label" data-i18n="btnAudioOn">声音: 开</span>
-          </button>
-          <button id="btn-menu-controls" class="cyber-icon-btn" type="button" data-i18n-title="btnControlsTitle" title="驾驶技巧与操作指南">
-            <span class="icon">⌨</span>
-            <span class="label" data-i18n="btnControls">指南</span>
-          </button>
         </div>
       </header>
 
-      <div class="menu-body">
-        <!-- Mobile Portrait Compact Tab Switcher -->
-        <div id="mobile-menu-tabs" class="mobile-menu-tabs">
-          <button id="tab-cars" class="mob-tab active" type="button" data-i18n="mobTabCars">🏎 选择超跑</button>
-          <button id="tab-tracks" class="mob-tab" type="button" data-i18n="mobTabTracks">🏁 选择赛道</button>
-        </div>
+      <div class="menu-body hub-body">
+        <!-- Top-Left Minimal Active Vehicle Badge (click to open My Garage Drawer) -->
+        <button id="hub-active-car-card" class="hub-active-car-card glass-panel" type="button">
+          <div class="hub-car-head">
+            <span id="showcase-car-name" class="hub-car-name">APEX-V12</span>
+            <span id="hub-car-rank" class="car-rank-pill lg" data-rank="A">A 762</span>
+          </div>
+          <div class="hub-car-meta">
+            <span id="hub-car-sub">均衡型 · 360 km/h</span>
+            <span id="hub-car-mastery" class="hub-car-mastery">★ Lv.1</span>
+          </div>
+          <div class="hub-car-hint" data-i18n="hubClickToSwitch">点击换车</div>
+        </button>
 
-        <!-- Left Panel: Car Selection -->
-        <section id="menu-panel-cars" class="glass-panel panel-left mob-tab-active">
-          <div class="panel-heading">
-            <span class="accent-bar"></span>
-            <h2 data-i18n="panelCarsTitle">选择超跑</h2>
-            <button id="btn-open-garage" class="catalog-trigger-btn garage-trigger-btn" type="button" data-i18n-title="btnCustomizeCarTitle">
-              <span>🎨 <span data-i18n="btnCustomizeCar">改装</span></span>
+        <!-- Bottom-Left Hub Navigation Dock -->
+        <section id="hub-left-dock" class="hub-left-dock">
+          <nav class="hub-nav-grid" aria-label="Showroom Hub Navigation">
+            <button id="btn-hub-garage" class="hub-nav-tile" type="button">
+              <span class="hub-nav-ico">🏎</span>
+              <span class="hub-nav-txt">
+                <b data-i18n="hubNavGarage">车库</b>
+                <small id="hub-garage-sub">1/5</small>
+              </span>
+            </button>
+            <button id="btn-open-dealer" class="hub-nav-tile dealer-tile" type="button">
+              <span class="hub-nav-ico">🛒</span>
+              <span class="hub-nav-txt">
+                <b data-i18n="hubNavDealer">车行</b>
+                <small id="hub-dealer-sub" data-i18n="dealerTitle">超跑车行</small>
+              </span>
+              <span id="hub-dealer-dot" class="hub-notify-dot hidden" aria-hidden="true"></span>
+            </button>
+            <button id="btn-open-garage" class="hub-nav-tile" type="button" data-i18n-title="btnCustomizeCarTitle">
+              <span class="hub-nav-ico">🎨</span>
+              <span class="hub-nav-txt">
+                <b data-i18n="hubNavCustomize">改装</b>
+                <small data-i18n="garageModePerf">性能</small>
+              </span>
+            </button>
+            <button id="menu-ach-pill" class="hub-nav-tile ach-tile" type="button" data-i18n-title="achPillTitle">
+              <span class="hub-nav-ico">🎖</span>
+              <span class="hub-nav-txt">
+                <b data-i18n="hubNavAchievements">成就</b>
+                <small id="hub-ach-sub">0/18</small>
+              </span>
+            </button>
+          </nav>
+
+          <!-- Low-profile secondary utility controls -->
+          <div class="hub-util-row">
+            <button id="btn-menu-audio" class="hub-util-btn" type="button" data-i18n-title="btnAudioTitle" title="切换静音 (M)">
+              <span class="icon">🔊</span>
+              <span class="label" data-i18n="btnAudioOn">声音: 开</span>
+            </button>
+            <button id="btn-menu-controls" class="hub-util-btn" type="button" data-i18n-title="btnControlsTitle" title="驾驶技巧与操作指南">
+              <span class="icon">⌨</span>
+              <span class="label" data-i18n="btnControls">指南</span>
+            </button>
+            <button id="btn-menu-lang" class="hub-util-btn" type="button" data-i18n-title="btnLangTitle" title="切换语言 / Switch to English">
+              <span class="icon">🌐</span>
+              <span class="label" data-i18n="btnLang">EN</span>
+            </button>
+            <button id="btn-menu-touch" class="hub-util-btn" type="button" data-i18n-title="btnTouchTitle" title="开启 / 关闭触屏按键">
+              <span class="icon">📱</span>
+              <span class="label" data-i18n="btnTouchOff">触屏: 关</span>
+            </button>
+            <button id="btn-menu-fullscreen" class="hub-util-btn" type="button" data-i18n-title="btnFullscreenTitle" title="进入 / 退出全屏模式">
+              <span class="icon">⛶</span>
+              <span class="label" data-i18n="btnFullscreen">全屏</span>
             </button>
           </div>
-          <div id="car-cards" class="car-list"></div>
-          <div id="car-specs" class="specs-box"></div>
-          <div id="cosmetic-bar" class="cosmetic-bar"></div>
         </section>
 
-        <!-- Center Bottom: Low-Profile 3A Showroom Command Dock -->
-        <section class="menu-center-bottom">
-          <div class="showcase-badge">
-            <span class="pulse-dot"></span>
-            <span id="showcase-car-name">APEX-V12</span>
-            <span class="sep">|</span>
-            <span id="showcase-track-name">霓虹湾岸高速</span>
+        <!-- Bottom-Right Compact Race Command Card (Golden Mobile Thumb Zone!) -->
+        <section id="hub-race-card" class="hub-race-card glass-panel">
+          <div class="hub-race-track-row">
+            <div class="hub-track-mini-bp" id="hero-blueprint-box" data-i18n-title="blueprintBoxTitle">
+              <svg id="hero-track-svg" class="hero-track-svg" viewBox="0 0 100 80"></svg>
+            </div>
+            <div class="hub-track-info-col">
+              <div class="track-hero-name-row">
+                <span id="hero-track-name" class="hero-track-name">霓虹湾岸高速</span>
+                <span id="hero-track-badge" class="card-badge">中等</span>
+              </div>
+              <div id="hero-track-sub" class="hero-track-sub">NEON BAYSHORE EXPWY</div>
+              <div id="hero-quick-chips" class="hero-quick-chips"></div>
+            </div>
+            <div class="hub-track-ctrls">
+              <div class="hub-track-step-pair">
+                <button id="btn-prev-track" class="hero-step-btn" type="button" data-i18n-aria="btnPrevTrack" data-i18n-title="btnPrevTrack">◀</button>
+                <button id="btn-hero-fav" class="fav-star-btn" type="button" data-i18n-aria="btnFavTrack" data-i18n-title="btnFavTrack">☆</button>
+                <button id="btn-next-track" class="hero-step-btn" type="button" data-i18n-aria="btnNextTrack" data-i18n-title="btnNextTrack">▶</button>
+              </div>
+              <button id="btn-open-catalog" class="catalog-trigger-btn hub-swap-track-btn" type="button" data-i18n-title="btnCatalogTitle">
+                <span>🌐 <span data-i18n="hubSwapTrack">换赛道</span></span>
+                <span id="track-total-count" class="catalog-count">27</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="hub-race-quick-row">
+            <button id="btn-quick-play" class="quick-rec-btn" type="button" data-i18n="btnQuickPlay" data-i18n-title="btnQuickPlayTitle">⚡ 快速一局</button>
+            <button id="btn-unconquered" class="quick-rec-btn magenta" type="button" data-i18n="btnUnconquered" data-i18n-title="btnUnconqueredTitle">🎯 未征服</button>
             <span id="menu-reward-mul-pill" class="reward-mul-pill"></span>
+            <span id="showcase-track-name" class="hidden">霓虹湾岸高速</span>
           </div>
 
           <!-- Floating Advanced Race Rules Popover (opened on demand via #btn-menu-mods) -->
@@ -172,15 +225,15 @@
             </div>
           </div>
 
-          <div class="menu-race-opts">
+          <div class="menu-race-opts hub-race-opts">
             <div id="lap-selector" class="lap-selector" role="group" data-i18n-aria="lapsLabel" aria-label="圈数">
-              <span class="lap-sel-label" data-i18n="lapsLabel">🏁 圈数</span>
+              <span class="lap-sel-label" data-i18n="lapsLabel">🏁</span>
               <button type="button" class="lap-opt-btn" data-laps="1">1 圈</button>
               <button type="button" class="lap-opt-btn" data-laps="2">2 圈</button>
               <button type="button" class="lap-opt-btn" data-laps="3">3 圈</button>
             </div>
             <div id="ai-diff-selector" class="lap-selector ai-diff-selector" role="group" data-i18n-aria="optAiDifficulty" aria-label="AI 难度">
-              <span class="lap-sel-label" data-i18n="aiDiffLabel">🤖 AI</span>
+              <span class="lap-sel-label" data-i18n="aiDiffLabel">🤖</span>
               <button type="button" class="lap-opt-btn ai-opt-btn" data-ai="rookie" data-i18n="aiRookie">休闲</button>
               <button type="button" class="lap-opt-btn ai-opt-btn" data-ai="pro" data-i18n="aiPro">标准</button>
               <button type="button" class="lap-opt-btn ai-opt-btn" data-ai="expert" data-i18n="aiExpert">专家</button>
@@ -200,71 +253,41 @@
               <span id="mods-active-count" class="mods-count hidden">0</span>
             </button>
           </div>
-          <button id="btn-start-race" class="launch-btn" type="button">
+
+          <button id="btn-start-race" class="launch-btn hub-launch-btn" type="button">
             <span class="launch-bg"></span>
             <span class="launch-text" data-i18n="startRace">立即开赛</span>
             <span id="launch-sub" class="launch-sub">3 圈 · 6 台赛车 · 漂移集气加速</span>
           </button>
         </section>
 
-        <!-- Right Panel: Scalable Compact Circuit Hub -->
-        <section id="menu-panel-tracks" class="glass-panel panel-right">
-          <div class="panel-heading">
-            <span class="accent-bar magenta"></span>
-            <h2 data-i18n="panelTracksTitle">选择赛道</h2>
-            <button id="btn-open-catalog" class="catalog-trigger-btn" type="button" data-i18n-title="btnCatalogTitle">
-              <span>🌐 <span data-i18n="btnCatalog">图库</span></span>
-              <span id="track-total-count" class="catalog-count">10</span>
-            </button>
-          </div>
-
-          <!-- Active Circuit Hero Preview with Quick Prev/Next & Favorite -->
-          <div id="track-hero-card" class="track-hero-card">
-            <div class="track-hero-top">
-              <button id="btn-prev-track" class="hero-step-btn" type="button" data-i18n-aria="btnPrevTrack" data-i18n-title="btnPrevTrack">◀</button>
-              <div class="track-hero-title">
-                <div class="track-hero-name-row">
-                  <span id="hero-track-name" class="hero-track-name">霓虹湾岸高速</span>
-                  <span id="hero-track-badge" class="card-badge">中等</span>
-                </div>
-                <div id="hero-track-sub" class="hero-track-sub">NEON BAYSHORE EXPWY</div>
-              </div>
-              <button id="btn-hero-fav" class="fav-star-btn" type="button" data-i18n-aria="btnFavTrack" data-i18n-title="btnFavTrack">☆</button>
-              <button id="btn-next-track" class="hero-step-btn" type="button" data-i18n-aria="btnNextTrack" data-i18n-title="btnNextTrack">▶</button>
+        <!-- My Garage Quick-Switch Bottom Slide-Up Drawer (Owned Cars Only + Quick Paint) -->
+        <section id="my-garage-drawer" class="my-garage-drawer glass-panel hidden" role="dialog" aria-modal="false">
+          <div class="garage-drawer-head">
+            <div class="panel-heading">
+              <span class="accent-bar"></span>
+              <h2 data-i18n="hubDrawerTitle">我的车库</h2>
+              <span id="hub-drawer-count" class="catalog-match-badge">1 / 5</span>
             </div>
-            <div class="track-hero-blueprint" id="hero-blueprint-box" data-i18n-title="blueprintBoxTitle">
-              <svg id="hero-track-svg" class="hero-track-svg" viewBox="0 0 100 80"></svg>
-              <div id="hero-quick-chips" class="hero-quick-chips"></div>
+            <div class="garage-drawer-actions">
+              <button id="btn-drawer-customize" class="catalog-trigger-btn garage-trigger-btn" type="button">
+                🎨 <span data-i18n="hubDrawerCustomize">进入改装车间</span>
+              </button>
+              <button id="btn-drawer-dealer" class="catalog-trigger-btn dealer-jump-btn" type="button">
+                🛒 <span data-i18n="hubDrawerGoDealer">前往车行购车</span>
+              </button>
+              <button id="btn-close-garage-drawer" class="close-btn" type="button" aria-label="Close">✕</button>
             </div>
           </div>
-
-          <!-- Quick Recommendation Shortcuts (Quick Race / Unconquered) -->
-          <div id="quick-rec-row" class="quick-rec-row">
-            <button id="btn-quick-play" class="quick-rec-btn" type="button" data-i18n="btnQuickPlay" data-i18n-title="btnQuickPlayTitle">⚡ 快速一局</button>
-            <button id="btn-unconquered" class="quick-rec-btn magenta" type="button" data-i18n="btnUnconquered" data-i18n-title="btnUnconqueredTitle">🎯 未征服</button>
+          <div class="garage-drawer-body">
+            <div id="car-cards" class="car-list hub-owned-strip"></div>
+            <div class="garage-drawer-detail">
+              <div id="car-specs" class="specs-box"></div>
+              <div id="cosmetic-bar" class="cosmetic-bar"></div>
+            </div>
           </div>
-
-          <!-- Compact Category Filter Chips -->
-          <div id="sidebar-cat-tabs" class="cat-filter-row" role="tablist"></div>
-
-          <!-- Bounded Internal Scrollable Quick-Pick List -->
-          <div id="track-cards" class="track-list track-list-bounded"></div>
-
-          <!-- Always-Visible Pinned Active Track Details -->
-          <div id="track-info" class="track-detail"></div>
         </section>
       </div>
-
-      <footer class="menu-footer">
-        <div class="quick-keys">
-          <span data-i18n-html="keyDrive"><kbd>W/A/S/D</kbd> 或 <kbd>↑↓←→</kbd> 驾驶</span>
-          <span data-i18n-html="keyDrift"><kbd>SPACE</kbd> 或 <kbd>点刹S</kbd> 漂移</span>
-          <span data-i18n-html="keyNitro"><kbd>SHIFT</kbd> / <kbd>E</kbd> 氮气喷射</span>
-          <span data-i18n-html="keyCam"><kbd>C</kbd> 视角</span>
-          <span data-i18n-html="keyReset"><kbd>R</kbd> 复位</span>
-          <span class="credit-note" data-i18n="creditNote">3D 车队：5 款高精度赛车（APEX-V12 / PHANTOM-X / KATANA-RS / VALKYRIE-GT / ECLIPSE-EVO）</span>
-        </div>
-      </footer>
     </div>
 
     <!-- Full-Catalog Scalable Circuit Browser Modal -->

@@ -103,6 +103,7 @@ body:has(#settings-modal:not(.hidden)) #dev-apex-lab-pill,
 body:has(#achievements-modal:not(.hidden)) #dev-apex-lab-pill,
 body:has(#car-shop-modal:not(.hidden)) #dev-apex-lab-pill,
 body.garage-open #dev-apex-lab-pill,
+body.dealership-open #dev-apex-lab-pill,
 #dev-apex-lab-pill:disabled,
 body.devlab-open #dev-apex-lab-pill,
 body.devlab-driving #dev-apex-lab-pill {

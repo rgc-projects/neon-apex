@@ -770,6 +770,28 @@ const ZH = {
   achProgressSummary: '已解锁 {done}/{total} · 已获 {earned} / {max}',
   achToastUnlocked: '🏆 解锁成就「{name}」+{cr}',
   resAchUnlocked: '🏆 解锁成就：{names}',
+
+  // AAA Showroom Hub & Dedicated Dealership
+  hubNavGarage: '车库',
+  hubNavDealer: '车行',
+  hubNavCustomize: '改装',
+  hubNavAchievements: '成就',
+  hubSwapTrack: '换赛道',
+  hubDrawerTitle: '我的车库',
+  hubDrawerGoDealer: '前往车行购车',
+  hubDrawerCustomize: '进入改装车间',
+  hubClickToSwitch: '点击换车',
+  dealerTitle: '超跑车行',
+  dealerBack: '返回大厅',
+  dealerOwnedCount: '已入库 {own}/{total}',
+  dealerFilterAll: '全部',
+  dealerFilterUnowned: '未拥有',
+  dealerMaxPotential: '满改潜力 {cls} {pi}',
+  dealerRev: '试听声浪',
+  dealerTestDrive: '展厅试驾',
+  dealerDriveThis: '设为出战',
+  dealerBuyCta: '购入超跑 · {price}',
+  dealerEmptyFilter: '当前筛选条件下暂无车型（已全部收集！）',
 } as const;
 
 export type I18nKey = keyof typeof ZH;
@@ -1540,6 +1562,28 @@ const EN: Record<I18nKey, string> = {
   achProgressSummary: '{done}/{total} Unlocked · Earned {earned} / {max}',
   achToastUnlocked: '🏆 Achievement "{name}" +{cr}',
   resAchUnlocked: '🏆 Achievements: {names}',
+
+  // AAA Showroom Hub & Dedicated Dealership
+  hubNavGarage: 'Garage',
+  hubNavDealer: 'Dealer',
+  hubNavCustomize: 'Tune',
+  hubNavAchievements: 'Trophies',
+  hubSwapTrack: 'Tracks',
+  hubDrawerTitle: 'My Garage',
+  hubDrawerGoDealer: 'Open Dealership',
+  hubDrawerCustomize: 'Open Workshop',
+  hubClickToSwitch: 'Tap to switch',
+  dealerTitle: 'Supercar Dealership',
+  dealerBack: 'Back to Lobby',
+  dealerOwnedCount: 'Owned {own}/{total}',
+  dealerFilterAll: 'All',
+  dealerFilterUnowned: 'Unowned',
+  dealerMaxPotential: 'Max {cls} {pi}',
+  dealerRev: 'Rev Engine',
+  dealerTestDrive: 'Test Drive',
+  dealerDriveThis: 'Drive This Car',
+  dealerBuyCta: 'Purchase · {price}',
+  dealerEmptyFilter: 'No vehicles in this filter (All collected!)',
 };
 
 const CAR_EN_DESC: Record<string, { subtitle: string; desc: string }> = {

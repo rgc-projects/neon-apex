@@ -6716,6 +6716,8 @@ body.garage-driving .rotate-hint-banner { display:none !important; }
   background: #334155;
   width: fit-content;
   margin-top: 2px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .car-rank-pill.lg {
   padding: 2px 8px;
@@ -6779,4 +6781,1200 @@ body.garage-driving .rotate-hint-banner { display:none !important; }
   color: #f0abfc;
   background: rgba(192, 38, 211, 0.2);
   border-color: rgba(232, 121, 249, 0.55);
+}
+
+/* ==================== AAA 3D SHOWROOM HUB & DEDICATED DEALERSHIP (v2.6) ==================== */
+#car-shop-modal,
+#achievements-modal {
+  z-index: 110;
+}
+
+body.dealership-open #menu-overlay {
+  transition: none;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+#menu-overlay:has(#my-garage-drawer:not(.hidden)) #hub-race-card,
+#menu-overlay:has(#my-garage-drawer:not(.hidden)) #hub-left-dock {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hub-menu-overlay .hub-body::before {
+  display: none !important;
+}
+
+.menu-cr-btn {
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.menu-cr-btn:hover {
+  transform: translateY(-1px);
+  border-color: rgba(251, 191, 36, 0.85);
+  box-shadow: 0 0 16px rgba(251, 191, 36, 0.28);
+}
+
+.overlay.hub-menu-overlay {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: max(14px, env(safe-area-inset-top)) max(22px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(22px, env(safe-area-inset-left));
+  background:
+    radial-gradient(circle at 50% 48%, rgba(4, 10, 24, 0) 36%, rgba(3, 7, 18, 0.44) 100%),
+    linear-gradient(180deg, rgba(4, 8, 20, 0.56) 0%, rgba(4, 8, 20, 0) 20%, rgba(4, 8, 20, 0) 72%, rgba(4, 8, 20, 0.52) 100%);
+  pointer-events: none;
+}
+
+.hub-menu-overlay .hub-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0;
+  margin-bottom: 6px;
+  pointer-events: none;
+  flex-shrink: 0;
+}
+.hub-menu-overlay .brand-lockup,
+.hub-menu-overlay .hub-header-right {
+  pointer-events: auto;
+}
+.hub-menu-overlay .hub-header-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+
+.hub-menu-overlay .hub-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: block;
+  padding: 0;
+  pointer-events: none;
+}
+
+/* Top-Left Minimal Active Car Floating Card */
+.hub-active-car-card {
+  position: absolute;
+  top: 8px;
+  left: 0;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 224px;
+  max-width: 280px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: linear-gradient(155deg, rgba(8, 15, 34, 0.8), rgba(5, 10, 24, 0.66));
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  border-left: 3px solid var(--cyan);
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.hub-active-car-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(0, 242, 255, 0.72);
+  box-shadow: 0 10px 26px rgba(0, 242, 255, 0.18);
+}
+.hub-car-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.hub-car-name {
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  color: #f8fafc;
+}
+.hub-car-meta {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+.hub-car-mastery {
+  color: #fde047;
+  font-weight: 800;
+  font-family: ui-monospace, Consolas, monospace;
+}
+.hub-car-hint {
+  font-size: 10px;
+  font-weight: 700;
+  color: rgba(125, 211, 252, 0.88);
+  letter-spacing: 0.4px;
+}
+
+/* Bottom-Left 4-Tile Hub Nav Dock + Utility Strip */
+.hub-left-dock {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(410px, calc(100vw - 448px));
+}
+.hub-nav-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(84px, 96px));
+  gap: 8px;
+}
+.hub-nav-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 10px 11px;
+  border-radius: 13px;
+  background: linear-gradient(160deg, rgba(10, 18, 40, 0.84), rgba(5, 10, 24, 0.74));
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  backdrop-filter: blur(12px);
+  color: #f8fafc;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+.hub-nav-tile:hover {
+  transform: translateY(-2px);
+  border-color: rgba(0, 242, 255, 0.68);
+  box-shadow: 0 8px 22px rgba(0, 242, 255, 0.18);
+}
+.hub-nav-tile.active {
+  border-color: var(--cyan);
+  background: linear-gradient(160deg, rgba(0, 242, 255, 0.22), rgba(8, 16, 36, 0.86));
+  box-shadow: 0 0 20px rgba(0, 242, 255, 0.25);
+}
+.hub-nav-tile.dealer-tile {
+  border-color: rgba(251, 191, 36, 0.56);
+  background: linear-gradient(155deg, rgba(120, 53, 15, 0.44), rgba(10, 16, 34, 0.84));
+}
+.hub-nav-tile.dealer-tile:hover {
+  border-color: #fde047;
+  box-shadow: 0 8px 24px rgba(251, 191, 36, 0.28);
+}
+.hub-nav-tile.ach-tile {
+  border-color: rgba(168, 85, 247, 0.42);
+}
+.hub-nav-ico {
+  font-size: 18px;
+  line-height: 1;
+}
+.hub-nav-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  width: 100%;
+}
+.hub-nav-txt b {
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hub-nav-txt small {
+  font-size: 10px;
+  font-weight: 700;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hub-nav-tile.dealer-tile .hub-nav-txt small {
+  color: #fde68a;
+}
+.hub-notify-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #fbbf24;
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.28), 0 0 10px #fbbf24;
+  animation: hubPulseDot 1.8s ease-in-out infinite;
+}
+.hub-notify-dot.hidden {
+  display: none;
+}
+@keyframes hubPulseDot {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.25); opacity: 0.72; }
+}
+
+.hub-util-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hub-util-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(8, 14, 32, 0.68);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.hub-util-btn:hover {
+  border-color: rgba(0, 242, 255, 0.58);
+  color: #ffffff;
+  background: rgba(14, 24, 52, 0.86);
+}
+
+/* Bottom-Right Compact Race Command Card */
+.hub-race-card {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 406px;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: linear-gradient(160deg, rgba(8, 14, 34, 0.86), rgba(5, 9, 24, 0.78));
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  border-top: 2px solid rgba(255, 42, 157, 0.72);
+  box-shadow: 0 14px 36px rgba(2, 6, 23, 0.5);
+}
+.hub-race-track-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.hub-track-mini-bp {
+  width: 68px;
+  height: 54px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: radial-gradient(circle at 50% 50%, rgba(0, 242, 255, 0.14), rgba(4, 10, 26, 0.9));
+  border: 1px solid rgba(0, 242, 255, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  cursor: pointer;
+}
+.hub-track-mini-bp .hero-track-svg {
+  width: 100%;
+  height: 100%;
+}
+.hub-track-info-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hub-track-info-col .hero-track-name {
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hub-track-info-col .hero-track-sub {
+  font-size: 9.5px;
+  opacity: 0.72;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hub-track-info-col .hero-quick-chips {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 4px;
+  overflow: hidden;
+  margin-top: 2px;
+}
+.hub-track-info-col .hero-chip {
+  font-size: 9.5px;
+  padding: 1px 6px;
+}
+.hub-track-ctrls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.hub-track-step-pair {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.hub-swap-track-btn {
+  padding: 4px 8px;
+  font-size: 10.5px;
+}
+
+.hub-race-quick-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.hub-race-quick-row .quick-rec-btn {
+  padding: 4px 9px;
+  font-size: 11px;
+  flex: 0 0 auto;
+}
+.hub-race-quick-row .reward-mul-pill {
+  margin-left: auto;
+}
+
+.hub-race-opts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: space-between;
+}
+.hub-race-opts .lap-selector {
+  padding: 2px 4px;
+  gap: 2px;
+}
+.hub-race-opts .lap-opt-btn {
+  padding: 4px 7px;
+  font-size: 11px;
+}
+.hub-race-opts .mods-trigger-btn {
+  padding: 5px 9px;
+  font-size: 11px;
+}
+
+.hub-race-card .race-mods-popover {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  right: 0;
+  left: auto;
+  transform: none;
+  width: 280px;
+  z-index: 40;
+}
+
+.hub-launch-btn {
+  width: 100%;
+  min-width: 0;
+  padding: 11px 16px;
+  border-radius: 12px;
+}
+.hub-launch-btn .launch-text {
+  font-size: 17px;
+  letter-spacing: 2px;
+}
+.hub-launch-btn .launch-sub {
+  font-size: 10.5px;
+}
+
+/* My Garage Quick-Switch Bottom Slide-Up Drawer */
+.my-garage-drawer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 25;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px 14px;
+  border-radius: 18px;
+  background: linear-gradient(175deg, rgba(8, 15, 34, 0.94), rgba(4, 8, 22, 0.96));
+  border: 1px solid rgba(0, 242, 255, 0.36);
+  border-top: 2px solid var(--cyan);
+  box-shadow: 0 -16px 46px rgba(2, 6, 23, 0.72);
+  animation: hubDrawerUp 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.my-garage-drawer.hidden {
+  display: none;
+}
+@keyframes hubDrawerUp {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.garage-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.garage-drawer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dealer-jump-btn {
+  border-color: rgba(251, 191, 36, 0.56);
+  background: rgba(120, 53, 15, 0.34);
+  color: #fde68a;
+}
+.dealer-jump-btn:hover {
+  border-color: #fde047;
+  background: rgba(180, 83, 9, 0.44);
+}
+.garage-drawer-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(260px, 1fr);
+  gap: 14px;
+  align-items: stretch;
+}
+.hub-owned-strip {
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 4px;
+  align-items: stretch;
+}
+.hub-owned-strip .car-card {
+  flex: 0 0 184px;
+  min-width: 184px;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 8px 10px;
+}
+.hub-owned-strip .car-card-row {
+  width: 100%;
+}
+.hub-owned-strip .car-card-thumb {
+  width: 56px;
+  height: 36px;
+}
+.garage-drawer-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  max-height: 264px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.garage-drawer-detail .specs-desc,
+.garage-drawer-detail .spec-desc {
+  display: none;
+}
+.garage-drawer-detail .specs-box {
+  padding: 6px 8px;
+}
+.garage-drawer-detail .cosmetic-bar {
+  padding-top: 4px;
+}
+
+/* ==================== DEDICATED 3D CAR DEALERSHIP SHOWROOM ==================== */
+.dealership-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 32;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: max(14px, env(safe-area-inset-top)) max(22px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(22px, env(safe-area-inset-left));
+  background:
+    radial-gradient(circle at 38% 50%, rgba(4, 9, 22, 0) 30%, rgba(3, 7, 18, 0.54) 100%),
+    linear-gradient(180deg, rgba(4, 8, 22, 0.72) 0%, rgba(4, 8, 22, 0) 18%, rgba(4, 8, 22, 0) 72%, rgba(4, 8, 22, 0.74) 100%);
+  pointer-events: none;
+}
+.dealership-overlay.hidden {
+  display: none;
+}
+
+.dealer-topbar {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.dealer-top-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.dealer-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  background: rgba(8, 15, 34, 0.84);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.dealer-back-btn:hover {
+  border-color: var(--cyan);
+  background: rgba(0, 242, 255, 0.14);
+}
+.dealer-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.dealer-title {
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  color: #fde68a;
+  white-space: nowrap;
+}
+.dealer-count-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #7dd3fc;
+  background: rgba(14, 165, 233, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  white-space: nowrap;
+}
+
+.dealer-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(8, 14, 32, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  overflow-x: auto;
+}
+.dealer-filter-btn {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.dealer-filter-btn:hover {
+  color: #ffffff;
+}
+.dealer-filter-btn.active {
+  color: #061322;
+  background: linear-gradient(135deg, #fde047, #f59e0b);
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.35);
+}
+
+.dealer-stage-mid {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 10px 0;
+  pointer-events: none;
+}
+.dealer-spec-card {
+  pointer-events: auto;
+  width: 336px;
+  max-height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: linear-gradient(160deg, rgba(8, 15, 34, 0.88), rgba(5, 10, 24, 0.82));
+  border: 1px solid rgba(251, 191, 36, 0.32);
+  border-top: 2px solid #fbbf24;
+  box-shadow: 0 18px 44px rgba(2, 6, 23, 0.62);
+}
+.dealer-spec-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.dealer-car-name {
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  color: #ffffff;
+}
+.dealer-car-sub {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+.dealer-rank-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.dealer-max-pot {
+  font-size: 10px;
+  font-weight: 700;
+  color: #fde68a;
+  white-space: nowrap;
+}
+.dealer-car-desc {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #cbd5e1;
+  margin: 0;
+}
+.dealer-owned-banner {
+  padding: 6px 10px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.38);
+}
+.dealer-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.dealer-util-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.dealer-util-btn {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: #e2e8f0;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.dealer-util-btn:hover {
+  border-color: var(--cyan);
+  background: rgba(0, 242, 255, 0.14);
+  color: #ffffff;
+}
+.dealer-primary-row {
+  display: flex;
+  gap: 8px;
+}
+.dealer-cta {
+  flex: 1;
+  padding: 11px 12px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+.dealer-cta:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+.dealer-cta.buy {
+  color: #160c02;
+  background: linear-gradient(125deg, #fde047, #f59e0b);
+  box-shadow: 0 8px 24px rgba(245, 158, 11, 0.36);
+}
+.dealer-cta.locked {
+  color: #cbd5e1;
+  background: rgba(30, 41, 59, 0.78);
+  border-color: rgba(148, 163, 184, 0.34);
+}
+.dealer-cta.owned {
+  color: #031524;
+  background: linear-gradient(125deg, #22d3ee, #34d399);
+  box-shadow: 0 8px 22px rgba(34, 211, 238, 0.32);
+}
+.dealer-cta.secondary {
+  flex: 0 0 auto;
+  padding: 11px 14px;
+  color: #f8fafc;
+  background: rgba(15, 23, 42, 0.88);
+  border-color: rgba(0, 242, 255, 0.48);
+}
+
+.dealer-bottom-dock {
+  pointer-events: auto;
+  flex-shrink: 0;
+}
+.dealer-car-strip {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 4px 2px 2px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(251, 191, 36, 0.42) transparent;
+}
+.dealer-card {
+  flex: 0 0 198px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: 13px;
+  background: linear-gradient(165deg, rgba(10, 17, 38, 0.88), rgba(5, 9, 22, 0.82));
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  backdrop-filter: blur(10px);
+  color: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.dealer-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(251, 191, 36, 0.65);
+}
+.dealer-card.active {
+  border-color: #fde047;
+  background: linear-gradient(165deg, rgba(120, 53, 15, 0.42), rgba(8, 15, 34, 0.92));
+  box-shadow: 0 0 22px rgba(251, 191, 36, 0.28);
+}
+.dealer-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.dealer-card-top .car-shop-tag {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.dealer-card-img {
+  width: 100%;
+  height: 58px;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.55));
+}
+.dealer-card-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+.dealer-card-name {
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #ffffff;
+  white-space: nowrap;
+}
+.dealer-card-arch {
+  font-size: 10px;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dealer-empty {
+  width: 100%;
+  padding: 18px;
+  text-align: center;
+  border-radius: 12px;
+  background: rgba(8, 15, 34, 0.78);
+  border: 1px dashed rgba(148, 163, 184, 0.3);
+  color: #94a3b8;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+/* ==================== MOBILE LANDSCAPE ERGONOMICS ==================== */
+@media (max-width: 1024px) and (orientation: landscape), (max-height: 540px) {
+  .overlay.hub-menu-overlay {
+    padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .hub-menu-overlay .brand-tag {
+    display: none;
+  }
+  .hub-menu-overlay .brand-title {
+    font-size: clamp(20px, 3vw, 28px);
+    letter-spacing: 2px;
+  }
+  .hub-menu-overlay .hub-header {
+    margin-bottom: 4px;
+  }
+  .hub-menu-overlay .hub-header-right {
+    gap: 5px;
+  }
+  .hub-menu-overlay .cyber-icon-btn,
+  .hub-menu-overlay .menu-cr-pill,
+  .hub-menu-overlay .track-trophy-pill {
+    padding: 4px 9px;
+    font-size: 10.5px;
+  }
+  .hub-active-car-card {
+    top: 2px;
+    min-width: 178px;
+    max-width: 220px;
+    padding: 6px 10px;
+    gap: 2px;
+  }
+  .hub-car-name {
+    font-size: 13px;
+  }
+  .hub-car-meta {
+    font-size: 9.5px;
+  }
+  .hub-car-hint {
+    display: none;
+  }
+  .hub-left-dock {
+    gap: 5px;
+    max-width: min(320px, 44vw);
+  }
+  .hub-nav-grid {
+    grid-template-columns: repeat(4, minmax(64px, 74px));
+    gap: 5px;
+  }
+  .hub-nav-tile {
+    padding: 6px 7px;
+    gap: 3px;
+    border-radius: 10px;
+  }
+  .hub-nav-ico {
+    font-size: 15px;
+  }
+  .hub-nav-txt b {
+    font-size: 11px;
+  }
+  .hub-nav-txt small {
+    font-size: 9px;
+  }
+  .hub-util-btn {
+    padding: 5px 8px;
+    min-height: 28px;
+  }
+  .hub-util-btn .label {
+    display: none;
+  }
+  .hub-race-card {
+    width: min(352px, 50vw);
+    padding: 8px 10px;
+    gap: 5px;
+    border-radius: 13px;
+  }
+  .hub-track-mini-bp {
+    width: 52px;
+    height: 42px;
+  }
+  .hub-track-info-col .hero-track-name {
+    font-size: 12.5px;
+  }
+  .hub-track-info-col .hero-track-sub {
+    display: none;
+  }
+  .hub-track-info-col .hero-chip:nth-child(n + 3) {
+    display: none;
+  }
+  .hub-race-quick-row .quick-rec-btn {
+    padding: 3px 7px;
+    font-size: 10px;
+  }
+  .hub-race-opts {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .hub-race-opts .lap-opt-btn {
+    padding: 3px 5px;
+    font-size: 9.5px;
+  }
+  .hub-race-opts .mods-trigger-btn {
+    padding: 4px 7px;
+    font-size: 9.5px;
+    white-space: nowrap;
+  }
+  .hub-race-opts .lap-sel-label {
+    display: none;
+  }
+  .hub-launch-btn {
+    padding: 7px 12px;
+  }
+  .hub-launch-btn .launch-text {
+    font-size: 14px;
+  }
+  .hub-launch-btn .launch-sub {
+    font-size: 9.5px;
+  }
+  .my-garage-drawer {
+    padding: 8px 12px;
+    gap: 6px;
+  }
+  .garage-drawer-body {
+    grid-template-columns: minmax(0, 1.3fr) minmax(210px, 1fr);
+    gap: 10px;
+  }
+  .garage-drawer-detail {
+    max-height: 118px;
+  }
+  .hub-owned-strip .car-card {
+    flex: 0 0 154px;
+    min-width: 154px;
+    padding: 6px 8px;
+  }
+
+  /* Dealership Landscape Compact */
+  .dealership-overlay {
+    padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .dealer-title {
+    font-size: 14px;
+  }
+  .dealer-back-btn {
+    padding: 5px 10px;
+    font-size: 11px;
+  }
+  .dealer-filter-btn {
+    padding: 4px 8px;
+    font-size: 10.5px;
+  }
+  .dealer-stage-mid {
+    padding: 4px 0;
+  }
+  .dealer-spec-card {
+    width: min(296px, 42vw);
+    padding: 8px 10px;
+    gap: 5px;
+  }
+  .dealer-car-name {
+    font-size: 15px;
+  }
+  .dealer-car-sub {
+    font-size: 10px;
+    margin-top: 1px;
+  }
+  .dealer-car-desc {
+    display: none;
+  }
+  .dealer-spec-card .car-shop-progress {
+    padding: 4px 7px;
+    margin: 0;
+  }
+  .dealer-stats {
+    gap: 3px;
+  }
+  .dealer-stats .stat-row {
+    font-size: 9.5px;
+  }
+  .dealer-util-btn {
+    padding: 4px 8px;
+    font-size: 10px;
+  }
+  .dealer-cta {
+    padding: 6px 10px;
+    font-size: 11px;
+  }
+  .dealer-card {
+    flex: 0 0 164px;
+    padding: 6px 8px;
+    gap: 3px;
+  }
+  .dealer-card-top .car-rank-pill,
+  .dealer-card-top .car-shop-tag {
+    font-size: 8.5px;
+    padding: 1px 4px;
+  }
+  .dealer-card-img {
+    height: 36px;
+  }
+  .dealer-card-name {
+    font-size: 11px;
+  }
+}
+
+/* ==================== MOBILE PORTRAIT ERGONOMICS ==================== */
+@media (max-width: 760px) and (orientation: portrait) {
+  .overlay.hub-menu-overlay {
+    padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .hub-menu-overlay .brand-tag {
+    display: none;
+  }
+  .hub-menu-overlay .brand-title {
+    font-size: 22px;
+    letter-spacing: 2px;
+  }
+  .hub-menu-overlay .hub-header {
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+  .hub-menu-overlay .hub-header-right {
+    gap: 5px;
+  }
+  .hub-menu-overlay .track-trophy-pill {
+    display: none;
+  }
+  .hub-menu-overlay .cyber-icon-btn .label {
+    display: none;
+  }
+  .hub-menu-overlay .hub-body {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 8px;
+    padding-top: 32vh;
+  }
+  .hub-active-car-card {
+    position: static;
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+  }
+  .hub-car-head {
+    width: auto;
+    gap: 8px;
+  }
+  .hub-car-meta {
+    width: auto;
+    font-size: 10.5px;
+  }
+  .hub-car-hint {
+    display: none;
+  }
+  .hub-race-card {
+    position: static;
+    width: 100%;
+    padding: 10px 12px;
+    gap: 7px;
+  }
+  .hub-track-mini-bp {
+    width: 56px;
+    height: 46px;
+  }
+  .hub-track-info-col .hero-track-sub {
+    display: none;
+  }
+  .hub-track-info-col .hero-chip:nth-child(n + 3) {
+    display: none;
+  }
+  .hub-left-dock {
+    position: static;
+    max-width: none;
+    width: 100%;
+    gap: 6px;
+  }
+  .hub-nav-grid {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  .hub-nav-tile {
+    align-items: center;
+    text-align: center;
+    padding: 8px 4px;
+    gap: 3px;
+  }
+  .hub-nav-txt {
+    align-items: center;
+  }
+  .hub-util-row {
+    justify-content: center;
+  }
+  .hub-util-btn .label {
+    display: none;
+  }
+  .my-garage-drawer {
+    max-height: 62vh;
+    overflow-y: auto;
+    padding: 10px 12px;
+  }
+  .garage-drawer-body {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .garage-drawer-detail {
+    max-height: 150px;
+  }
+
+  /* Dealership Portrait */
+  .dealership-overlay {
+    padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    gap: 6px;
+  }
+  .dealer-topbar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .dealer-filter-row {
+    order: 3;
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .dealer-title {
+    font-size: 15px;
+  }
+  .dealer-stage-mid {
+    align-items: flex-end;
+    justify-content: center;
+    padding: 24vh 0 2px;
+  }
+  .dealer-spec-card {
+    width: 100%;
+    padding: 10px 12px;
+    gap: 7px;
+  }
+  .dealer-car-name {
+    font-size: 16.5px;
+  }
+  .dealer-car-desc {
+    display: none;
+  }
+  .dealer-card {
+    flex: 0 0 162px;
+    padding: 7px 9px;
+    gap: 4px;
+  }
+  .dealer-card-top .car-rank-pill,
+  .dealer-card-top .car-shop-tag {
+    font-size: 8.5px;
+    padding: 1px 4px;
+  }
+  .dealer-card-img {
+    height: 40px;
+  }
 }
