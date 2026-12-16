@@ -64,8 +64,9 @@ body.devlab-pg-drawer-open #hud-overlay .hud-bottom-left {
 
 #dev-apex-lab-pill {
   position: fixed;
-  left: 350px;
-  top: calc(14px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(56px + env(safe-area-inset-top));
   z-index: 9400;
   display: inline-flex;
   align-items: center;
@@ -82,7 +83,7 @@ body.devlab-pg-drawer-open #hud-overlay .hud-bottom-left {
   transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
 }
 #dev-apex-lab-pill:hover {
-  transform: translateY(-1px);
+  transform: translateX(-50%) translateY(-1px);
   border-color: #7dd3fc;
   background: rgba(20, 29, 46, 0.96);
   color: #ffffff;
@@ -96,6 +97,8 @@ body.devlab-pg-drawer-open #hud-overlay .hud-bottom-left {
 }
 body.in-race #dev-apex-lab-pill,
 body:has(#settings-modal:not(.hidden)) #dev-apex-lab-pill,
+body:has(#achievements-modal:not(.hidden)) #dev-apex-lab-pill,
+body:has(#car-shop-modal:not(.hidden)) #dev-apex-lab-pill,
 body.garage-open #dev-apex-lab-pill,
 #dev-apex-lab-pill:disabled,
 body.devlab-open #dev-apex-lab-pill,
@@ -1691,12 +1694,12 @@ body.devlab-driving #dev-apex-lab-pill {
   .dlab-pg-badge-wrap { display: none; }
 }
 @media (max-width: 1150px) {
-  #dev-apex-lab-pill { left: 320px; top: max(6px, env(safe-area-inset-top)); min-height: 32px; }
+  #dev-apex-lab-pill { left: 50%; transform: translateX(-50%); top: calc(56px + env(safe-area-inset-top)); min-height: 32px; }
   .dlab-subtab { padding:3px 0; white-space:normal; }
   .dlab-topbar button, .dlab-stage-bar button, .dlab-tab { min-height:32px; }
 }
 @media (max-width: 760px) and (orientation:portrait) {
-  #dev-apex-lab-pill { left: 12px; top: calc(70px + env(safe-area-inset-top)); }
+  #dev-apex-lab-pill { left: 12px; transform: none; top: calc(70px + env(safe-area-inset-top)); }
   #dev-apex-lab-pill > span:first-child { display:none; }
 }
 @media (max-width: 980px) {

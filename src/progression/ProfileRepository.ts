@@ -19,7 +19,13 @@ import { bindMasteryManager, masteryManager } from './MasteryManager';
 import { bindCosmeticManager, cosmeticManager } from './CosmeticManager';
 import { bindPerformanceManager, performanceManager } from './PerformanceManager';
 import { bindBuilds, buildKey } from './SavedBuilds';
-import { ALL_CAR_IDS } from './VehicleVisualLoadout';
+import { ALL_CAR_IDS, isValidCarId, type CarId } from './VehicleVisualLoadout';
+import { CAR_SHOP_CATALOG_VERSION, getCarPrice, isCarOwnedInShop } from './CarShop';
+import {
+  computeNewlyEarnedAchievements,
+  type AchievementDef,
+  type AchievementRunContext,
+} from './AchievementManager';
 import {
   HUD_CUSTOM_SLOT_IDS,
   normalizeHudLayoutConfig,
@@ -28,7 +34,7 @@ import {
 import { newWriter, ProfileSlots, type LocalState } from './ProfileSlots';
 
 export let liveProfile: ProfileRepository | undefined;
-export const AD_REWARD_CR = 600;
+export const AD_REWARD_CR = 6000;
 export const AD_LIMITS = { post_race_bonus: 3, daily_supply: 1 } as const;
 export type RewardScene = keyof typeof AD_LIMITS;
 
@@ -58,6 +64,16 @@ export class ProfileRepository implements StorageLike {
   onRestore(cb: () => void) {
     this.restored.add(cb);
     return () => this.restored.delete(cb);
+  }
+  private readonly shopListeners = new Set<() => void>();
+  onShopChange(cb: () => void) {
+    this.shopListeners.add(cb);
+    return () => this.shopListeners.delete(cb);
+  }
+  private readonly achievementListeners = new Set<() => void>();
+  onAchievementsChange(cb: () => void) {
+    this.achievementListeners.add(cb);
+    return () => this.achievementListeners.delete(cb);
   }
 
   constructor(
@@ -169,8 +185,71 @@ export class ProfileRepository implements StorageLike {
     for (const m of managers) m.reload();
     if (notify) {
       for (const m of managers) m.notify();
+      for (const callback of this.shopListeners) this.defer(callback);
+      for (const callback of this.achievementListeners) this.defer(callback);
       for (const callback of this.restored) this.defer(callback);
     }
+  }
+  isCarOwned(carId: string): boolean {
+    return isCarOwnedInShop(carId, this.state.profile.shop);
+  }
+  getShopSnapshot(): Profile['shop'] {
+    return JSON.parse(JSON.stringify(this.state.profile.shop));
+  }
+  purchaseCar(
+    carId: string
+  ): { ok: boolean; reason?: 'invalid' | 'already_owned' | 'insufficient' | 'debt' | 'storage'; cost: number; balance: number } {
+    const balance = this.state.profile.wallet.credits;
+    if (!isValidCarId(carId)) return { ok: false, reason: 'invalid', cost: 0, balance };
+    if (this.isCarOwned(carId)) return { ok: true, reason: 'already_owned', cost: 0, balance };
+    const cost = getCarPrice(carId);
+    if (this.draft || !this.healthy) return { ok: false, reason: 'storage', cost, balance };
+    if (this.state.profile.wallet.debtCr > 0) return { ok: false, reason: 'debt', cost, balance };
+    if (balance < cost) return { ok: false, reason: 'insufficient', cost, balance };
+    const profile = this.snapshot();
+    profile.shop.paidCars[carId] = [CAR_SHOP_CATALOG_VERSION, cost];
+    profile.wallet = reconcile(profile.wallet, profile.ownedByCar, profile.shop, profile.achievements);
+    const next = { ...this.state, profile: normalizeProfile(profile) };
+    if (!this.commit(next, 'settlement')) return { ok: false, reason: 'storage', cost, balance };
+    if (this === liveProfile) {
+      currencyManager.reload();
+      currencyManager.notify();
+    }
+    for (const cb of this.shopListeners) this.defer(cb);
+    return { ok: true, cost, balance: this.state.profile.wallet.credits };
+  }
+  getUnlockedAchievements(): ReadonlySet<string> {
+    return new Set(this.state.profile.achievements?.unlocked ?? []);
+  }
+  getAchievementsSnapshot(): { unlocked: string[]; unlockedAt: Record<string, number> } {
+    const a = this.state.profile.achievements;
+    return {
+      unlocked: [...(a?.unlocked ?? [])],
+      unlockedAt: { ...(a?.unlockedAt ?? {}) },
+    };
+  }
+  evaluateAchievements(ctx?: AchievementRunContext): AchievementDef[] {
+    if (this.draft || !this.healthy) return [];
+    const newly = computeNewlyEarnedAchievements(this.state.profile, ctx);
+    if (!newly.length) return [];
+    const profile = this.snapshot();
+    const now = Date.now();
+    const unlocked = new Set(profile.achievements?.unlocked ?? []);
+    const unlockedAt: Record<string, number> = { ...(profile.achievements?.unlockedAt ?? {}) };
+    for (const def of newly) {
+      unlocked.add(def.id);
+      if (unlockedAt[def.id] === undefined) unlockedAt[def.id] = now;
+    }
+    profile.achievements = { unlocked: [...unlocked].sort(), unlockedAt };
+    profile.wallet = reconcile(profile.wallet, profile.ownedByCar, profile.shop, profile.achievements);
+    const next = { ...this.state, profile: normalizeProfile(profile) };
+    if (!this.commit(next, 'settlement')) return [];
+    if (this === liveProfile) {
+      currencyManager.reload();
+      currencyManager.notify();
+    }
+    for (const cb of this.achievementListeners) this.defer(cb);
+    return newly;
   }
   private commit(next: LocalState, kind: SaveEvent | 'cloud' = 'settlement') {
     const projection = kind === 'preferences' ? this.projection : project(next.profile);
@@ -198,7 +277,7 @@ export class ProfileRepository implements StorageLike {
     const index = (profile.wallet.earned[key]?.[0] ?? 0) + 1;
     if (index > AD_LIMITS[scene]) return false;
     profile.wallet.earned[key] = [index, index * AD_REWARD_CR];
-    profile.wallet = reconcile(profile.wallet, profile.ownedByCar);
+    profile.wallet = reconcile(profile.wallet, profile.ownedByCar, profile.shop, profile.achievements);
     const next = { ...this.state, profile };
     if (race) next.rewardedRuns = [...(this.state.rewardedRuns ?? []), runId!];
     if (!this.commit(next)) return false;

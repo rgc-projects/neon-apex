@@ -131,6 +131,12 @@ export class ResultsUI {
 
     if (this.cosmeticBannerEl) {
       const msgs: string[] = [];
+      if (res.unlockedAchievements && res.unlockedAchievements.length > 0) {
+        const names = res.unlockedAchievements
+          .map((a) => `${a.icon} ${i18n.isZh ? a.nameZh : a.nameEn} (+${a.rewardCr.toLocaleString()} CR)`)
+          .join(' · ');
+        msgs.push(t('resAchUnlocked', { names }));
+      }
       const ids = res.unlockedCosmeticIds ?? [];
       if (ids.length > 0) {
         const names = ids

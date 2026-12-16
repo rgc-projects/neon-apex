@@ -1,5 +1,5 @@
 import { normalizeProfile } from './profile';
-import { createWallet, reconcile } from './wallet';
+import { createWallet, reconcile, reconcileV1 } from './wallet';
 import { check, type NeonApexProfileV1, type NeonApexProfileV2 as Profile } from './schema';
 import { emptyShop } from './portable';
 
@@ -29,13 +29,15 @@ export function encodeLegacyBackupCode(profile: NeonApexProfileV1 | Profile) {
 function compact(p: Profile) {
   const w = p.wallet;
   const delta = {
-    v: 2, b: w.base.id === 'starter-v1' ? undefined : [w.base.credits, w.base.lifetimeEarned],
+    v: 2, b: w.base.id === 'starter-v2' ? undefined : [w.base.credits, w.base.lifetimeEarned],
+    w: 2 as const,
     x: w.walletEpoch === 1 ? undefined : w.walletEpoch, e: w.earned, f: w.first, p: w.paid,
     o: p.ownedByCar, u: p.unlocked.filter(id => id !== 'stock'), s: p.setups, a: p.builds,
     d: p.deleted, r: p.entries, t: p.trophies, h: p.routeTrophies, m: p.mastery,
     c: p.prefs, g: p.favorites, j: p.masteryDelta,
     k: p.shop.veteranGrantV1 || p.shop.freeCars.length || Object.keys(p.shop.paidCars).length ? p.shop : undefined,
     l: p.hudLayouts && (p.hudLayouts.active || p.hudLayouts.slots) ? p.hudLayouts : undefined,
+    q: p.achievements?.unlocked.length ? p.achievements : undefined,
   };
   return delta;
 }
@@ -43,14 +45,22 @@ function compact(p: Profile) {
 function expand(delta: Partial<ReturnType<typeof compact>>): Profile {
   check(delta && typeof delta === 'object' && !Array.isArray(delta));
   check(delta.v === 1 || delta.v === 2, 'version');
-  const allowed = 'vbxefpousadrthm' + (delta.v === 2 ? 'cgjkl' : '');
+  const allowed = 'vbxefpousadrthm' + (delta.v === 2 ? 'cgjklwq' : '');
   check(Object.entries(delta).every(([k, value]) => k.length === 1 && allowed.includes(k) && value != null));
-  const { b = [8000, 8000], x = 1, e = {}, f = [], p = {}, o = {}, u = [], s = {},
+  const scale: 1 | 2 = delta.w === 2 ? 2 : 1;
+  const defaultBase: [number, number] = scale === 2 ? [80000, 80000] : [8000, 8000];
+  const { b = defaultBase, x = 1, e = {}, f = [], p = {}, o = {}, u = [], s = {},
     a = {}, d = {}, r = {}, t = {}, h = {}, m = {} } = delta;
   check(Array.isArray(b) && b.length === 2 && Array.isArray(u));
-  const wallet = reconcile({ ...createWallet(b[0], b[1]), walletEpoch: x, earned: e, first: f, paid: p }, o);
+  const shop = delta.k ?? emptyShop();
+  const achievements = delta.q;
+  const wallet = scale === 2
+    ? reconcile({ ...createWallet(b[0], b[1], 2), walletEpoch: x, earned: e, first: f, paid: p }, o, shop, achievements)
+    : reconcileV1({ ...createWallet(b[0], b[1], 1), walletEpoch: x, earned: e, first: f, paid: p }, o);
   return normalizeProfile({ schemaVersion: delta.v, prefs: delta.c ?? {}, favorites: delta.g ?? {},
-    masteryDelta: delta.j ?? {}, shop: delta.k ?? emptyShop(), ...(delta.l ? { hudLayouts: delta.l } : {}),
+    masteryDelta: delta.j ?? {}, shop,
+    ...(delta.l ? { hudLayouts: delta.l } : {}),
+    ...(achievements ? { achievements } : {}),
     wallet, ownedByCar: o, unlocked: ['stock', ...u], setups: s, builds: a,
     deleted: d, entries: r, trophies: t, routeTrophies: h, mastery: m });
 }

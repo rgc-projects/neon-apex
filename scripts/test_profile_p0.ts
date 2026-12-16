@@ -130,8 +130,8 @@ assert.deepEqual(mem.reads, new Set(legacyKeys));
 assert.equal(mem.reads.size, 14);
 assert.deepEqual(migrated, migrateLegacyToProfile(mem));
 assert.deepEqual(original, mem.values);
-assert.equal(migrated.wallet.credits, 12345);
-assert.equal(migrated.wallet.lifetimeEarned, 33333);
+assert.equal(migrated.wallet.credits, 123450);
+assert.equal(migrated.wallet.lifetimeEarned, 333330);
 assert.deepEqual(migrated.ownedByCar[id], ['engine:street-ecu', 'spoiler:gt-carbon']);
 assert.ok(migrated.unlocked.includes('solar-gold') && migrated.unlocked.includes('silver-frost'));
 assert.deepEqual(migrated.mastery[id], [1900, 3, 1, 1234, 180]);
@@ -148,7 +148,7 @@ repository.bind();
 assert.equal(masteryManager.getCarLevelInfo(id).level, 4);
 assert.equal(readBuilds(id).length, 6);
 assert.equal(performanceManager.getLoadout(id, visual).tuning.downforce, 6);
-assert.equal(currencyManager.getBalance(), 12345);
+assert.equal(currencyManager.getBalance(), 123450);
 assert.ok(currencyManager.purchasePart(id, 'rimStyle', 'mesh-bbs').ok);
 assert.ok(writeBuilds(id, readBuilds(id).slice(1)));
 const current = repository.snapshot();
@@ -158,7 +158,7 @@ mem.setItem(repository.slots.primary, '{"broken":');
 const healed = new ProfileRepository(mem);
 assert.deepEqual(healed.snapshot(), current);
 assert.equal(mem.getItem(healed.slots.primary), mem.getItem(healed.slots.backup));
-assert.equal(new ProfileRepository(mem, { scope: 'account1' }).snapshot().wallet.credits, 8000);
+assert.equal(new ProfileRepository(mem, { scope: 'account1' }).snapshot().wallet.credits, 80000);
 console.log(
   '[PASS] 14-key read-only migration, five full garages, tombstones, isolation, current backup recovery'
 );
@@ -238,7 +238,7 @@ for (const fail of [1, 2]) {
   const original = new Map(disk.values);
   disk.fail = fail;
   assert.equal(currencyManager.checkout(id, { ...visual, packId: 'stock' }, mech).reason, 'storage');
-  assert.equal(currencyManager.getBalance(), 8000);
+  assert.equal(currencyManager.getBalance(), 80000);
   assert.equal(cosmeticManager.getLoadout(id).spoiler, 'stock');
   assert.deepEqual(disk.values, original);
   disk.fail = fail;
@@ -264,7 +264,7 @@ assert.equal(merged.entries[makeRecordKey(key)][4][1]?.[0], 24);
 assert.equal(merged.entries[makeRecordKey(key)][1], 'gold');
 assert.equal(merged.mastery[id], undefined);
 assert.deepEqual(totalMastery(merged, id)?.slice(1), [2, 1, 200, 400]);
-assert.equal(merged.wallet.credits, 8000 + payA.totalCr + payB.totalCr - 1500 - 4200 - 2600);
+assert.equal(merged.wallet.credits, 80000 + payA.totalCr + payB.totalCr - 15000 - 21000 - 13000);
 assert.deepEqual(mergeProfiles(A, merged), merged);
 assert.deepEqual(mergeProfiles(B, A), merged);
 for (const [label, profile] of Object.entries({ fresh: new ProfileRepository(new Memory()).snapshot(), early: A, mid: merged, full })) {
@@ -280,7 +280,7 @@ for (const [label, profile] of Object.entries({ fresh: new ProfileRepository(new
 const duplicate = new ProfileRepository(new Memory());
 duplicate.bind();
 assert.ok(currencyManager.checkout(id, { ...visual, packId: 'stock' }, mech).ok);
-assert.equal(mergeProfiles(wing, duplicate.snapshot()).wallet.credits, 3800);
+assert.equal(mergeProfiles(wing, duplicate.snapshot()).wallet.credits, 59000);
 assert.ok(currencyManager.checkout(id, createDefaultLoadout(), createDefaultMechanicalLoadout()).ok);
 const newer = duplicate.snapshot();
 newer.setups[id]!.updatedAtMs = wing.setups[id]!.updatedAtMs + 1;
@@ -311,14 +311,14 @@ assert.equal(quarantined.restore(A, 0), false);
 assert.equal(unknown.getItem(a.slots.primary), 'broken');
 const c = new ProfileRepository(new Memory());
 c.bind();
-assert.ok(currencyManager.purchasePart(id, 'engine', 'race-forged').ok);
+assert.ok(currencyManager.purchasePart(id, 'engine', 'swap-v8tt').ok);
 const overspent = mergeProfiles(wing, c.snapshot());
-assert.equal(overspent.wallet.debtCr, 2400);
+assert.equal(overspent.wallet.debtCr, 11000);
 assert.equal(overspent.wallet.credits, 0);
 assert.ok(c.restore(wing, c.version));
 assert.equal(currencyManager.getBalance(), 0);
 const payC = race(c, 'race_c', 32, 1)!;
-assert.equal(currencyManager.getBalance(), payC.totalCr - 2400);
+assert.equal(currencyManager.getBalance(), payC.totalCr - 11000);
 assert.equal(c.restore(wing, 0), false);
 console.log(
   '[PASS] two-slot rollback, atomic settlements, duplicate races, first clears, concurrent purchases, debt recovery'

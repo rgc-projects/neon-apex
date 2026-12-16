@@ -13,9 +13,14 @@ import { COSMETIC_PACKS, cosmeticManager } from '../progression/CosmeticManager'
 import {
   currencyManager,
   formatCredits,
+  formatCreditsCompact,
   getPartPrice,
   PurchasableSlot,
 } from '../progression/CurrencyManager';
+import { getCarShopEntry } from '../progression/CarShop';
+import { liveProfile } from '../progression/ProfileRepository';
+import type { AchievementDef } from '../progression/AchievementCatalog';
+import type { CarId } from '../progression/VehicleVisualLoadout';
 import {
   evaluateCarPerformance,
   getBodyKitTradeoffTags,
@@ -114,6 +119,8 @@ export interface GarageCallbacks {
   getBackdrop: () => ShowroomBackdropMode;
   onBackdropChange: (mode: ShowroomBackdropMode) => void;
   onOpenChange: (open: boolean) => void;
+  onRequestBuyCar?: (carId: CarId) => void;
+  onAchievementsUnlocked?: (list: AchievementDef[]) => void;
 }
 
 /**
@@ -216,7 +223,12 @@ export class GarageUI {
       this.renderBody();
     });
     this.buyBtn.addEventListener('click', () => {
-      const res = currencyManager.checkout(this.getCurrentSpec().id, this.getActiveLoadout(), this.getActiveMech());
+      const carId = this.getCurrentSpec().id;
+      if (liveProfile && !liveProfile.isCarOwned(carId) && isValidCarId(carId)) {
+        this.callbacks.onRequestBuyCar?.(carId);
+        return;
+      }
+      const res = currencyManager.checkout(carId, this.getActiveLoadout(), this.getActiveMech());
       if (!res.ok) {
         this.notify(res.reason === 'insufficient'
           ? t('garageInsufficientCr', { need: formatCredits(res.totalCost - currencyManager.getBalance()) })
@@ -225,6 +237,8 @@ export class GarageUI {
       }
       this.clearPreview(true);
       this.notify(t('garagePurchaseDone', { cost: formatCredits(res.totalCost) }));
+      const newly = liveProfile?.evaluateAchievements() ?? [];
+      if (newly.length) this.callbacks.onAchievementsUnlocked?.(newly);
       this.renderAll();
     });
     this.undoBtn.addEventListener('click', () => {
@@ -232,7 +246,7 @@ export class GarageUI {
       this.renderAll();
     });
     this.driveBtn.addEventListener('click', () => this.callbacks.onTestDrive(this.getActiveLoadout(), this.getActiveMech()));
-    if (import.meta.env.DEV) {
+    {
       const share = document.createElement('button');
       share.id = 'btn-garage-share';
       share.type = 'button';
@@ -251,7 +265,13 @@ export class GarageUI {
         const restore = () => show(current);
         openSharePanel(this.root.querySelector('.garage-drawer')!,current,{
           preview:show, restore,
-          applied:(_,message) => { this.clearPreview(true); this.renderAll(); this.notify(message); },
+          applied:(_,message) => {
+            this.clearPreview(true);
+            const newly = liveProfile?.evaluateAchievements() ?? [];
+            if (newly.length) this.callbacks.onAchievementsUnlocked?.(newly);
+            this.renderAll();
+            this.notify(message);
+          },
           drive:build => this.callbacks.onTestDrive(build.visual,build.mech,restore),
         });
       };
@@ -259,7 +279,14 @@ export class GarageUI {
     }
     i18n.subscribe(() => { if (this.openState) this.renderAll(); });
     currencyManager.subscribe(() => {
-      if (this.openState) this.crPillEl.textContent = '💰 ' + formatCredits(currencyManager.getBalance());
+      if (this.openState) {
+        const bal = currencyManager.getBalance();
+        this.crPillEl.textContent = '💰 ' + formatCreditsCompact(bal, i18n.isZh);
+        this.crPillEl.title = formatCredits(bal);
+      }
+    });
+    liveProfile?.onShopChange(() => {
+      if (this.openState) this.renderAll();
     });
   }
 
@@ -378,7 +405,9 @@ export class GarageUI {
     const idx = this.callbacks.getSelectedCarIndex();
     const spec = CAR_SPECS[idx] ?? CAR_SPECS[0];
     this.titleEl.textContent = spec.name;
-    this.crPillEl.textContent = `💰 ${formatCredits(currencyManager.getBalance())}`;
+    const bal = currencyManager.getBalance();
+    this.crPillEl.textContent = `💰 ${formatCreditsCompact(bal, i18n.isZh)}`;
+    this.crPillEl.title = formatCredits(bal);
     const subEl = this.root.querySelector('.garage-sub');
     if (subEl) subEl.textContent = t('garageSubtitle');
     this.resetBtn.textContent = t('garageReset');
@@ -396,7 +425,17 @@ export class GarageUI {
   private renderCarPills(selectedIdx: number): void {
     this.carPillsEl.replaceChildren();
     CAR_SPECS.forEach((c, idx) => {
-      const btn = createVehicleSelectorCard(c, 'garage-car-pill' + (idx === selectedIdx ? ' active' : ''));
+      const owned = liveProfile ? liveProfile.isCarOwned(c.id) : true;
+      const btn = createVehicleSelectorCard(
+        c,
+        'garage-car-pill' + (idx === selectedIdx ? ' active' : '') + (owned ? '' : ' locked')
+      );
+      if (!owned) {
+        const badge = document.createElement('span');
+        badge.className = 'garage-pill-lock';
+        badge.textContent = `🔒 ${formatCreditsCompact(getCarShopEntry(c.id).price, i18n.isZh)}`;
+        btn.appendChild(badge);
+      }
       btn.addEventListener('click', () => {
         if (idx === this.callbacks.getSelectedCarIndex()) return;
         this.clearPreview(false);
@@ -875,6 +914,16 @@ export class GarageUI {
     this.strip.update(evaluateCarPerformance(spec, saved, mech), evaluateCarPerformance(spec, next, setup));
     const { totalCost } = currencyManager.calculateMissingPartsCost(spec.id, next, setup);
     const dirty = JSON.stringify(saved) !== JSON.stringify(next) || JSON.stringify(mech) !== JSON.stringify(setup);
+    const carOwned = liveProfile ? liveProfile.isCarOwned(spec.id) : true;
+    if (!carOwned) {
+      this.buyBtn.hidden = false;
+      this.undoBtn.hidden = !dirty;
+      const buyCarText = t('shopGarageBuyFirst', {
+        price: formatCreditsCompact(getCarShopEntry(spec.id).price, i18n.isZh),
+      });
+      if (this.buyBtn.textContent !== buyCarText) this.buyBtn.textContent = buyCarText;
+      return;
+    }
     this.buyBtn.hidden = this.undoBtn.hidden = !dirty;
     const buy = totalCost ? '💰 ' + t('garageBuyAndEquip', { cost: formatCredits(totalCost) }) : t('garageEquip');
     if (this.buyBtn.textContent !== buy) this.buyBtn.textContent = buy;

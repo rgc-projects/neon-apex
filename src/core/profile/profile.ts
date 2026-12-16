@@ -28,7 +28,7 @@ import {
   type Pair,
   type Stamp,
 } from './schema';
-import { carKeys, mergeWallet, partPrice, reconcile } from './wallet';
+import { carKeys, mergeWallet, partPrice, reconcile, upgradeWalletV1ToV2 } from './wallet';
 import { mergeRecords } from './records';
 import { emptyShop, joinPortable, totalMastery } from './portable';
 
@@ -137,10 +137,13 @@ function combine(a: Profile, b?: Profile, choice?: Baseline): Profile {
       ownedByCar[id] = items;
     }
   }
-  const wallet = b ? mergeWallet(a.wallet, b.wallet, ownedByCar, choice) : reconcile(a.wallet, ownedByCar);
+  const portable = joinPortable(sources);
+  const wallet = b
+    ? mergeWallet(a.wallet, b.wallet, ownedByCar, choice, portable.shop, portable.achievements)
+    : reconcile(a.wallet, ownedByCar, portable.shop, portable.achievements);
   const p: Profile = {
     schemaVersion: 2,
-    ...joinPortable(sources),
+    ...portable,
     wallet,
     ownedByCar,
     unlocked: unique(['stock', ...sources.flatMap((s) => unique(s.unlocked))]),
@@ -160,10 +163,32 @@ export function normalizeProfile(raw: unknown): Profile {
   const p = raw as Profile | NeonApexProfileV1;
   check(p && typeof p === 'object');
   check(p.schemaVersion === 1 || p.schemaVersion === 2, 'version');
-  const clean = combine(p.schemaVersion === 2 ? p : {
+  const candidate: Profile = p.schemaVersion === 2 ? p : {
     ...p, schemaVersion: 2, prefs: {}, favorites: {}, masteryDelta: {}, shop: emptyShop(),
-  });
-  if (p.schemaVersion === 1 && !isFreshEmpty(clean)) clean.shop = emptyShop(true);
+  };
+  const isLegacyScale = (candidate.wallet?.scaleVersion ?? 1) !== 2;
+  if (isLegacyScale) {
+    const ownedByCar: Profile['ownedByCar'] = {};
+    for (const id of ALL_CAR_IDS) {
+      const items = unique(candidate.ownedByCar?.[id] ?? []);
+      if (items.length) {
+        items.forEach(partPrice);
+        ownedByCar[id] = items;
+      }
+    }
+    const upgradedWallet = upgradeWalletV1ToV2(candidate.wallet, ownedByCar);
+    const clean = combine({ ...candidate, wallet: upgradedWallet });
+    if (!isFreshEmpty(clean) && !clean.shop.veteranGrantV1) {
+      clean.shop = emptyShop(true);
+      clean.wallet = reconcile(clean.wallet, clean.ownedByCar, clean.shop, clean.achievements);
+    }
+    return clean;
+  }
+  const clean = combine(candidate);
+  if (p.schemaVersion === 1 && !isFreshEmpty(clean) && !clean.shop.veteranGrantV1) {
+    clean.shop = emptyShop(true);
+    clean.wallet = reconcile(clean.wallet, clean.ownedByCar, clean.shop, clean.achievements);
+  }
   for (const k of ['credits', 'debtCr', 'lifetimeEarned', 'ledgerSeq'] as const)
     check(p.wallet[k] === clean.wallet[k]);
   return clean;
@@ -173,12 +198,13 @@ export function mergeProfiles(local: Profile | NeonApexProfileV1, remote: Profil
 }
 export function isFreshEmpty(p: Profile) {
   return (
-    p.wallet.base.id === 'starter-v1' &&
+    (p.wallet.base.id === 'starter-v2' || p.wallet.base.id === 'starter-v1') &&
     !p.wallet.ledgerSeq &&
     !p.wallet.first.length &&
     p.unlocked.length === 1 &&
     !p.shop.veteranGrantV1 && !p.shop.freeCars.length &&
     !p.hudLayouts?.active && !p.hudLayouts?.slots &&
+    !p.achievements?.unlocked.length &&
     [p.ownedByCar, p.entries, p.trophies, p.routeTrophies, p.mastery, p.setups, p.builds, p.deleted,
       p.prefs, p.favorites, p.masteryDelta, p.shop.paidCars].every(
       (o) => !keys(o).length

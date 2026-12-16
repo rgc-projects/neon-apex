@@ -13,9 +13,10 @@ import { AI_PROFILES, CAR_SPECS } from '../config/cars';
 import { getCarSignature } from '../config/carSignatures';
 import { TRACK_CONFIGS } from '../config/tracks';
 import { cosmeticManager } from '../progression/CosmeticManager';
-import { currencyManager } from '../progression/CurrencyManager';
+import { currencyManager, formatCredits } from '../progression/CurrencyManager';
+import { getCarShopEntry } from '../progression/CarShop';
 import { evaluateCarPerformance } from '../progression/PerformanceCalculator';
-import type { VehicleVisualLoadout } from '../progression/VehicleVisualLoadout';
+import type { CarId, VehicleVisualLoadout } from '../progression/VehicleVisualLoadout';
 import { masteryManager } from '../progression/MasteryManager';
 import {
   GhostCarVisual,
@@ -167,6 +168,7 @@ export class GameEngine {
   private trackEnv: THREE.WebGLRenderTarget;
   private readonly showroomStage: ShowroomStage;
   private garageBackdropPref: ShowroomBackdropMode = 'bay';
+  private garageDriveDraft?: { route: RaceRouteDef; visual: VehicleVisualLoadout; mech: VehicleMechanicalLoadout; restore?: () => void };
   private showcaseCar: CarModel | null = null;
   private showcaseOrigin = new THREE.Vector3();
   private showcaseRingMesh: THREE.Mesh | null = null;
@@ -480,9 +482,15 @@ export class GameEngine {
         this.settingsUI.open('graphics');
       },
       onOpenGarage: () => {
-        if (!import.meta.env.DEV) return;
         this.audio.unlock();
         this.garageUI?.open();
+      },
+      onCarPurchased: () => {
+        this.audio.unlock();
+        this.revSelectedCar();
+        this.showcaseRevTimer = 0.56;
+        this.showcaseCar?.triggerBackfire(0.45);
+        this.garageUI?.syncExternalCarChange();
       },
       onToggleLang: () => {
         this.audio.unlock();
@@ -490,7 +498,7 @@ export class GameEngine {
       },
     });
 
-    if (import.meta.env.DEV) this.garageUI = new GarageUI({
+    this.garageUI = new GarageUI({
       getSelectedCarIndex: () => this.selectedCarIndex,
       onSelectCar: (idx) => {
         this.audio.unlock();
@@ -545,21 +553,28 @@ export class GameEngine {
       },
       isWheelSpinEnabled: () => this.garageWheelSpin,
       onTestDrive: async (visual, mech, restore) => {
-        if (!import.meta.env.DEV || this.state !== 'MENU') return;
+        if (this.state !== 'MENU') return;
         this.audio.unlock();
-        const track = await import('../dev/ProvingGroundTrack').then(m => m.PROVING_GROUND_TRACK).catch(() => null);
+        const track = import.meta.env.DEV
+          ? await import('../dev/ProvingGroundTrack').then(m => m.PROVING_GROUND_TRACK).catch(() => null)
+          : null;
         if (!this.garageUI?.isOpen() || this.state !== 'MENU') return;
         this.garageUI.suspendForDrive(true);
-        this.drivePreview = { route: this.selectedRoute, mech, restore };
-        this.freePracticeActive = true;
-        this.practiceStartT = .03;
-        this.practiceDraft = visual;
-        if (track) {
-          this.customPracticeCfg = track;
-          this.selectedRoute = buildForwardCircuitRoute(track);
-          this.loadRoute(this.selectedRoute);
+        if (import.meta.env.DEV) {
+          this.drivePreview = { route: this.selectedRoute, mech, restore };
+          this.freePracticeActive = true;
+          this.practiceStartT = .03;
+          this.practiceDraft = visual;
+          if (track) {
+            this.customPracticeCfg = track;
+            this.selectedRoute = buildForwardCircuitRoute(track);
+            this.loadRoute(this.selectedRoute);
+          }
+          this.startRace({ mode: 'lab-test', recordEligible: false, progressionEligible: false, ghostWriteEligible: false });
+        } else {
+          this.garageDriveDraft = { route: this.selectedRoute, visual, mech, restore };
+          this.startRace({ mode: 'garage-test', recordEligible: false, progressionEligible: false, ghostWriteEligible: false });
         }
-        this.startRace({ mode: 'lab-test', recordEligible: false, progressionEligible: false, ghostWriteEligible: false });
         document.body.classList.add('garage-driving');
         const bar = document.createElement('div');
         bar.id = 'garage-drive-bar';
@@ -608,6 +623,30 @@ export class GameEngine {
           if (this.showcaseCar) this.showcaseCar.root.rotation.y = 0;
         } else if (!(import.meta.env.DEV && document.body.classList.contains('devlab-open'))) {
           this.showroomStage.setMode('track');
+        }
+      },
+      onRequestBuyCar: (carId) => {
+        this.audio.unlock();
+        const entry = getCarShopEntry(carId);
+        if (currencyManager.getBalance() < entry.price) {
+          this.hud.pushCallout(
+            t('garageInsufficientCr', { need: formatCredits(entry.price - currencyManager.getBalance()) }),
+            'magenta'
+          );
+          return;
+        }
+        this.garageUI?.close();
+        this.menuUI.openCarShopModal(carId);
+      },
+      onAchievementsUnlocked: (list) => {
+        for (const a of list) {
+          this.hud.pushCallout(
+            t('achToastUnlocked', {
+              name: i18n.isZh ? a.nameZh : a.nameEn,
+              cr: formatCredits(a.rewardCr),
+            }),
+            'gold'
+          );
         }
       },
     });
@@ -1644,6 +1683,10 @@ export class GameEngine {
         this.customPracticeCfg = undefined;
         this.loadRoute(this.selectedRoute);
       }
+    } else if (this.garageDriveDraft) {
+      document.body.classList.remove('garage-driving');
+      document.getElementById('garage-drive-bar')?.remove();
+      this.selectedRoute = this.garageDriveDraft.route;
     }
     document.body.classList.remove('in-race');
     this.clearRacers();
@@ -1667,6 +1710,11 @@ export class GameEngine {
       this.drivePreview = undefined;
       restore?.();
       this.garageUI?.suspendForDrive(false);
+    } else if (this.garageDriveDraft) {
+      const { restore } = this.garageDriveDraft;
+      this.garageDriveDraft = undefined;
+      restore?.();
+      this.garageUI?.suspendForDrive(false);
     }
   }
 
@@ -1675,6 +1723,21 @@ export class GameEngine {
   }
 
   private startRace(policy: Readonly<RaceSessionPolicy> = OFFICIAL): void {
+    if (policy.mode === 'official' && liveProfile) {
+      const car = CAR_SPECS[this.selectedCarIndex];
+      if (!liveProfile.isCarOwned(car.id)) {
+        const entry = getCarShopEntry(car.id);
+        if (currencyManager.getBalance() >= entry.price) {
+          this.menuUI.openCarShopModal(car.id);
+        } else {
+          this.hud.pushCallout(
+            t('shopLockedRaceMsg', { car: car.name, price: formatCredits(entry.price) }),
+            'magenta'
+          );
+        }
+        return;
+      }
+    }
     this.session = policy;
     this.settlementId = 'run_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,10);
     this.garageUI?.close();
@@ -1689,15 +1752,18 @@ export class GameEngine {
 
     const route = this.selectedRoute;
     const isHudPreview = policy.mode === 'hud-preview';
+    const isGarageTest = policy.mode === 'garage-test';
     const isDevFreePractice = import.meta.env.DEV && this.freePracticeActive === true;
-    const isFreeSolo = isDevFreePractice || isHudPreview;
+    const isFreeSolo = isDevFreePractice || isHudPreview || isGarageTest;
     const isSoloSector = route.kind === 'sector';
     const raceLaps = isFreeSolo ? 99 : isSoloSector ? 1 : this.selectedLaps || route.defaultLaps;
     const rawPlayerSpec = (import.meta.env.DEV ? this.testSpec : undefined) ?? CAR_SPECS[this.selectedCarIndex];
     cosmeticManager.setActiveCarId(rawPlayerSpec.id);
-    const playerLoadout = (import.meta.env.DEV && policy.mode === 'lab-test' ? this.practiceDraft : undefined)
+    const playerLoadout = (isGarageTest ? this.garageDriveDraft?.visual : undefined)
+      ?? (import.meta.env.DEV && policy.mode === 'lab-test' ? this.practiceDraft : undefined)
       ?? cosmeticManager.getLoadout(rawPlayerSpec.id);
-    const playerMech = (import.meta.env.DEV ? this.drivePreview?.mech ?? this.trialSetup : undefined)
+    const playerMech = (isGarageTest ? this.garageDriveDraft?.mech : undefined)
+      ?? (import.meta.env.DEV ? this.drivePreview?.mech ?? this.trialSetup : undefined)
       ?? performanceManager.getLoadout(rawPlayerSpec.id, playerLoadout);
     const perfEval = evaluateCarPerformance(rawPlayerSpec, playerLoadout, playerMech);
     this.raceIsStock = perfEval.isStock;
@@ -2819,6 +2885,11 @@ export class GameEngine {
     const official = policy.mode === 'official';
     const tuningId = this.raceIsStock ? 'stock' : 'modified';
     let saveGhosts = () => {};
+    const wasGoldBefore =
+      route.mode === 'time-trial' && recordsManager.getMedal(route.id, 'time-trial') === 'gold';
+    const wasLicensePassedBefore =
+      route.mode === 'license' && recordsManager.isLicensePassed(route.id);
+
     const settle = () => {
       const recordRes = official && policy.recordEligible ? recordsManager.submitRouteResult({
         runId: this.settlementId,
@@ -2907,6 +2978,8 @@ export class GameEngine {
               isFirstConquer: Boolean(recordRes?.isNewBestRace && recordRes?.previousBestRace === null),
               medal,
               licensePassed,
+              isFirstGold: route.mode === 'time-trial' && medal === 'gold' && !wasGoldBefore,
+              isFirstLicense: route.mode === 'license' && licensePassed && !wasLicensePassedBefore,
             })
           : undefined;
       return {recordRes, masteryRes, unlockedCosmeticIds, crPayout};
@@ -2917,6 +2990,35 @@ export class GameEngine {
     const {recordRes, masteryRes, unlockedCosmeticIds, crPayout} = settled ?? {
       recordRes:null, masteryRes:null, unlockedCosmeticIds:[], crPayout:undefined,
     };
+    const unlockedAchievements =
+      settled && liveProfile && official && policy.progressionEligible
+        ? liveProfile.evaluateAchievements({
+            trackId: route.trackId,
+            routeId: route.id,
+            direction: route.direction,
+            mode: route.mode,
+            carId: p.spec.id as CarId,
+            rank: p.rank,
+            topSpeedKmh: p.topSpeedKmh,
+            longestDriftMeters: p.longestDriftMeters,
+            completedDrifts: p.completedDrifts,
+            medal,
+            licensePassed,
+            difficulty: settingsManager.settings.controls.aiDifficulty,
+            steeringAssist: settingsManager.settings.controls.steeringAssist,
+            assistMask,
+            isStock: this.raceIsStock,
+          })
+        : [];
+    for (const a of unlockedAchievements) {
+      this.hud.pushCallout(
+        t('achToastUnlocked', {
+          name: i18n.isZh ? a.nameZh : a.nameEn,
+          cr: formatCredits(a.rewardCr),
+        }),
+        'gold'
+      );
+    }
     if (crPayout) crPayout.newBalance = currencyManager.getBalance();
 
     const results: RaceResults = {
@@ -2947,6 +3049,13 @@ export class GameEngine {
       licensePassed,
       licenseDrifts: p.completedDrifts,
       licenseMinDrifts: route.licenseGoals?.minDrifts,
+      unlockedAchievements: unlockedAchievements.map((a) => ({
+        id: a.id,
+        icon: a.icon,
+        nameZh: a.nameZh,
+        nameEn: a.nameEn,
+        rewardCr: a.rewardCr,
+      })),
       licenseWallHits: p.heavyWallHits,
       licenseMaxWallHits: route.licenseGoals?.maxHeavyWallHits,
       licenseTargetTimeSec: route.licenseGoals?.targetTimeSec,

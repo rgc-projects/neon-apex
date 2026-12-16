@@ -103,11 +103,16 @@ export function migrateLegacyToProfile(storage: Reader): Profile {
     (id) => id === 'stock' || v1?.unlocked?.includes(id) || v2.unlocked?.includes(id)
   );
   const pack = unlocked.includes(v1?.equippedId) ? v1.equippedId : 'stock';
+  const existing = legacyKeys.some(key => source.get(key) != null);
   const km = Object.values(mastery).reduce((sum, m) => sum + m[3] / 10, 0);
   const conquered = Object.values(records.entries).filter((r) => r[0] === 1 || r[1] === 'gold').length;
-  const grant = economy.starterGrantClaimed ? 0 : Math.min(50000, Math.round(8000 + km * 120 + conquered * 1500));
-  const credits = uint(economy.credits ?? 0) + grant;
-  const wallet = createWallet(credits, Math.max(credits, uint(economy.lifetimeEarned ?? 0) + grant));
+  const wallet = existing
+    ? (() => {
+        const grant = economy.starterGrantClaimed ? 0 : Math.min(50000, Math.round(8000 + km * 120 + conquered * 1500));
+        const credits = uint(economy.credits ?? 0) + grant;
+        return createWallet(credits, Math.max(credits, uint(economy.lifetimeEarned ?? 0) + grant), 1);
+      })()
+    : createWallet(80000, 80000, 2);
   const p: Profile = {
     schemaVersion: 2,
     prefs: {}, favorites: {}, masteryDelta: {}, shop: emptyShop(),
@@ -133,7 +138,6 @@ export function migrateLegacyToProfile(storage: Reader): Profile {
     if (rows.length)
       p.builds[id] = rows.map((b) => ({ name: b.name, ...legacyStamp, ...packPair(id, b.visual, b.mech) }));
   }
-  const existing = legacyKeys.some(key => source.get(key) != null);
   return normalizeProfile(existing ? { ...p, schemaVersion: 1 } : p);
 }
 

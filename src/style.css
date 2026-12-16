@@ -6324,3 +6324,379 @@ body.garage-driving .rotate-hint-banner { display:none !important; }
 @media (max-width:380px) and (orientation:portrait) {
   .garage-cam-bar { display:flex; }
 }
+
+/* ==================== PHASE C: CAR SHOP & ACHIEVEMENTS ==================== */
+.menu-ach-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  background: rgba(251, 191, 36, 0.14);
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+}
+.menu-ach-pill:hover {
+  background: rgba(251, 191, 36, 0.25);
+  border-color: rgba(251, 191, 36, 0.8);
+  transform: translateY(-1px);
+}
+
+#car-cards .vehicle-card {
+  position: relative;
+}
+#car-cards .vehicle-card.car-locked img {
+  filter: saturate(0.65) brightness(0.84);
+}
+#car-cards .vehicle-card.car-locked.selected img,
+#car-cards .vehicle-card.car-can-buy img {
+  filter: none;
+}
+.car-shop-tag {
+  margin-left: auto;
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+}
+.car-shop-tag.owned {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.34);
+}
+.car-shop-tag.locked {
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}
+.car-shop-tag.can-buy {
+  color: #fef08a;
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.75);
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.22);
+}
+
+.garage-car-pill.locked {
+  border-color: rgba(148, 163, 184, 0.35);
+}
+.garage-pill-lock {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  white-space: nowrap;
+}
+
+.car-shop-progress {
+  margin: 4px 0 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(8, 14, 30, 0.76);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+}
+.car-shop-progress.ready {
+  border-color: rgba(251, 191, 36, 0.62);
+  background: rgba(245, 158, 11, 0.12);
+}
+.car-shop-prog-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #e2e8f0;
+  margin-bottom: 4px;
+}
+.car-shop-progress.ready .car-shop-prog-head {
+  color: #fde68a;
+}
+.car-shop-prog-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.car-shop-prog-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #00f2ff, #f59e0b);
+  transition: width 0.25s ease;
+}
+.car-shop-progress.ready .car-shop-prog-fill {
+  background: linear-gradient(90deg, #fbbf24, #22c55e);
+}
+
+.launch-btn.shop-buy .launch-text,
+.launch-btn.shop-locked .launch-text {
+  font-size: clamp(13.5px, 1.45vw, 17px);
+  letter-spacing: 0.8px;
+  white-space: nowrap;
+}
+.launch-btn.shop-buy {
+  background: linear-gradient(125deg, #f59e0b 0%, #fbbf24 50%, #ec4899 100%) !important;
+  box-shadow: 0 0 26px rgba(251, 191, 36, 0.42), 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.launch-btn.shop-locked {
+  background: linear-gradient(125deg, #1e293b 0%, #334155 58%, #1e293b 100%) !important;
+  border: 1px solid rgba(148, 163, 184, 0.48);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+}
+
+.car-shop-modal-card {
+  width: min(460px, 92vw);
+  max-height: 88dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.shop-confirm-hero {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(6, 11, 24, 0.72);
+  border: 1px solid rgba(0, 242, 255, 0.22);
+}
+.shop-confirm-thumb {
+  width: 112px;
+  height: 58px;
+  object-fit: cover;
+  border-radius: 8px;
+  flex: 0 0 auto;
+  background: rgba(15, 23, 42, 0.9);
+}
+.shop-confirm-meta {
+  min-width: 0;
+}
+.shop-confirm-name {
+  font-size: 16px;
+  font-weight: 900;
+  color: #fff;
+  letter-spacing: 0.6px;
+}
+.shop-confirm-sub {
+  font-size: 11px;
+  font-weight: 700;
+  color: #fde68a;
+  margin-top: 2px;
+}
+.shop-confirm-desc {
+  font-size: 11px;
+  color: var(--text-dim);
+  margin-top: 4px;
+  line-height: 1.35;
+}
+.shop-confirm-ledger {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(6, 11, 24, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.shop-ledger-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+.shop-ledger-row strong {
+  color: #f8fafc;
+}
+.shop-ledger-row strong.price {
+  color: #fbbf24;
+  font-size: 14px;
+}
+.shop-ledger-row.total {
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.shop-ledger-row strong.ok {
+  color: #34d399;
+}
+.shop-ledger-row strong.short {
+  color: #f87171;
+}
+.car-shop-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.car-shop-modal-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ach-modal-card {
+  width: min(820px, 94vw);
+  max-height: 88dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ach-progress-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(6, 11, 24, 0.72);
+  border: 1px solid rgba(251, 191, 36, 0.25);
+}
+.ach-progress-summary {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #fde68a;
+}
+.ach-progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.ach-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #00f2ff, #fbbf24);
+  transition: width 0.25s ease;
+}
+.ach-cat-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ach-tab-btn {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(10, 16, 36, 0.72);
+  color: var(--text-dim);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ach-tab-btn.active {
+  color: #fff;
+  border-color: var(--cyan);
+  background: rgba(0, 242, 255, 0.2);
+}
+.ach-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+  gap: 8px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.ach-card {
+  display: flex;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(8, 14, 30, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.ach-card.unlocked {
+  border-color: rgba(251, 191, 36, 0.52);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(0, 242, 255, 0.08));
+}
+.ach-card.locked {
+  opacity: 0.78;
+}
+.ach-card-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  flex: 0 0 auto;
+  background: rgba(255, 255, 255, 0.07);
+}
+.ach-card.unlocked .ach-card-icon {
+  background: rgba(251, 191, 36, 0.2);
+}
+.ach-card-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ach-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.ach-card-name {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #fff;
+}
+.ach-card-reward {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #fbbf24;
+  white-space: nowrap;
+}
+.ach-card-desc {
+  font-size: 11px;
+  color: var(--text-dim);
+  line-height: 1.35;
+}
+.ach-card-foot {
+  margin-top: auto;
+  padding-top: 3px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.ach-id {
+  font-size: 9.5px;
+  color: rgba(148, 163, 184, 0.75);
+}
+.ach-state-pill {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: #94a3b8;
+  background: rgba(148, 163, 184, 0.14);
+}
+.ach-state-pill.done {
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.18);
+}
+
+@media (max-width: 760px) {
+  .car-shop-tag {
+    font-size: 9px;
+    padding: 1px 5px;
+  }
+  .ach-grid {
+    grid-template-columns: 1fr;
+  }
+  .shop-confirm-hero {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

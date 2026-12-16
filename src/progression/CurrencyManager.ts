@@ -58,6 +58,8 @@ export interface RacePayoutInput {
   isFirstConquer: boolean;
   medal?: 'gold' | 'silver' | 'bronze' | 'none' | null;
   licensePassed?: boolean;
+  isFirstGold?: boolean;
+  isFirstLicense?: boolean;
 }
 
 export interface RacePayoutBreakdown {
@@ -73,88 +75,94 @@ export interface RacePayoutBreakdown {
 }
 
 export const ECONOMY_STORAGE_KEY = 'neon_apex_economy_v1';
+export const ECONOMY_SCALE_VERSION = 2;
+export const STARTER_GRANT_CR = 80000;
+export const FIRST_CONQUER_BONUS_CR = 15000;
+export const FIRST_GOLD_BONUS_CR = 18000;
+export const FIRST_LICENSE_BONUS_CR = 15000;
+export const PB_RECORD_BONUS_CR = 5000;
 
 const SPOILER_PRICES: Record<SpoilerId, number> = {
   stock: 0,
-  'aero-fin': 2400,
-  'gt-carbon': 4200,
-  'cyber-blade': 5600,
-  'time-attack': 7200,
-  'swan-neck': 6400,
-  'ducktail-carbon': 3200,
-  'chassis-gt': 7800,
+  'aero-fin': 12000,
+  'gt-carbon': 21000,
+  'cyber-blade': 28000,
+  'time-attack': 36000,
+  'swan-neck': 32000,
+  'ducktail-carbon': 16000,
+  'chassis-gt': 39000,
 };
 
 const EXHAUST_PRICES: Record<ExhaustStyleId, number> = {
   stock: 0,
-  'quad-titanium': 3000,
-  'center-cannon': 3800,
-  'dual-side-exit': 4400,
-  'twin-center-dtm': 2400,
-  'pagani-quad-center': 5800,
+  'quad-titanium': 15000,
+  'center-cannon': 19000,
+  'dual-side-exit': 22000,
+  'twin-center-dtm': 12000,
+  'pagani-quad-center': 29000,
 };
 
 const BODY_KIT_PRICES: Record<BodyKitId, number> = {
   stock: 0,
-  'carbon-street': 3600,
-  'gt-wide': 6800,
+  'carbon-street': 18000,
+  'gt-wide': 34000,
 };
 
 const RIM_STYLE_PRICES: Record<RimStyleId, number> = {
   stock: 0,
-  'forged-5': 2600,
-  'mesh-bbs': 3200,
-  turbofan: 3800,
-  'cyber-blade': 4500,
-  'te37-6spoke': 4200,
-  'gt3-yspoke': 5400,
-  'deep-dish-star': 4900,
+  'forged-5': 13000,
+  'mesh-bbs': 16000,
+  turbofan: 19000,
+  'cyber-blade': 22500,
+  'te37-6spoke': 21000,
+  'gt3-yspoke': 27000,
+  'deep-dish-star': 24500,
 };
 
 const TIRE_STYLE_PRICES: Record<TireStyleId, number> = {
   stock: 0,
-  'racing-white': 1200,
-  'neon-red': 1600,
-  'neon-cyan': 1800,
-  'gold-stripe': 2000,
+  'racing-white': 6000,
+  'neon-red': 8000,
+  'neon-cyan': 9000,
+  'gold-stripe': 10000,
 };
 
 const FINISH_PRICES: Record<PaintFinish, number> = {
   stock: 0,
-  metallic: 1800,
-  satin: 2200,
-  matte: 2400,
-  iridescent: 6400,
-  chrome: 6200,
-  'forged-carbon': 6800,
-  'candy-flake': 4600,
-  'brushed-titanium': 5400,
+  metallic: 9000,
+  satin: 11000,
+  matte: 12000,
+  iridescent: 32000,
+  chrome: 31000,
+  'forged-carbon': 34000,
+  'candy-flake': 23000,
+  'brushed-titanium': 27000,
 };
 
 const STANCE_PRICES: Record<StancePresetId, number> = {
   stock: 0,
-  sport: 2000,
-  slammed: 3400,
+  sport: 10000,
+  slammed: 17000,
 };
 
 const CAMBER_PRICES: Record<CamberPreset, number> = {
   0: 0,
-  2: 1400,
-  4: 2200,
+  2: 7000,
+  4: 11000,
 };
 
 const WINDOW_TINT_PRICES: Record<WindowTintId, number> = {
   stock: 0,
-  'dark-smoke': 900,
-  'limo-black': 1200,
-  'cyber-blue': 1500,
+  'dark-smoke': 4500,
+  'limo-black': 6000,
+  'cyber-blue': 7500,
 };
 
 const HEADLIGHT_TINT_PRICES: Record<HeadlightTintId, number> = {
   stock: 0,
-  'le-mans-yellow': 1200,
-  'ice-cyan': 1400,
-  'crimson-devil': 1600,
+  'le-mans-yellow': 6000,
+  'ice-cyan': 7000,
+  'crimson-devil': 8000,
 };
 
 export function makePartKey(slot: PurchasableSlot, value: string | number | null): string {
@@ -205,15 +213,15 @@ export function getPartPrice(slot: PurchasableSlot, value: string | number | nul
     case 'headlightTint':
       return HEADLIGHT_TINT_PRICES[value as HeadlightTintId] ?? 0;
     case 'rimRgb':
-      return 1000;
+      return 5000;
     case 'caliperRgb':
-      return 800;
+      return 4000;
     case 'underglowRgb':
-      return 2400;
+      return 12000;
     case 'flameRgb':
-      return 1800;
+      return 9000;
     case 'smokeRgb':
-      return 1500;
+      return 7500;
     default:
       return getMechanicalPart(slot, value).price;
   }
@@ -221,7 +229,7 @@ export function getPartPrice(slot: PurchasableSlot, value: string | number | nul
 
 export function calculateRacePayout(input: RacePayoutInput): Omit<RacePayoutBreakdown, 'newBalance'> {
   const safeKm = Math.max(1.5, Math.min(180, Number.isFinite(input.distanceKm) ? input.distanceKm : 5));
-  const baseCr = Math.round(600 + safeKm * 110);
+  const baseCr = Math.round((600 + safeKm * 110) * 10);
 
   let rankMul = 1.0;
   if (input.raceMode === 'race') {
@@ -242,15 +250,31 @@ export function calculateRacePayout(input: RacePayoutInput): Omit<RacePayoutBrea
           : 1.0
       : 1.0;
 
-  const raceCr = Math.round(baseCr * rankMul * diffMul);
-  const driftRaw = Math.round(input.driftMeters * 0.45 + input.completedDrifts * 35);
-  const driftBonus = Math.min(650, Math.max(0, driftRaw));
-  const recordBonus = input.isNewBest ? 500 : 0;
+  let raceCr = Math.round(baseCr * rankMul * diffMul);
+  const driftRaw = Math.round((input.driftMeters * 0.45 + input.completedDrifts * 35) * 10);
+  let driftBonus = Math.min(6500, Math.max(0, driftRaw));
+
+  // Anti-inflation cap for short repeat sector/license runs (keeps max/median CR/h <= 1.05x)
+  if (input.raceMode !== 'race') {
+    const repeatCap = Math.round((450 + 170 * safeKm) * 10);
+    if (raceCr + driftBonus > repeatCap) {
+      const over = raceCr + driftBonus - repeatCap;
+      const cutDrift = Math.min(driftBonus, over);
+      driftBonus -= cutDrift;
+      raceCr = Math.max(0, raceCr - (over - cutDrift));
+    }
+  }
+
+  const recordBonus = input.isNewBest ? PB_RECORD_BONUS_CR : 0;
 
   let milestoneBonus = 0;
-  if (input.isFirstConquer) milestoneBonus += 1500;
-  if (input.raceMode === 'time-trial' && input.medal === 'gold') milestoneBonus += 1800;
-  if (input.raceMode === 'license' && input.licensePassed) milestoneBonus += 1500;
+  if (input.isFirstConquer) milestoneBonus += FIRST_CONQUER_BONUS_CR;
+  if (input.raceMode === 'time-trial' && input.medal === 'gold' && input.isFirstGold) {
+    milestoneBonus += FIRST_GOLD_BONUS_CR;
+  }
+  if (input.raceMode === 'license' && input.licensePassed && input.isFirstLicense) {
+    milestoneBonus += FIRST_LICENSE_BONUS_CR;
+  }
 
   return {
     baseCr,
@@ -355,7 +379,7 @@ export class CurrencyManagerImpl {
     } catch {
       // ignore
     }
-    const grant = Math.min(50000, Math.max(8000, Math.round(8000 + veteranKm * 120 + conqueredCount * 1500)));
+    const grant = Math.min(500000, Math.max(STARTER_GRANT_CR, Math.round((8000 + veteranKm * 120 + conqueredCount * 1500) * 10)));
     this.credits += grant;
     this.lifetimeEarned += grant;
     this.starterGrantClaimed = true;
@@ -569,4 +593,19 @@ export function bindCurrencyManager(storage: StorageLike) {
 
 export function formatCredits(cr: number): string {
   return `${Math.max(0, Math.round(cr)).toLocaleString()} CR`;
+}
+
+export function formatCreditsCompact(cr: number, isZh = true): string {
+  const n = Math.max(0, Math.round(cr));
+  if (n >= 1_000_000) {
+    if (isZh) {
+      const wan = n / 10_000;
+      const text = Number.isInteger(wan) ? String(wan) : wan.toFixed(1).replace(/\.0$/, '');
+      return `${text}万 CR`;
+    }
+    const m = n / 1_000_000;
+    const text = m.toFixed(2).replace(/\.?0+$/, '');
+    return `${text}M CR`;
+  }
+  return `${n.toLocaleString()} CR`;
 }

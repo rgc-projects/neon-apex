@@ -1,11 +1,15 @@
 import { createVehicleSelectorCard } from './components/VehicleSelectorCard';
+import { AchievementsModal } from './AchievementsModal';
 import { CAR_SPECS } from '../config/cars';
 import { TRACK_CONFIGS } from '../config/tracks';
 import { i18n, t } from '../i18n/i18n';
+import { ACHIEVEMENTS } from '../progression/AchievementCatalog';
+import { getCarShopEntry } from '../progression/CarShop';
 import { COSMETIC_PACKS, cosmeticManager } from '../progression/CosmeticManager';
-import { currencyManager, formatCredits } from '../progression/CurrencyManager';
+import { currencyManager, formatCredits, formatCreditsCompact } from '../progression/CurrencyManager';
 import { masteryManager } from '../progression/MasteryManager';
 import { liveProfile } from '../progression/ProfileRepository';
+import type { CarId } from '../progression/VehicleVisualLoadout';
 import { computeCheckpointTs, computeRouteDistance } from '../race/RaceProgress';
 import { getAllRoutes, getTrackConfigById } from '../race/RaceRoute';
 import { recordsManager, trophyIcon } from '../records/RecordsManager';
@@ -29,6 +33,7 @@ export interface MenuCallbacks {
   onToggleHyperNitro: () => boolean;
   onOpenSettings: () => void;
   onOpenGarage?: () => void;
+  onCarPurchased?: (carId: CarId) => void;
   onToggleLang: () => void;
   onNotify?: (msg: string) => void;
 }
@@ -58,8 +63,16 @@ export class MenuUI {
   private readonly carListEl = document.getElementById('car-cards')!;
   private readonly carSpecsEl = document.getElementById('car-specs')!;
   private readonly cosmeticBarEl = document.getElementById('cosmetic-bar');
-  private readonly openGarageBtn = import.meta.env.DEV ? document.getElementById('btn-open-garage') : null;
+  private readonly openGarageBtn = document.getElementById('btn-open-garage');
+  private readonly menuAchPillEl = document.getElementById('menu-ach-pill');
   private readonly menuCrPillEl = document.getElementById('menu-cr-pill');
+  private readonly carShopModal = document.getElementById('car-shop-modal');
+  private readonly carShopModalBody = document.getElementById('car-shop-modal-body');
+  private readonly carShopCloseBtn = document.getElementById('btn-close-car-shop');
+  private readonly carShopCancelBtn = document.getElementById('btn-car-shop-cancel');
+  private readonly carShopConfirmBtn = document.getElementById('btn-car-shop-confirm') as HTMLButtonElement | null;
+  private readonly achievementsModal = new AchievementsModal();
+  private pendingBuyCarId: CarId | null = null;
   private readonly trackListEl = document.getElementById('track-cards')!;
   private readonly trackInfoEl = document.getElementById('track-info')!;
   private readonly showcaseCarName = document.getElementById('showcase-car-name')!;
@@ -84,6 +97,7 @@ export class MenuUI {
   private readonly controlsModal = document.getElementById('controls-modal')!;
   private readonly closeControlsBtn = document.getElementById('btn-close-controls')!;
   private readonly startBtn = document.getElementById('btn-start-race')!;
+  private readonly launchTextEl = document.querySelector<HTMLElement>('#btn-start-race .launch-text')!;
   private readonly tabCarsBtn = document.getElementById('tab-cars')!;
   private readonly tabTracksBtn = document.getElementById('tab-tracks')!;
   private readonly panelCars = document.getElementById('menu-panel-cars')!;
@@ -138,6 +152,7 @@ export class MenuUI {
   private specStatFills: HTMLElement[] = [];
   private specStatVals: HTMLElement[] = [];
   private specStatLabels: HTMLElement[] = [];
+  private shopProgressEl: HTMLDivElement | null = null;
 
   private currentMuted = false;
   private currentTouch = false;
@@ -238,21 +253,47 @@ export class MenuUI {
 
     const syncCrPill = (): void => {
       if (this.menuCrPillEl) {
-        this.menuCrPillEl.textContent = `💰 ${formatCredits(currencyManager.getBalance())}`;
+        const bal = currencyManager.getBalance();
+        this.menuCrPillEl.textContent = `💰 ${formatCreditsCompact(bal, i18n.isZh)}`;
+        this.menuCrPillEl.title = formatCredits(bal);
+      }
+      this.syncCarShopStates();
+    };
+    const syncAchPill = (): void => {
+      if (this.menuAchPillEl) {
+        const done = liveProfile?.getUnlockedAchievements().size ?? 0;
+        this.menuAchPillEl.textContent = `🎖 ${done}/${ACHIEVEMENTS.length}`;
       }
     };
     syncCrPill();
+    syncAchPill();
     currencyManager.subscribe(syncCrPill);
+    liveProfile?.onShopChange(() => {
+      this.syncCarShopStates();
+    });
+    liveProfile?.onAchievementsChange(() => {
+      syncAchPill();
+      syncCrPill();
+    });
+
+    this.menuAchPillEl?.addEventListener('click', () => {
+      this.setModsPopoverOpen(false);
+      this.achievementsModal.open();
+    });
+    this.carShopCloseBtn?.addEventListener('click', () => this.closeCarShopModal());
+    this.carShopCancelBtn?.addEventListener('click', () => this.closeCarShopModal());
+    this.carShopModal?.addEventListener('click', (e) => {
+      if (e.target === this.carShopModal) this.closeCarShopModal();
+    });
+    this.carShopConfirmBtn?.addEventListener('click', () => this.confirmCarPurchase());
 
     this.renderAllLocalized();
 
     // Quick Recommendation Shortcuts
     this.quickPlayBtn?.addEventListener('click', () => this.pickQuickRace());
     this.unconqueredBtn?.addEventListener('click', () => this.pickUnconqueredRoute());
-    if (import.meta.env.DEV) {
-      this.openGarageBtn?.classList.remove('hidden');
-      this.openGarageBtn?.addEventListener('click', () => this.callbacks.onOpenGarage?.());
-    }
+    this.openGarageBtn?.classList.remove('hidden');
+    this.openGarageBtn?.addEventListener('click', () => this.callbacks.onOpenGarage?.());
 
     // Lap selection
     this.lapButtons.forEach((btn) => {
@@ -302,7 +343,22 @@ export class MenuUI {
     // Header actions & race switches
     this.langBtn.addEventListener('click', () => this.callbacks.onToggleLang());
     this.settingsBtn.addEventListener('click', () => this.callbacks.onOpenSettings());
-    this.startBtn.addEventListener('click', () => this.callbacks.onStartRace());
+    this.startBtn.addEventListener('click', () => {
+      const car = CAR_SPECS[this.selectedCar];
+      const owned = liveProfile ? liveProfile.isCarOwned(car.id) : true;
+      if (!owned) {
+        const entry = getCarShopEntry(car.id);
+        if (currencyManager.getBalance() >= entry.price) {
+          this.openCarShopModal(car.id);
+        } else {
+          this.callbacks.onNotify?.(
+            t('shopLockedRaceMsg', { car: car.name, price: formatCredits(entry.price) })
+          );
+        }
+        return;
+      }
+      this.callbacks.onStartRace();
+    });
     this.fullscreenBtn.addEventListener('click', () => this.callbacks.onToggleFullscreen());
     this.audioBtn.addEventListener('click', () => {
       const muted = this.callbacks.onToggleAudio();
@@ -466,6 +522,14 @@ export class MenuUI {
       this.setModsPopoverOpen(false);
       return true;
     }
+    if (this.carShopModal && !this.carShopModal.classList.contains('hidden')) {
+      this.closeCarShopModal();
+      return true;
+    }
+    if (this.achievementsModal.isOpen()) {
+      this.achievementsModal.close();
+      return true;
+    }
     if (!this.catalogModal.classList.contains('hidden')) {
       this.closeCatalog();
       return true;
@@ -475,6 +539,113 @@ export class MenuUI {
       return true;
     }
     return false;
+  }
+
+  public openCarShopModal(carId: string): void {
+    if (!this.carShopModal || !this.carShopModalBody) return;
+    const car = CAR_SPECS.find((c) => c.id === carId);
+    if (!car) return;
+    const entry = getCarShopEntry(carId);
+    const balance = currencyManager.getBalance();
+    const after = balance - entry.price;
+    const canAfford = balance >= entry.price;
+    this.pendingBuyCarId = entry.carId;
+    this.carShopModalBody.innerHTML = `
+      <div class="shop-confirm-hero">
+        <img class="shop-confirm-thumb" src="${import.meta.env.BASE_URL}images/cars/${car.id}.webp" alt="" />
+        <div class="shop-confirm-meta">
+          <div class="shop-confirm-name">${car.name}</div>
+          <div class="shop-confirm-sub">${t('shopModalTier', { tier: entry.tier })} · ${i18n.getCarArchetype(car)}</div>
+          <div class="shop-confirm-desc">${i18n.getCarDesc(car)}</div>
+        </div>
+      </div>
+      <div class="shop-confirm-ledger">
+        <div class="shop-ledger-row"><span>${t('shopModalPrice')}</span><strong class="mono price">${formatCredits(entry.price)}</strong></div>
+        <div class="shop-ledger-row"><span>${t('shopModalBalance')}</span><strong class="mono">${formatCredits(balance)}</strong></div>
+        <div class="shop-ledger-row total"><span>${t('shopModalAfter')}</span><strong class="mono ${canAfford ? 'ok' : 'short'}">${canAfford ? formatCredits(after) : '-' + formatCredits(-after)}</strong></div>
+      </div>
+    `;
+    if (this.carShopConfirmBtn) {
+      this.carShopConfirmBtn.disabled = !canAfford;
+      this.carShopConfirmBtn.textContent = canAfford
+        ? `${t('shopModalConfirm')} · ${formatCreditsCompact(entry.price, i18n.isZh)}`
+        : t('garageInsufficientCr', { need: formatCredits(entry.price - balance) });
+    }
+    this.carShopModal.classList.remove('hidden');
+  }
+
+  private closeCarShopModal(): void {
+    this.pendingBuyCarId = null;
+    this.carShopModal?.classList.add('hidden');
+  }
+
+  private confirmCarPurchase(): void {
+    const carId = this.pendingBuyCarId;
+    if (!carId || !liveProfile) return;
+    const car = CAR_SPECS.find((c) => c.id === carId);
+    const res = liveProfile.purchaseCar(carId);
+    if (!res.ok) {
+      this.callbacks.onNotify?.(
+        res.reason === 'insufficient'
+          ? t('garageInsufficientCr', { need: formatCredits(res.cost - res.balance) })
+          : t('garageSaveFailed')
+      );
+      return;
+    }
+    this.closeCarShopModal();
+    this.syncCarShopStates();
+    this.callbacks.onCarPurchased?.(carId);
+    if (car) this.callbacks.onNotify?.(t('shopBoughtToast', { car: car.name }));
+  }
+
+  private syncCarShopStates(): void {
+    const balance = currencyManager.getBalance();
+    this.carCardButtons.forEach((btn, idx) => {
+      const car = CAR_SPECS[idx];
+      const entry = getCarShopEntry(car.id);
+      const owned = liveProfile ? liveProfile.isCarOwned(car.id) : true;
+      const canBuy = !owned && balance >= entry.price;
+      btn.classList.toggle('car-locked', !owned);
+      btn.classList.toggle('car-can-buy', canBuy);
+      let tag = btn.querySelector<HTMLElement>('.car-shop-tag');
+      if (!tag) {
+        tag = document.createElement('span');
+        tag.className = 'car-shop-tag';
+        btn.appendChild(tag);
+      }
+      if (owned) {
+        tag.className = 'car-shop-tag owned';
+        tag.textContent = entry.freeStarter ? `★ ${t('shopStarterTag')}` : `✓ ${t('shopOwnedTag')}`;
+      } else {
+        tag.className = `car-shop-tag ${canBuy ? 'can-buy' : 'locked'}`;
+        tag.textContent = `${canBuy ? '🔓' : '🔒'} ${formatCreditsCompact(entry.price, i18n.isZh)}`;
+      }
+    });
+
+    if (this.shopProgressEl) {
+      const car = CAR_SPECS[this.selectedCar];
+      const entry = getCarShopEntry(car.id);
+      const owned = liveProfile ? liveProfile.isCarOwned(car.id) : true;
+      if (owned) {
+        this.shopProgressEl.classList.add('hidden');
+      } else {
+        const pct = Math.min(100, Math.round((balance / Math.max(1, entry.price)) * 100));
+        const ready = balance >= entry.price;
+        this.shopProgressEl.classList.remove('hidden');
+        this.shopProgressEl.classList.toggle('ready', ready);
+        this.shopProgressEl.innerHTML = `
+          <div class="car-shop-prog-head">
+            <span>${ready ? '🔓 ' + t('shopProgressReady') : '🔒 ' + t('shopProgressNeed', { need: formatCredits(entry.price - balance) })}</span>
+            <span class="mono">${pct}%</span>
+          </div>
+          <div class="car-shop-prog-track"><div class="car-shop-prog-fill" style="width:${pct}%"></div></div>
+        `;
+      }
+    }
+
+    if (this.routeMetas.length > 0) {
+      this.updateSelectionReadout();
+    }
   }
 
   private setModsPopoverOpen(open: boolean): void {
@@ -505,6 +676,15 @@ export class MenuUI {
   }
 
   private renderAllLocalized(): void {
+    if (this.menuCrPillEl) {
+      const bal = currencyManager.getBalance();
+      this.menuCrPillEl.textContent = `💰 ${formatCreditsCompact(bal, i18n.isZh)}`;
+      this.menuCrPillEl.title = formatCredits(bal);
+    }
+    if (this.menuAchPillEl) {
+      const done = liveProfile?.getUnlockedAchievements().size ?? 0;
+      this.menuAchPillEl.textContent = `🎖 ${done}/${ACHIEVEMENTS.length}`;
+    }
     this.renderCars();
     this.renderCosmeticBar();
     this.renderTrackHub();
@@ -633,6 +813,8 @@ export class MenuUI {
     this.root.classList.toggle('active', visible);
     if (!visible) {
       this.setModsPopoverOpen(false);
+      this.closeCarShopModal();
+      this.achievementsModal.close();
       this.controlsModal.classList.add('hidden');
       this.catalogModal.classList.add('hidden');
     }
@@ -709,12 +891,14 @@ export class MenuUI {
     if (this.specStatFills.length !== 4) {
       this.carSpecsEl.innerHTML = `
         <p class="spec-desc"></p>
+        <div class="car-shop-progress hidden"></div>
         ${this.statBarHtml(t('statSpeed'), 0)}
         ${this.statBarHtml(t('statAccel'), 0)}
         ${this.statBarHtml(t('statDrift'), 0)}
         ${this.statBarHtml(t('statNitro'), 0)}
       `;
       this.specDescEl = this.carSpecsEl.querySelector<HTMLParagraphElement>('.spec-desc');
+      this.shopProgressEl = this.carSpecsEl.querySelector<HTMLDivElement>('.car-shop-progress');
       this.specStatLabels = Array.from(this.carSpecsEl.querySelectorAll<HTMLElement>('.stat-label'));
       this.specStatFills = Array.from(this.carSpecsEl.querySelectorAll<HTMLElement>('.stat-fill'));
       this.specStatVals = Array.from(this.carSpecsEl.querySelectorAll<HTMLElement>('.stat-val'));
@@ -726,6 +910,7 @@ export class MenuUI {
     }
 
     this.syncCarSelectionUI();
+    this.syncCarShopStates();
   }
 
   private renderCosmeticBar(): void {
@@ -813,6 +998,7 @@ export class MenuUI {
       if (this.specStatVals[i]) this.specStatVals[i].textContent = String(val);
     });
     this.renderCosmeticBar();
+    this.syncCarShopStates();
   }
 
   private statBarHtml(label: string, val: number): string {
@@ -1250,6 +1436,26 @@ export class MenuUI {
 
     this.showcaseCarName.textContent = `${car.name} · ${i18n.getCarArchetype(car)}`;
     this.showcaseTrackName.textContent = trackTitle;
+
+    const owned = liveProfile ? liveProfile.isCarOwned(car.id) : true;
+    if (!owned) {
+      const entry = getCarShopEntry(car.id);
+      const balance = currencyManager.getBalance();
+      const affordable = balance >= entry.price;
+      this.startBtn.classList.toggle('shop-buy', affordable);
+      this.startBtn.classList.toggle('shop-locked', !affordable);
+      this.launchTextEl.textContent = t(affordable ? 'shopBuyLaunch' : 'shopBuyLaunchLocked', {
+        car: car.name,
+        price: formatCreditsCompact(entry.price, i18n.isZh),
+      });
+      this.launchSubEl.textContent = affordable
+        ? t('shopBuyLaunchSubReady')
+        : t('shopBuyLaunchSubShort', { need: formatCredits(entry.price - balance) });
+      return;
+    }
+
+    this.startBtn.classList.remove('shop-buy', 'shop-locked');
+    this.launchTextEl.textContent = t('startRace');
 
     if (meta.route.mode === 'time-trial' && meta.route.targetTimes) {
       this.launchSubEl.textContent = t('launchSubSector', {

@@ -32,12 +32,13 @@ export type Trophy = [rank: number, races: number, lapSec: number | null, kmh: n
 export type Mastery = [xp: number, races: number, wins: number, tenthsKm: number, driftM: number];
 export type Baseline = { id: string; credits: number; lifetimeEarned: number; starterGrantClaimed: true };
 export interface WalletV1 {
+  scaleVersion?: 1 | 2;
   base: Baseline;
   walletEpoch: number;
   ledgerSeq: number;
   earned: Record<string, [seq: number, totalCr: number]>;
   first: string[];
-  paid: ByCar<Record<string, [catalog: 1, cost: number]>>;
+  paid: ByCar<Record<string, [catalog: 1 | 2, cost: number]>>;
   credits: number;
   lifetimeEarned: number;
   debtCr: number;
@@ -63,6 +64,10 @@ export interface HudLayoutsProfileV2 {
   active?: Register<HudLayoutId>;
   slots?: Partial<Record<HudCustomSlotId, Register<HudLayoutProfile>>>;
 }
+export interface AchievementsProfileV2 {
+  unlocked: string[];
+  unlockedAt?: Record<string, number>;
+}
 export interface NeonApexProfileV2 extends Omit<NeonApexProfileV1, 'schemaVersion'> {
   schemaVersion: 2;
   prefs: { [K in keyof Portable]?: Register<Portable[K]> };
@@ -70,6 +75,7 @@ export interface NeonApexProfileV2 extends Omit<NeonApexProfileV1, 'schemaVersio
   masteryDelta: ByCar<Record<string, Mastery>>;
   shop: { freeCars: CarId[]; paidCars: ByCar<[number, number]>; veteranGrantV1: boolean };
   hudLayouts?: HudLayoutsProfileV2;
+  achievements?: AchievementsProfileV2;
 }
 
 export function check(condition: unknown, reason = 'corrupt'): asserts condition {

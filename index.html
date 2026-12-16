@@ -54,8 +54,9 @@
         <div class="brand-lockup">
           <div class="brand-tag-row">
             <div class="brand-tag" data-i18n="brandTag">未来街机大奖赛 · 2099</div>
-            <span id="track-trophy-pill" class="track-trophy-pill" title="Gold Trophies">🏆 0/10</span>
-            <span id="menu-cr-pill" class="menu-cr-pill" title="Credits">💰 8,000 CR</span>
+            <span id="track-trophy-pill" class="track-trophy-pill" title="Gold Trophies">🏆 0/11</span>
+            <button id="menu-ach-pill" class="menu-ach-pill" type="button" data-i18n-title="achPillTitle" title="查看成就与奖励（共 18 项）">🎖 0/18</button>
+            <span id="menu-cr-pill" class="menu-cr-pill" title="Credits">💰 80,000 CR</span>
           </div>
           <h1 class="brand-title">NEON<span>APEX</span></h1>
         </div>
@@ -100,11 +101,9 @@
           <div class="panel-heading">
             <span class="accent-bar"></span>
             <h2 data-i18n="panelCarsTitle">选择超跑</h2>
-            <!-- DEV:garage -->
-            <button id="btn-open-garage" class="catalog-trigger-btn garage-trigger-btn hidden" type="button" data-i18n-title="btnCustomizeCarTitle">
+            <button id="btn-open-garage" class="catalog-trigger-btn garage-trigger-btn" type="button" data-i18n-title="btnCustomizeCarTitle">
               <span>🎨 <span data-i18n="btnCustomizeCar">改装</span></span>
             </button>
-            <!-- /DEV:garage -->
           </div>
           <div id="car-cards" class="car-list"></div>
           <div id="car-specs" class="specs-box"></div>
@@ -302,6 +301,43 @@
         <div id="catalog-cat-tabs" class="catalog-cat-tabs" role="tablist"></div>
 
         <div id="catalog-grid" class="catalog-grid"></div>
+      </div>
+    </div>
+
+    <!-- Car Shop Purchase Confirmation Modal -->
+    <div id="car-shop-modal" class="modal hidden" role="dialog" aria-modal="true" data-i18n-aria="shopModalTitle">
+      <div class="modal-card glass-panel car-shop-modal-card">
+        <div class="settings-header">
+          <div class="panel-heading">
+            <span class="accent-bar"></span>
+            <h2 data-i18n="shopModalTitle">购入超跑确认</h2>
+          </div>
+          <button id="btn-close-car-shop" class="close-btn" type="button" aria-label="Close">✕</button>
+        </div>
+        <div id="car-shop-modal-body" class="car-shop-modal-body"></div>
+        <div class="car-shop-modal-actions">
+          <button id="btn-car-shop-cancel" class="cyber-btn" type="button" data-i18n="shopModalCancel">再看看</button>
+          <button id="btn-car-shop-confirm" class="cyber-btn primary" type="button" data-i18n="shopModalConfirm">确认购入</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Career Achievements Modal (18 TapTap-Compliant Achievements) -->
+    <div id="achievements-modal" class="modal hidden" role="dialog" aria-modal="true" data-i18n-aria="achModalTitle">
+      <div class="modal-card glass-panel ach-modal-card">
+        <div class="settings-header">
+          <div class="panel-heading">
+            <span class="accent-bar"></span>
+            <h2 data-i18n="achModalTitle">生涯成就</h2>
+          </div>
+          <button id="btn-close-achievements" class="close-btn" type="button" aria-label="Close">✕</button>
+        </div>
+        <div class="ach-progress-header">
+          <div id="ach-progress-summary" class="ach-progress-summary">已解锁 0/18</div>
+          <div class="ach-progress-track"><div id="ach-progress-fill" class="ach-progress-fill" style="width:0%"></div></div>
+        </div>
+        <div id="ach-cat-tabs" class="ach-cat-tabs" role="tablist"></div>
+        <div id="ach-grid" class="ach-grid"></div>
       </div>
     </div>
 

@@ -1,4 +1,6 @@
 import { ALL_CAR_IDS, isValidCarId, type CarId } from '../../progression/VehicleVisualLoadout';
+import { getCarPrice } from '../../progression/CarShop';
+import { isValidAchievementId } from '../../progression/AchievementCatalog';
 import {
   HUD_CUSTOM_SLOT_IDS,
   isCustomSlotId,
@@ -9,7 +11,7 @@ import {
   type HudLayoutId,
   type HudLayoutProfile,
 } from '../../settings/TouchHudLayout';
-import { check, compare, keys, maxTime, tuple, uint, writerId, type HudLayoutsProfileV2, type Mastery, type NeonApexProfileV2 as Profile,
+import { check, compare, keys, maxTime, tuple, uint, unique, writerId, type AchievementsProfileV2, type HudLayoutsProfileV2, type Mastery, type NeonApexProfileV2 as Profile,
   type Portable, type Register } from './schema';
 import { carKeys } from './wallet';
 
@@ -98,11 +100,43 @@ function joinHudLayouts(sources: Profile[]): HudLayoutsProfileV2 | undefined {
   };
 }
 
+function joinAchievements(sources: Profile[]): AchievementsProfileV2 | undefined {
+  const unlockedSet = new Set<string>();
+  const unlockedAt: Record<string, number> = {};
+  for (const s of sources) {
+    const a = s.achievements;
+    if (a === undefined) continue;
+    check(a && typeof a === 'object' && !Array.isArray(a));
+    for (const k of keys(a)) check(k === 'unlocked' || k === 'unlockedAt');
+    const list = unique(a.unlocked);
+    for (const id of list) {
+      check(isValidAchievementId(id));
+      unlockedSet.add(id);
+    }
+    if (a.unlockedAt !== undefined) {
+      check(a.unlockedAt && typeof a.unlockedAt === 'object' && !Array.isArray(a.unlockedAt));
+      for (const id of keys(a.unlockedAt)) {
+        check(unlockedSet.has(id));
+        const ts = uint(a.unlockedAt[id], maxTime);
+        unlockedAt[id] = unlockedAt[id] === undefined ? ts : Math.min(unlockedAt[id], ts);
+      }
+    }
+  }
+  if (!unlockedSet.size) return undefined;
+  const unlocked = [...unlockedSet].sort();
+  const cleanAt: Record<string, number> = {};
+  for (const id of unlocked) {
+    if (unlockedAt[id] !== undefined) cleanAt[id] = unlockedAt[id];
+  }
+  return Object.keys(cleanAt).length ? { unlocked, unlockedAt: cleanAt } : { unlocked };
+}
+
 export function joinPortable(sources: Profile[]) {
   const prefs = registers<Portable[keyof Portable]>(sources.map(s => s.prefs),
     (k, v) => Object.hasOwn(validators, k) && validators[k as keyof Portable](v)) as Profile['prefs'];
   const favorites = registers(sources.map(s => s.favorites), (k, v) => validFavorite(k) && bool(v));
   const hudLayouts = joinHudLayouts(sources);
+  const achievements = joinAchievements(sources);
   const shop = emptyShop(sources.some(s => s.shop.veteranGrantV1));
   const free = new Set(shop.freeCars);
   const masteryDelta: Profile['masteryDelta'] = {};
@@ -119,6 +153,9 @@ export function joinPortable(sources: Profile[]) {
       const pair = paidCars[id]!;
       tuple(pair, 2);
       const [version, cost] = pair;
+      const expected = getCarPrice(id);
+      check(version === 2 && expected > 0 && cost === expected);
+      if (shop.veteranGrantV1 || free.has(id)) continue;
       const old = shop.paidCars[id];
       if (!old || (version - old[0] || cost - old[1]) > 0) shop.paidCars[id] = [uint(version), uint(cost)];
     }
@@ -136,7 +173,14 @@ export function joinPortable(sources: Profile[]) {
       (masteryDelta[id] ??= {})[writer] = counts;
     }
   }
-  return { prefs, favorites, masteryDelta, shop, ...(hudLayouts ? { hudLayouts } : {}) };
+  return {
+    prefs,
+    favorites,
+    masteryDelta,
+    shop,
+    ...(hudLayouts ? { hudLayouts } : {}),
+    ...(achievements ? { achievements } : {}),
+  };
 }
 
 export function totalMastery(p: Profile, id: CarId): Mastery | undefined {

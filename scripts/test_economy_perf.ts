@@ -65,7 +65,7 @@ class MemoryStorage {
   }
   const wallet = new CurrencyManagerImpl(store);
   const engine = new PerformanceManagerImpl(store);
-  wallet.grantCredits(100000);
+  wallet.grantCredits(500000);
   const spec = CAR_SPECS.find(s=>s.id===id)!;
   const stock = createDefaultLoadout();
   const baseline = evaluateCarPerformance(spec,stock);
@@ -77,7 +77,7 @@ class MemoryStorage {
       const look = { ...stock, ...recipe, rimStyle };
       assert.deepEqual(evaluateCarPerformance(spec,look),baseline);
       assert.equal(wallet.calculateMissingPartsCost(id,look).totalCost,
-        getPartPrice('finish',look.finish)+getPartPrice('rimStyle',rimStyle)+getPartPrice('rimRgb',look.rimRgb)+800);
+        getPartPrice('finish',look.finish)+getPartPrice('rimStyle',rimStyle)+getPartPrice('rimRgb',look.rimRgb)+getPartPrice('caliperRgb',look.caliperRgb));
     }
   }
   for (const { id: exhaustStyle } of EXHAUST_STYLE_OPTIONS) {
@@ -138,7 +138,7 @@ assert.ok(stacked.multipliers.maxSpeed < 1.145, 'tanh soft cap holds maxSpeed be
 const store = new MemoryStorage();
 const econ = new CurrencyManagerImpl(store);
 const initialBal = econ.getBalance();
-assert.ok(initialBal >= 8000, 'starter grant awarded on first init');
+assert.ok(initialBal >= 80000, 'starter grant awarded on first init');
 
 // Reload must NOT double-grant starter credits
 const econReloaded = new CurrencyManagerImpl(store);
@@ -173,7 +173,7 @@ assert.equal(
 );
 
 // Storage failure rolls back balance & ownership atomically
-econ.grantCredits(20000);
+econ.grantCredits(100000);
 const beforeFail = econ.getBalance();
 store.failNextWrite = true;
 const failedBuy = econ.purchaseMissingParts('apex-v12', {
@@ -225,8 +225,8 @@ console.log('[PASS] CR economy, permanent ownership, missing-parts checkout, rac
 const visual = createDefaultLoadout();
 const stock = createDefaultMechanicalLoadout();
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, a + ' != ' + b);
-const prices = [[0,2800,6200,11500,14000,16500,15500], [0,4800,6500], [0,2200,4800,7800],
-  [0,3200,3400,7200], [0,3000,3000,6800], [0,2800,2800,6400]];
+const prices = [[0,14000,31000,57500,70000,82500,77500], [0,24000,32500], [0,11000,24000,39000],
+  [0,16000,17000,36000], [0,15000,15000,34000], [0,14000,14000,32000]];
 assert.equal(MECHANICAL_SLOTS.length, 6);
 for (const spec of CAR_SPECS) {
   const eval0 = evaluateCarPerformance(spec, visual, stock);
@@ -327,12 +327,12 @@ const perf = new PerformanceManagerImpl(storage);
 const preview = { ...built, engine: 'swap-v12', exhaust: 'sport-flow', aspiration: 'supercharger', tuning: TUNING_PRESETS.grip } as const;
 const purchase = () => money.checkout(id, hardware, preview, paint, perf);
 assert.equal(purchase().reason, 'insufficient');
-money.grantCredits(60000);
+money.grantCredits(300000);
 const before = storage.snapshot();
 const balance = money.getBalance();
 const bill = money.calculateMissingPartsCost(id, hardware, preview);
 assert.equal(bill.missing.length, 8);
-assert.equal(bill.totalCost, 4200 + 2000 + 16500 + 4800 + 2200 + 3200 + 6800 + 6400);
+assert.equal(bill.totalCost, (4200 + 2000 + 16500 + 4800 + 2200 + 3200 + 6800 + 6400) * 5);
 for (const failOn of [1,2,3]) {
   storage.failOn = failOn;
   assert.equal(purchase().reason, 'storage');

@@ -224,7 +224,7 @@ export interface RacerStanding {
 }
 
 export interface RaceSessionPolicy {
-  mode: 'official' | 'lab-test' | 'hud-preview';
+  mode: 'official' | 'lab-test' | 'hud-preview' | 'garage-test';
   recordEligible: boolean;
   progressionEligible: boolean;
   ghostWriteEligible: boolean;
@@ -258,6 +258,7 @@ export interface RaceResults {
   licensePassed?: boolean;
   licenseDrifts?: number;
   licenseMinDrifts?: number;
+  unlockedAchievements?: { id: string; icon: string; nameZh: string; nameEn: string; rewardCr: number }[];
   licenseWallHits?: number;
   licenseMaxWallHits?: number;
   licenseTargetTimeSec?: number;

@@ -80,7 +80,10 @@ export class ProfileSlots {
     try {
       const rec = JSON.parse(raw);
       if (!rec.data || computeSaveChecksum(JSON.stringify(rec.data)) !== rec.checksum) return null;
-      return { state: validate(rec.data), upgrade: rec.data.profile.schemaVersion === 1 };
+      return {
+        state: validate(rec.data),
+        upgrade: rec.data.profile.schemaVersion === 1 || (rec.data.profile.wallet?.scaleVersion ?? 1) !== 2,
+      };
     } catch (err) {
       if (err instanceof Error && err.message === 'version') this.blocked = true;
       return null;

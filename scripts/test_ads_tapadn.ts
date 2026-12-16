@@ -140,7 +140,7 @@ try {
   finish({ rewarded: true });
   assert.equal(await pending, 'credited');
   assert.equal(audio.at(-1), false);
-  assert.equal(currencyManager.getBalance(), 8600);
+  assert.equal(currencyManager.getBalance(), 86000);
   assert.ok(sync.getSnapshot().hasDirtyChanges);
   assert.equal(await ads.watch(daily), 'unavailable');
   assert.equal(await ads.watch(race, 'a'), 'cooldown');
@@ -155,8 +155,8 @@ try {
   }
   assert.equal(await ads.watch(race, 'd'), 'unavailable');
   assert.equal(shows, 6);
-  assert.equal(currencyManager.getBalance(), 10400);
-  assert.equal(currencyManager.getLifetimeEarned(), 10400);
+  assert.equal(currencyManager.getBalance(), 104000);
+  assert.equal(currencyManager.getLifetimeEarned(), 104000);
   assert.equal(data.get(repo.slots.primary), data.get(repo.slots.backup));
   const reload = new ProfileRepository(disk);
   assert.equal(reload.adRemaining(daily), 0);
@@ -164,16 +164,16 @@ try {
   const credited = reload.snapshot();
   const backup = await decodeProfileBackupCode(await encodeProfileBackupCode(credited));
   assert.ok(backup.ok);
-  assert.equal(mergeProfiles(credited, backup.profile).wallet.credits, 10400);
-  assert.equal(mergeProfiles(credited, before).wallet.credits, 10400);
+  assert.equal(mergeProfiles(credited, backup.profile).wallet.credits, 104000);
+  assert.equal(mergeProfiles(credited, before).wallet.credits, 104000);
   now = new Date(2026, 11, 17, 0, 0).getTime();
   assert.equal(reload.adRemaining(daily), 1);
   assert.equal(reload.adRemaining(race), 3);
   assert.equal(reload.grantAdReward(race, 'a'), false);
   assert.equal(await ads.watch(race, 'a'), 'unavailable');
   assert.equal(await ads.watch(race, 'd'), 'credited');
-  assert.equal(currencyManager.getBalance(), 11000);
-  console.log('[PASS] 2400 CR/day, race idempotence across midnight, dual slots, backup and cloud merge');
+  assert.equal(currencyManager.getBalance(), 110000);
+  console.log('[PASS] 24000 CR/day, race idempotence across midnight, dual slots, backup and cloud merge');
 
   now += 15000;
   mode = 'stalled';
@@ -188,13 +188,13 @@ try {
   repo.switchTo(new ProfileRepository(disk, { scope: 'second' }));
   finish({ rewarded: true });
   assert.equal(await stale, 'saveFailed');
-  assert.equal(currencyManager.getBalance(), 8000);
+  assert.equal(currencyManager.getBalance(), 80000);
   now += 15000;
   mode = 'success';
   failWrite = repo.slots.primary;
   assert.equal(await ads.watch(daily), 'saveFailed');
   assert.equal(repo.adRemaining(daily), 1);
-  assert.equal(new ProfileRepository(disk, { scope: 'second' }).snapshot().wallet.credits, 8000);
+  assert.equal(new ProfileRepository(disk, { scope: 'second' }).snapshot().wallet.credits, 80000);
   console.log('[PASS] resume watchdog, late reward, account change and failed write cannot mint CR');
 } finally {
   enabled = false;

@@ -1,4 +1,4 @@
-import { ECONOMY_STORAGE_KEY, type EconomyStoreV1 } from '../../progression/CurrencyManager';
+import { ECONOMY_STORAGE_KEY, FIRST_CONQUER_BONUS_CR, type EconomyStoreV1 } from '../../progression/CurrencyManager';
 import { COSMETIC_STORAGE_KEY_V2 } from '../../progression/CosmeticManager';
 import { PERFORMANCE_STORAGE_KEY } from '../../progression/PerformanceManager';
 import { MASTERY_STORAGE_KEY } from '../../progression/MasteryManager';
@@ -9,7 +9,7 @@ import { createDefaultMechanicalLoadout } from '../../progression/VehicleMechani
 import { check, same, uint, type NeonApexProfileV2 as Profile, type Stamp, type Pair, type Mastery } from './schema';
 import { totalMastery } from './portable';
 import { normalizeProfile, packPair, buildName, deletionKey, unpackPair } from './profile';
-import { partPrice, reconcile } from './wallet';
+import { MAX_SINGLE_EARN_V2, partPrice, reconcile } from './wallet';
 import { compactRecords } from './records';
 import { compactMastery } from './migration';
 
@@ -37,8 +37,8 @@ export function applyWrites(current: Profile, writes: ReadonlyMap<string, string
       const first = Object.keys(p.entries).find((k) => p.entries[k][4][0] && !current.entries[k]?.[4][0]);
       if (first) w.first.push(first);
       const [seq, total] = w.earned[writer] ?? [0, 0];
-      const delta = earned - (first ? 1500 : 0);
-      check(delta > 0 && earned <= 43960);
+      const delta = earned - (first ? FIRST_CONQUER_BONUS_CR : 0);
+      check(delta > 0 && earned <= MAX_SINGLE_EARN_V2);
       w.earned[writer] = [seq + 1, total + delta];
     }
     let charge = 0;
@@ -48,14 +48,14 @@ export function applyWrites(current: Profile, writes: ReadonlyMap<string, string
         if (owned.has(key)) continue;
         const price = partPrice(key);
         check(!w.debtCr && price > 0);
-        (w.paid[id] ??= {})[key] = [1, price];
+        (w.paid[id] ??= {})[key] = [2, price];
         charge += price;
         owned.add(key);
       }
       if (owned.size) p.ownedByCar[id] = [...owned];
     }
     check(data.credits === w.credits + earned - charge && data.credits >= 0);
-    p.wallet = reconcile(w, p.ownedByCar);
+    p.wallet = reconcile(w, p.ownedByCar, p.shop, p.achievements);
   }
   const cosmetics = parse(COSMETIC_STORAGE_KEY_V2),
     perf = parse(PERFORMANCE_STORAGE_KEY);
