@@ -2,6 +2,7 @@ import { CAR_SPECS } from '../config/cars';
 import { TRACK_CONFIGS } from '../config/tracks';
 import { i18n, t } from '../i18n/i18n';
 import { COSMETIC_PACKS, cosmeticManager } from '../progression/CosmeticManager';
+import { currencyManager, formatCredits } from '../progression/CurrencyManager';
 import { masteryManager } from '../progression/MasteryManager';
 import { computeCheckpointTs, computeRouteDistance } from '../race/RaceProgress';
 import { getAllRoutes, getTrackConfigById } from '../race/RaceRoute';
@@ -58,6 +59,7 @@ export class MenuUI {
   private readonly carSpecsEl = document.getElementById('car-specs')!;
   private readonly cosmeticBarEl = document.getElementById('cosmetic-bar');
   private readonly openGarageBtn = document.getElementById('btn-open-garage');
+  private readonly menuCrPillEl = document.getElementById('menu-cr-pill');
   private readonly trackListEl = document.getElementById('track-cards')!;
   private readonly trackInfoEl = document.getElementById('track-info')!;
   private readonly showcaseCarName = document.getElementById('showcase-car-name')!;
@@ -229,6 +231,14 @@ export class MenuUI {
     });
 
     this.trackTotalCountEl.textContent = String(this.routeMetas.length);
+
+    const syncCrPill = (): void => {
+      if (this.menuCrPillEl) {
+        this.menuCrPillEl.textContent = `💰 ${formatCredits(currencyManager.getBalance())}`;
+      }
+    };
+    syncCrPill();
+    currencyManager.subscribe(syncCrPill);
 
     this.renderAllLocalized();
 

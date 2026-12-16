@@ -21,6 +21,7 @@ export class ResultsUI {
   private readonly backMenuBtn = document.getElementById('btn-back-menu')!;
   private readonly recordBannerEl = document.getElementById('results-record-banner');
   private readonly cosmeticBannerEl = document.getElementById('results-cosmetic-banner');
+  private readonly crBannerEl = document.getElementById('results-cr-banner');
   private lastResults: RaceResults | null = null;
 
   constructor(callbacks: { onRaceAgain: () => void; onNextTrack?: () => void; onBackToMenu: () => void }) {
@@ -129,6 +130,25 @@ export class ResultsUI {
         this.cosmeticBannerEl.classList.remove('hidden');
       } else {
         this.cosmeticBannerEl.classList.add('hidden');
+      }
+    }
+
+    if (this.crBannerEl) {
+      if (res.crPayout && res.crPayout.totalCr > 0) {
+        const p = res.crPayout;
+        const extras: string[] = [];
+        if (p.driftBonus > 0) extras.push(t('resCrExtraDrift', { v: p.driftBonus.toLocaleString() }));
+        if (p.recordBonus > 0) extras.push(t('resCrExtraRecord', { v: p.recordBonus.toLocaleString() }));
+        if (p.milestoneBonus > 0) extras.push(t('resCrExtraMilestone', { v: p.milestoneBonus.toLocaleString() }));
+        this.crBannerEl.textContent = t('resCrEarned', {
+          total: p.totalCr.toLocaleString(),
+          race: p.raceCr.toLocaleString(),
+          extra: extras.join(''),
+          bal: p.newBalance.toLocaleString(),
+        });
+        this.crBannerEl.classList.remove('hidden');
+      } else {
+        this.crBannerEl.classList.add('hidden');
       }
     }
 

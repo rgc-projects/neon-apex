@@ -717,6 +717,150 @@ body.devlab-driving #dev-apex-lab-pill {
   color: var(--l3-muted);
   line-height: 1.4;
 }
+.dlab-v2-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+.dlab-pi-badge {
+  font: 800 10px/1 ui-monospace, Consolas, monospace;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+}
+.dlab-pi-badge.cls-s1 { background: rgba(168, 85, 247, 0.2); border-color: rgba(192, 132, 252, 0.5); color: #e9d5ff; }
+.dlab-pi-badge.cls-s2 { background: rgba(244, 63, 94, 0.2); border-color: rgba(251, 113, 133, 0.5); color: #fecdd3; }
+.dlab-pi-badge.cls-x { background: rgba(245, 158, 11, 0.24); border-color: rgba(251, 191, 36, 0.6); color: #fde68a; }
+.dlab-cr-mini {
+  font: 700 10px/1 ui-monospace, Consolas, monospace;
+  color: #fde68a;
+  margin-left: auto;
+}
+.dlab-cr-btn {
+  padding: 3px 6px !important;
+  font-size: 9px !important;
+  border-color: rgba(251, 191, 36, 0.45) !important;
+  color: #fde68a !important;
+}
+.dlab-subtabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 3px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+}
+.dlab-subtab {
+  padding: 5px 2px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.65);
+  color: #94a3b8;
+  font-size: 9.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dlab-subtab.active {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.22);
+  color: #ffffff;
+}
+.dlab-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.dlab-choice-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.7);
+  color: #e2e8f0;
+  text-align: left;
+  cursor: pointer;
+}
+.dlab-choice-card.active {
+  border-color: #38bdf8;
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(99, 102, 241, 0.14));
+}
+.dlab-choice-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+}
+.dlab-choice-card small {
+  font-size: 10px;
+  color: #94a3b8;
+  line-height: 1.3;
+}
+.dlab-tags { display: inline-flex; gap: 3px; flex-wrap: wrap; }
+.dlab-tag {
+  font: 700 9px/1 ui-monospace, Consolas, monospace;
+  padding: 2px 5px;
+  border-radius: 4px;
+}
+.dlab-tag.pos { background: rgba(56, 189, 248, 0.22); color: #7dd3fc; }
+.dlab-tag.neg { background: rgba(244, 63, 94, 0.22); color: #fda4af; }
+.dlab-seg-row {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 8px;
+  background: rgba(6, 10, 20, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+.dlab-seg-row.wrap { flex-wrap: wrap; }
+.dlab-seg-btn {
+  flex: 1 1 0;
+  min-width: 68px;
+  padding: 6px 4px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.dlab-seg-btn.active {
+  background: rgba(56, 189, 248, 0.24);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #ffffff;
+}
+.dlab-stat-row {
+  display: grid;
+  grid-template-columns: 40px 1fr 56px;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  color: #cbd5e1;
+}
+.dlab-stat-track {
+  height: 5px;
+  border-radius: 99px;
+  background: rgba(148, 163, 184, 0.18);
+  overflow: hidden;
+}
+.dlab-stat-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #38bdf8, #818cf8);
+}
+.dlab-stat-row b { text-align: right; font-family: ui-monospace, Consolas, monospace; font-size: 10px; }
+.dlab-stat-row b.pos { color: #38bdf8; }
+.dlab-stat-row b.neg { color: #fb7185; }
 .dlab-chart-canvas {
   width: 100%;
   height: 128px;
@@ -1465,12 +1609,15 @@ export function mountDevApexLab(host: DevHostContext): () => void {
     const id = target === 'wing' ? 'aero' : target;
     collapsedSections.set(`${target === 'exhaust' ? 'vfx-audio' : 'vehicle'}:${id}`, false);
     if (target === 'paint') {
+      vehicleTab.focusSubTab('paint');
       selectTab('vehicle');
       host.cameraController.setMenuCameraPreset('front34');
     } else if (target === 'wing') {
+      vehicleTab.focusSubTab('aero');
       selectTab('vehicle');
       host.cameraController.setMenuCameraPreset('rear34');
     } else if (target === 'wheels') {
+      vehicleTab.focusSubTab('wheels');
       selectTab('vehicle');
       host.cameraController.setMenuCameraPreset('side');
     } else if (target === 'exhaust') {

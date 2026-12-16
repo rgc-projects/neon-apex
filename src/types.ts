@@ -266,4 +266,12 @@ export interface RaceResults {
   masteryLeveledUp?: boolean;
   masteryTitle?: string;
   ghostSaved?: boolean;
+  crPayout?: {
+    totalCr: number;
+    raceCr: number;
+    driftBonus: number;
+    recordBonus: number;
+    milestoneBonus: number;
+    newBalance: number;
+  };
 }

@@ -9,6 +9,8 @@ import { AI_PROFILES, CAR_SPECS } from '../config/cars';
 import { getCarSignature } from '../config/carSignatures';
 import { TRACK_CONFIGS } from '../config/tracks';
 import { cosmeticManager } from '../progression/CosmeticManager';
+import { currencyManager } from '../progression/CurrencyManager';
+import { evaluateCarPerformance } from '../progression/PerformanceCalculator';
 import type { VehicleVisualLoadout } from '../progression/VehicleVisualLoadout';
 import { masteryManager } from '../progression/MasteryManager';
 import {
@@ -468,6 +470,26 @@ export class GameEngine {
       onLoadoutChanged: (triggerRev) => {
         this.audio.unlock();
         this.applyEquippedCosmeticToShowcase();
+        if (triggerRev) {
+          const sig = getCarSignature(CAR_SPECS[this.selectedCarIndex]);
+          this.audio.playGarageRevPreview(sig.audio);
+          this.showcaseRevTimer = 0.42;
+          this.showcaseCar?.triggerBackfire(0.34);
+        }
+      },
+      onPreviewLoadout: (loadout, triggerRev) => {
+        this.audio.unlock();
+        if (this.showcaseCar) {
+          const spec = CAR_SPECS[this.selectedCarIndex];
+          const pack = cosmeticManager.getPackById(loadout.packId);
+          this.showcaseCar.applyVisualLoadout(loadout, pack);
+          this.showcaseCar.setLowQualityMode(settingsManager.settings.graphics.qualityPreset === 'low');
+          if (this.showcaseRingMesh) {
+            const ringColor = loadout.underglowRgb ?? pack.neonColor ?? spec.neonColor;
+            const mat = this.showcaseRingMesh.material as THREE.MeshBasicMaterial;
+            mat.color.setHex(ringColor).lerp(new THREE.Color(0xffffff), 0.35).multiplyScalar(1.08);
+          }
+        }
         if (triggerRev) {
           const sig = getCarSignature(CAR_SPECS[this.selectedCarIndex]);
           this.audio.playGarageRevPreview(sig.audio);
@@ -1441,10 +1463,14 @@ export class GameEngine {
     const isDevFreePractice = import.meta.env.DEV && this.freePracticeActive === true;
     const isSoloSector = route.kind === 'sector';
     const raceLaps = isDevFreePractice ? 99 : isSoloSector ? 1 : this.selectedLaps || route.defaultLaps;
-    const playerSpec = (import.meta.env.DEV ? this.testSpec : undefined) ?? CAR_SPECS[this.selectedCarIndex];
-    cosmeticManager.setActiveCarId(playerSpec.id);
+    const rawPlayerSpec = (import.meta.env.DEV ? this.testSpec : undefined) ?? CAR_SPECS[this.selectedCarIndex];
+    cosmeticManager.setActiveCarId(rawPlayerSpec.id);
     const playerLoadout = (import.meta.env.DEV && policy.mode === 'lab-test' ? this.practiceDraft : undefined)
-      ?? cosmeticManager.getLoadout(playerSpec.id);
+      ?? cosmeticManager.getLoadout(rawPlayerSpec.id);
+    const playerSpec =
+      import.meta.env.DEV && this.testSpec
+        ? rawPlayerSpec
+        : evaluateCarPerformance(rawPlayerSpec, playerLoadout).effectiveSpec;
     const cosmetic = cosmeticManager.getPackById(playerLoadout.packId);
     const isLowPreset = settingsManager.settings.graphics.qualityPreset === 'low';
     this.audio.setCarAudioProfile(getCarSignature(playerSpec).audio);
@@ -2609,6 +2635,21 @@ export class GameEngine {
     }
 
     const unlockedCosmeticIds = official && policy.progressionEligible ? cosmeticManager.syncFromRecords(true) : [];
+    const crPayout =
+      official && policy.progressionEligible
+        ? currencyManager.awardRacePayout({
+            distanceKm,
+            rank: p.rank,
+            difficulty: settingsManager.settings.controls.aiDifficulty,
+            raceMode: route.mode,
+            driftMeters: Math.max(p.longestDriftMeters, p.completedDrifts * 60),
+            completedDrifts: p.completedDrifts,
+            isNewBest: Boolean(recordRes?.isNewBestRace || (!isSoloSector && recordRes?.isNewBestLap)),
+            isFirstConquer: Boolean(recordRes?.isNewBestRace && recordRes?.previousBestRace === null),
+            medal,
+            licensePassed,
+          })
+        : undefined;
 
     const results: RaceResults = {
       unofficial: !official || !policy.recordEligible,
@@ -2646,6 +2687,7 @@ export class GameEngine {
       masteryLeveledUp: masteryRes?.leveledUp,
       masteryTitle: i18n.isZh ? masteryRes?.info.titleZh : masteryRes?.info.titleEn,
       ghostSaved: false,
+      crPayout,
     };
 
     this.resultsUI.show(results);

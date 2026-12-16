@@ -99,6 +99,13 @@ const LAB_ZH = {
 
   // Tab 1: Vehicle
   secChassis: '五款超跑底盘',
+  vsubChassis: '车型',
+  vsubAero: '空力',
+  vsubWheels: '轮毂姿态',
+  vsubPaint: '涂装灯光',
+  vsubPose: '动态工况',
+  btnDevGrantCr: '💰 +25k CR',
+  msgDevGrantedCr: '已发放 25,000 CR 体验资金',
   secSpoiler: '尾翼与包围套件',
   secBodyKit: '前唇 / 侧裙 / 扩散器包围',
   secWheelsStance: '换形轮毂 / 胎壁 / 车身姿态与倾角',
@@ -320,6 +327,13 @@ const LAB_EN: Record<LabI18nKey, string> = {
   tabScene: '🌍 World',
 
   secChassis: '5 Supercar GLB Chassis',
+  vsubChassis: 'Car',
+  vsubAero: 'Aero',
+  vsubWheels: 'Wheels',
+  vsubPaint: 'Paint',
+  vsubPose: 'Pose',
+  btnDevGrantCr: '💰 +25k CR',
+  msgDevGrantedCr: 'Granted 25,000 CR sandbox credits',
   secSpoiler: 'Spoiler & Body Kit',
   secBodyKit: 'Front Splitter / Side Skirts / Diffuser',
   secWheelsStance: 'Swappable Rims / Tire Sidewall / Stance & Camber',
