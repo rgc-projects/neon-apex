@@ -1,3 +1,4 @@
+import { getMechanicalPart, MECHANICAL_SLOTS, tuningModifiers, VehicleMechanicalLoadout } from './VehicleMechanicalLoadout';
 import type { CarSpec } from '../types';
 import type { BodyKitId, SpoilerId, VehicleVisualLoadout } from './VehicleVisualLoadout';
 
@@ -30,8 +31,10 @@ export interface StatBarRatings {
   nitro: number;
 }
 
+export type EffectiveCarSpec = CarSpec;
+
 export interface PerformanceEvaluation {
-  effectiveSpec: CarSpec;
+  effectiveSpec: EffectiveCarSpec;
   pi: number;
   carClass: PerformanceClass;
   isStock: boolean;
@@ -130,10 +133,16 @@ function clamp100(v: number): number {
  */
 export function evaluateCarPerformance(
   baseSpec: CarSpec,
-  loadout: Pick<VehicleVisualLoadout, 'spoiler' | 'bodyKit'>,
-  extraModifiers: readonly PartStatModifiers[] = [],
+  loadout: Pick<VehicleVisualLoadout, 'spoiler' | 'bodyKit'> & Partial<Pick<VehicleVisualLoadout, 'stance'>>,
+  mechanical: VehicleMechanicalLoadout | readonly PartStatModifiers[] = [],
   tuningBias: PartStatModifiers = {}
 ): PerformanceEvaluation {
+  // Preserve the raw modifier overload used by the dyno and soft-cap tests.
+  const extraModifiers: readonly PartStatModifiers[] = 'tuning' in mechanical
+    ? MECHANICAL_SLOTS.filter(slot => mechanical[slot] !== 'stock')
+        .map(slot => getMechanicalPart(slot, mechanical[slot]).modifiers)
+    : mechanical;
+  if ('tuning' in mechanical) tuningBias = tuningModifiers(loadout, mechanical);
   const sources: PartStatModifiers[] = [
     SPOILER_MODIFIERS[loadout.spoiler] ?? {},
     BODY_KIT_MODIFIERS[loadout.bodyKit] ?? {},

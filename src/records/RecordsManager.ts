@@ -142,6 +142,7 @@ export interface SubmitRouteParams {
   speedAssist?: boolean;
   assistMask?: number | null;
   tuningId?: string;
+  isStock?: boolean;
   runId?: string;
 }
 
@@ -942,7 +943,8 @@ export class RecordsManagerImpl {
     const routeId = params.routeId ?? defaultRouteId(params.trackId, direction);
     const rulesetVersion: RulesetVersion = params.rulesetVersion ?? CURRENT_RULESET;
     const laps = Math.max(1, Math.round(params.laps));
-    const tuningId = params.tuningId ?? 'stock';
+    const requested = params.tuningId ?? 'stock';
+    const tuningId = params.isStock === false && requested === 'stock' ? 'modified' : requested;
     const isStock = tuningId === 'stock';
     const runId = params.runId ?? makeRunId();
     const now = Date.now();

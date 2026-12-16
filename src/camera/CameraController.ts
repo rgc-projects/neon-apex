@@ -198,7 +198,7 @@ export class CameraController {
     this.menuOrbitVel = 0;
     const isMobLandscape = this.isMobileViewport() && this.camera.aspect >= 1.35;
     const isMobPortrait = window.innerWidth < 760 && window.innerHeight > window.innerWidth;
-    const baseDist = isMobPortrait ? (this.garageFocus ? 19.8 : 9.4) : isMobLandscape ? 6.9 : 8.4;
+    const baseDist = isMobPortrait ? (this.garageFocus ? 17.2 : 18.5) : isMobLandscape ? 6.9 : 8.4;
     const dist = baseDist * this.menuZoomScale;
     const baseY = isMobPortrait ? 2.8 : isMobLandscape ? 2.15 : 2.45;
     const relY = Math.max(
@@ -216,7 +216,7 @@ export class CameraController {
     this.camera.up.set(0, 1, 0);
     const lookYOffset = this.garageFocus
       ? isMobPortrait ? 0.1 : 0.72
-      : isMobPortrait ? -0.35 : isMobLandscape ? 0.55 : 0.65;
+      : isMobPortrait ? 0.65 : isMobLandscape ? 0.55 : 0.65;
     this.camera.lookAt(showcaseOrigin.x, showcaseOrigin.y + lookYOffset, showcaseOrigin.z);
     if (import.meta.env.DEV) this.studioTarget.set(showcaseOrigin.x, showcaseOrigin.y + lookYOffset, showcaseOrigin.z);
 
@@ -257,7 +257,7 @@ export class CameraController {
     }
     const isMobLandscape = this.isMobileViewport() && this.camera.aspect >= 1.35;
     const isMobPortrait = window.innerWidth < 760 && window.innerHeight > window.innerWidth;
-    const baseDist = isMobPortrait ? (this.garageFocus ? 19.8 : 9.4) : isMobLandscape ? 6.9 : 8.4;
+    const baseDist = isMobPortrait ? (this.garageFocus ? 17.2 : 18.5) : isMobLandscape ? 6.9 : 8.4;
     const dist = baseDist * this.menuZoomScale;
     const baseY = isMobPortrait ? 2.8 : isMobLandscape ? 2.15 : 2.45;
     const relY = Math.max(
@@ -276,7 +276,7 @@ export class CameraController {
     // Shift lookAt slightly down in portrait so car shines cleanly in upper showroom window!
     const lookYOffset = this.garageFocus
       ? isMobPortrait ? 0.1 : 0.72
-      : isMobPortrait ? -0.35 : isMobLandscape ? 0.55 : 0.65;
+      : isMobPortrait ? 0.65 : isMobLandscape ? 0.55 : 0.65;
     this.camera.lookAt(showcaseOrigin.x, showcaseOrigin.y + lookYOffset, showcaseOrigin.z);
     if (import.meta.env.DEV) this.studioTarget.set(showcaseOrigin.x, showcaseOrigin.y + lookYOffset, showcaseOrigin.z);
 

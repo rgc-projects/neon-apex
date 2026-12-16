@@ -1,9 +1,10 @@
+import * as THREE from 'three';
 import { CAR_SPECS } from '../../config/cars';
+import { getCarSignature } from '../../config/carSignatures';
 import { i18n, t } from '../../i18n/i18n';
 import { COSMETIC_PACKS, cosmeticManager } from '../../progression/CosmeticManager';
 import { currencyManager, formatCredits } from '../../progression/CurrencyManager';
 import {
-  evaluateCarPerformance,
   getBodyKitTradeoffTags,
   getSpoilerTradeoffTags,
 } from '../../progression/PerformanceCalculator';
@@ -21,6 +22,7 @@ import {
   RIM_COLOR_OPTIONS,
   RIM_STYLE_OPTIONS,
   RimStyleId,
+  SMOKE_COLOR_OPTIONS,
   SPOILER_OPTIONS,
   SpoilerId,
   STANCE_OPTIONS,
@@ -36,10 +38,10 @@ import { lt } from '../LabI18n';
 import { DevHostContext } from '../LabTypes';
 
 type ActionPreset = 'idle' | 'brake' | 'drift' | 'overdrive' | 'nitro' | 'airborne';
-export type VehicleSubTab = 'chassis' | 'aero' | 'wheels' | 'paint' | 'pose';
+export type VehicleSubTab = 'aero' | 'wheels' | 'paint' | 'effects' | 'pose';
 
 export class VehicleLabTab {
-  private subTab: VehicleSubTab = 'chassis';
+  private subTab: VehicleSubTab = 'aero';
   private action: ActionPreset = 'idle';
   private wheelSpeedKmh = 40;
   private steerNorm = 0;
@@ -50,11 +52,31 @@ export class VehicleLabTab {
   private draftLoadout: VehicleVisualLoadout | null = null;
   private draftCarId = '';
   private statusToast: '' | 'error' | 'partialSave' | 'msgSavedLoadout' | 'msgDevGrantedCr' = '';
+  private smokePreviewTimer = 0;
+  private smokeAccum = 0;
+  private flamePreviewTimer = 0;
+  private flameAccum = 0;
+  private readonly _whL = new THREE.Vector3();
+  private readonly _whR = new THREE.Vector3();
+  private readonly _exL = new THREE.Vector3();
+  private readonly _exR = new THREE.Vector3();
+  private readonly _fwd = new THREE.Vector3();
+  private readonly _up = new THREE.Vector3();
 
   constructor(private readonly host: DevHostContext, private readonly redraw: () => void) {}
 
   public focusSubTab(sub: VehicleSubTab): void {
     this.subTab = sub;
+  }
+
+  public resetDraftForCarSwitch(): void {
+    this.draftCarId = '';
+    this.draftLoadout = null;
+    this.statusToast = '';
+  }
+
+  public getDraftLoadout(): VehicleVisualLoadout {
+    return this.ensureDraft();
   }
 
   public snapshot() {
@@ -167,23 +189,59 @@ export class VehicleLabTab {
     if (!car) return;
     car.root.rotation.y += (0 - car.root.rotation.y) * Math.min(1, dt * 10);
 
+    const previewBoost = this.flamePreviewTimer > 0 ? 1.05 : 0;
     const presetBoost =
       this.action === 'nitro' ? 1.25 : this.action === 'overdrive' ? 0.92 : 0;
+    const effectiveSpeed = this.smokePreviewTimer > 0 ? Math.max(this.wheelSpeedKmh, 210) : this.wheelSpeedKmh;
+
     car.updateVisuals({
       dt,
-      speed: this.wheelSpeedKmh / 3.6,
+      speed: effectiveSpeed / 3.6,
       steerVisual: this.steerNorm,
       visualSlipAngle: (this.slipDeg * Math.PI) / 180,
       bodyRoll: (this.bodyRollDeg * Math.PI) / 180,
       bodyPitch: (this.bodyPitchDeg * Math.PI) / 180,
       suspensionY: this.suspY,
       isBraking: this.action === 'brake',
-      isDrifting: this.action === 'drift',
-      boostIntensity: Math.max(presetBoost, forceBoost),
+      isDrifting: this.action === 'drift' || this.smokePreviewTimer > 0,
+      boostIntensity: Math.max(presetBoost, forceBoost, previewBoost),
       isSuperNitro: this.action === 'overdrive',
       overdriveStage: this.action === 'overdrive' ? 2 : 0,
       isAirborne: this.action === 'airborne',
     });
+
+    if (dt > 0 && (this.smokePreviewTimer > 0 || this.flamePreviewTimer > 0)) {
+      const sig = getCarSignature(car.spec);
+      car.chassis.updateWorldMatrix(true, false);
+      this._fwd.set(0, 0, -1).transformDirection(car.chassis.matrixWorld);
+      this._up.set(0, 1, 0).transformDirection(car.chassis.matrixWorld);
+
+      if (this.smokePreviewTimer > 0) {
+        this.smokePreviewTimer = Math.max(0, this.smokePreviewTimer - dt);
+        this.smokeAccum += dt;
+        const tint = car.getCustomSmokeHex() ?? sig.vfx.smokeTint;
+        while (this.smokeAccum >= 0.045) {
+          this.smokeAccum -= 0.045;
+          car.getRearWheelWorldPositions(this._whL, this._whR);
+          this._whL.y += 0.16;
+          this._whR.y += 0.16;
+          this.host.particles.emitTireSmoke(this._whL, this._fwd, this._up, tint, true);
+          this.host.particles.emitTireSmoke(this._whR, this._fwd, this._up, tint, true);
+        }
+      }
+
+      if (this.flamePreviewTimer > 0) {
+        this.flamePreviewTimer = Math.max(0, this.flamePreviewTimer - dt);
+        this.flameAccum += dt;
+        const flameHex = car.getCustomFlameHex() ?? sig.vfx.flameOuter;
+        while (this.flameAccum >= 0.032) {
+          this.flameAccum -= 0.032;
+          car.getExhaustWorldPositions(this._exL, this._exR);
+          this.host.particles.emitNitroExhaust(this._exL, this._fwd, false, flameHex);
+          this.host.particles.emitNitroExhaust(this._exR, this._fwd, false, flameHex);
+        }
+      }
+    }
   }
 
   public render(container: HTMLElement): void {
@@ -192,11 +250,10 @@ export class VehicleLabTab {
     const draft = this.ensureDraft();
     const car = this.host.getPreview();
     const strategy = car?.inspection.profile.wingStrategy ?? 'replace';
-    const evalRes = evaluateCarPerformance(spec, draft);
 
     container.innerHTML = '';
 
-    // Persistent Top Action Bar (Save / Reload / Dev +25k CR + PI Readout)
+    // Persistent Top Action Bar (CR / Save / Restore + 4 Pure Customization Sub-Tabs)
     const actionWrap = document.createElement('div');
     actionWrap.className = 'dlab-sticky-actions';
     actionWrap.dataset.sticky = 'true';
@@ -204,7 +261,6 @@ export class VehicleLabTab {
     const metaBar = document.createElement('div');
     metaBar.className = 'dlab-v2-meta';
     metaBar.innerHTML = `
-      <span class="dlab-pi-badge cls-${evalRes.carClass.toLowerCase()}">${evalRes.carClass} · PI ${evalRes.pi}</span>
       <span class="dlab-cr-mini">💰 ${formatCredits(currencyManager.getBalance())}</span>
       <button type="button" class="dlab-btn dlab-cr-btn" id="dlab-grant-cr">${lt('btnDevGrantCr')}</button>
     `;
@@ -213,7 +269,7 @@ export class VehicleLabTab {
       this.statusToast = 'msgDevGrantedCr';
       this.redraw();
     });
-    actionWrap.appendChild(metaBar);
+    actionWrap.append(metaBar);
 
     const saveRow = document.createElement('div');
     saveRow.className = 'dlab-grid-2';
@@ -249,12 +305,12 @@ export class VehicleLabTab {
       actionWrap.appendChild(msg);
     }
 
-    // 5 Clean Sub-Tabs to eliminate the giant vertical button wall!
-    const subTabs: { id: VehicleSubTab; icon: string; label: string }[] = [
-      { id: 'chassis', icon: '🏎', label: lt('vsubChassis') },
-      { id: 'aero', icon: '🪽', label: lt('vsubAero') },
-      { id: 'wheels', icon: '⚙', label: lt('vsubWheels') },
-      { id: 'paint', icon: '🎨', label: lt('vsubPaint') },
+    // 5 Part-Centric Customization Sub-Tabs (NFS / TCM / GT7 taxonomy: Aero | Wheels | Paint | FX | Pose)
+    const subTabs: { id: VehicleSubTab; icon: string; label: string; cam?: 'front34' | 'rear34' | 'side' | 'low' }[] = [
+      { id: 'aero', icon: '🪽', label: lt('vsubAero'), cam: 'rear34' },
+      { id: 'wheels', icon: '⚙', label: lt('vsubWheels'), cam: 'side' },
+      { id: 'paint', icon: '🎨', label: lt('vsubPaint'), cam: 'front34' },
+      { id: 'effects', icon: '✨', label: lt('vsubEffects'), cam: 'low' },
       { id: 'pose', icon: '⚡', label: lt('vsubPose') },
     ];
     const subBar = document.createElement('div');
@@ -266,7 +322,9 @@ export class VehicleLabTab {
       b.dataset.subtab = st.id;
       b.textContent = `${st.icon} ${st.label}`;
       b.addEventListener('click', () => {
+        const changed = this.subTab !== st.id;
         this.subTab = st.id;
+        if (changed && st.cam) this.host.cameraController.setMenuCameraPreset(st.cam);
         this.redraw();
       });
       subBar.appendChild(b);
@@ -274,57 +332,8 @@ export class VehicleLabTab {
     actionWrap.appendChild(subBar);
     container.appendChild(actionWrap);
 
-    // Render ONLY the focused sub-tab content!
-    if (this.subTab === 'chassis') {
-      const secCar = this.makeSection('chassis', lt('secChassis'));
-      const carGrid = document.createElement('div');
-      carGrid.className = 'dlab-grid-2';
-      CAR_SPECS.forEach((c, idx) => {
-        const card = document.createElement('button');
-        card.type = 'button';
-        card.className = `dlab-car-card ${idx === selIdx ? 'active' : ''}`;
-        card.innerHTML = `
-          <span class="dlab-dot" style="background:${c.primaryHex};box-shadow:0 0 8px ${c.neonHex}"></span>
-          <span class="dlab-car-meta">
-            <b>${c.name}</b>
-            <small>${i18n.isZh ? c.archetypeZh : c.archetype}</small>
-          </span>
-        `;
-        card.addEventListener('click', () => {
-          this.draftCarId = '';
-          this.draftLoadout = null;
-          this.statusToast = '';
-          this.host.selectCar(idx);
-          this.redraw();
-        });
-        carGrid.appendChild(card);
-      });
-      secCar.appendChild(carGrid);
-      container.appendChild(secCar);
-
-      // Compact Live 5-Axis Stat Summary
-      const baseEval = evaluateCarPerformance(spec, { spoiler: 'stock', bodyKit: 'stock' });
-      const secStat = this.makeSection('stats', `${spec.name} · PI ${evalRes.pi}`);
-      const rows: [string, number, number][] = [
-        [t('garageStatSpeed'), baseEval.ratings.speed, evalRes.ratings.speed],
-        [t('garageStatAccel'), baseEval.ratings.accel, evalRes.ratings.accel],
-        [t('garageStatHandling'), baseEval.ratings.handling, evalRes.ratings.handling],
-        [t('garageStatDrift'), baseEval.ratings.drift, evalRes.ratings.drift],
-        [t('garageStatNitro'), baseEval.ratings.nitro, evalRes.ratings.nitro],
-      ];
-      for (const [lbl, bVal, cVal] of rows) {
-        const d = Math.round((cVal - bVal) * 10) / 10;
-        const row = document.createElement('div');
-        row.className = 'dlab-stat-row';
-        row.innerHTML = `
-          <span>${lbl}</span>
-          <div class="dlab-stat-track"><div class="dlab-stat-fill" style="width:${cVal}%"></div></div>
-          <b class="${d > 0 ? 'pos' : d < 0 ? 'neg' : ''}">${Math.round(cVal)}${d !== 0 ? ` (${d > 0 ? '+' : ''}${d})` : ''}</b>
-        `;
-        secStat.appendChild(row);
-      }
-      container.appendChild(secStat);
-    } else if (this.subTab === 'aero') {
+    // Render ONLY the focused customization sub-tab content
+    if (this.subTab === 'aero') {
       const secSpoiler = this.makeSection('aero', `${lt('secSpoiler')} · ${lt(strategy)}`);
       const spList = document.createElement('div');
       spList.className = 'dlab-card-list';
@@ -394,6 +403,26 @@ export class VehicleLabTab {
       secRim.appendChild(rimList);
       container.appendChild(secRim);
 
+      // Co-located Rim & Caliper colors right inside Wheels (zero tab jumping!)
+      const secWheelCol = this.makeSection('wheel-colors', lt('secWheelColors'));
+      secWheelCol.appendChild(
+        this.makeSwatchStrip(lt('rimColor'), RIM_COLOR_OPTIONS, draft.rimRgb, (rgb) => {
+          draft.rimRgb = rgb;
+          this.applyDraftToCar();
+          this.host.cameraController.setMenuCameraPreset('side');
+          this.redraw();
+        })
+      );
+      secWheelCol.appendChild(
+        this.makeSwatchStrip(lt('brakeColor'), CALIPER_COLOR_OPTIONS, draft.caliperRgb, (rgb) => {
+          draft.caliperRgb = rgb;
+          this.applyDraftToCar();
+          this.host.cameraController.setMenuCameraPreset('side');
+          this.redraw();
+        })
+      );
+      container.appendChild(secWheelCol);
+
       const secTire = this.makeSection('tires', lt('lblTireStyle'));
       const tireRow = document.createElement('div');
       tireRow.className = 'dlab-grid-2';
@@ -413,7 +442,7 @@ export class VehicleLabTab {
       secTire.appendChild(tireRow);
       container.appendChild(secTire);
 
-      const secStance = this.makeSection('stance', lt('lblStance'));
+      const secStance = this.makeSection('stance', lt('secStanceCamber'));
       const stanceRow = document.createElement('div');
       stanceRow.className = 'dlab-seg-row';
       for (const st of STANCE_OPTIONS) {
@@ -429,10 +458,6 @@ export class VehicleLabTab {
         });
         stanceRow.appendChild(btn);
       }
-      secStance.appendChild(stanceRow);
-      container.appendChild(secStance);
-
-      const secCamber = this.makeSection('camber', lt('lblCamber'));
       const camRow = document.createElement('div');
       camRow.className = 'dlab-seg-row';
       for (const cm of CAMBER_OPTIONS) {
@@ -448,8 +473,8 @@ export class VehicleLabTab {
         });
         camRow.appendChild(btn);
       }
-      secCamber.appendChild(camRow);
-      container.appendChild(secCamber);
+      secStance.append(stanceRow, camRow);
+      container.appendChild(secStance);
     } else if (this.subTab === 'paint') {
       const secPack = this.makeSection('paint', t('garageSectionPack'));
       const packGrid = document.createElement('div');
@@ -507,7 +532,7 @@ export class VehicleLabTab {
       }
       secGlass.appendChild(winGrid);
       container.appendChild(secGlass);
-
+    } else if (this.subTab === 'effects') {
       const secLights = this.makeSection('lights', lt('lblHeadlightTint'));
       const hlGrid = document.createElement('div');
       hlGrid.className = 'dlab-grid-2';
@@ -527,8 +552,8 @@ export class VehicleLabTab {
       secLights.appendChild(hlGrid);
       container.appendChild(secLights);
 
-      const secCol = this.makeSection('colors', lt('secColors'));
-      secCol.appendChild(
+      const secGlow = this.makeSection('underglow', lt('secUnderglow'));
+      secGlow.appendChild(
         this.makeSwatchStrip(lt('glow'), UNDERGLOW_COLOR_OPTIONS, draft.underglowRgb, (rgb) => {
           draft.underglowRgb = rgb;
           this.applyDraftToCar();
@@ -536,32 +561,31 @@ export class VehicleLabTab {
           this.redraw();
         })
       );
-      secCol.appendChild(
-        this.makeSwatchStrip(lt('rimColor'), RIM_COLOR_OPTIONS, draft.rimRgb, (rgb) => {
-          draft.rimRgb = rgb;
-          this.applyDraftToCar();
-          this.host.cameraController.setMenuCameraPreset('side');
-          this.redraw();
-        })
-      );
-      secCol.appendChild(
-        this.makeSwatchStrip(lt('brakeColor'), CALIPER_COLOR_OPTIONS, draft.caliperRgb, (rgb) => {
-          draft.caliperRgb = rgb;
-          this.applyDraftToCar();
-          this.host.cameraController.setMenuCameraPreset('side');
-          this.redraw();
-        })
-      );
-      secCol.appendChild(
+      container.appendChild(secGlow);
+
+      const secFx = this.makeSection('exhaust-fx', lt('secExhaustSmoke'));
+      secFx.appendChild(
         this.makeSwatchStrip(lt('flameColor'), FLAME_COLOR_OPTIONS, draft.flameRgb, (rgb) => {
           draft.flameRgb = rgb;
           this.applyDraftToCar();
-          this.host.getPreview()?.triggerBackfire(0.5);
+          this.flamePreviewTimer = 1.25;
+          this.flameAccum = 0.032;
+          this.host.getPreview()?.triggerBackfire(1.25);
           this.host.cameraController.setMenuCameraPreset('rear34');
           this.redraw();
         })
       );
-      container.appendChild(secCol);
+      secFx.appendChild(
+        this.makeSwatchStrip(lt('smokeColor'), SMOKE_COLOR_OPTIONS, draft.smokeRgb, (rgb) => {
+          draft.smokeRgb = rgb;
+          this.applyDraftToCar();
+          this.smokePreviewTimer = 1.4;
+          this.smokeAccum = 0.028;
+          this.host.cameraController.setMenuCameraPreset('rear34');
+          this.redraw();
+        })
+      );
+      container.appendChild(secFx);
     } else {
       // Pose sub-tab
       const secPose = this.makeSection('pose', lt('secActionPose'));
@@ -683,6 +707,8 @@ export class VehicleLabTab {
 
   public dispose(): void {
     this.setActionPreset('idle');
+    this.smokePreviewTimer = 0;
+    this.flamePreviewTimer = 0;
     this.draftLoadout = null;
     this.draftCarId = '';
     this.statusToast = '';

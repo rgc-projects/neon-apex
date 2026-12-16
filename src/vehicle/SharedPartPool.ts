@@ -53,8 +53,8 @@ class SharedPartPoolImpl {
   public getUnderglowTexture(): THREE.CanvasTexture {
     if (this.underglowTex) return this.underglowTex;
 
-    const w = 128;
-    const h = 256;
+    const w = 256;
+    const h = 512;
     if (typeof document === 'undefined') {
       const data = new Uint8Array([255, 255, 255, 255]);
       const fallback = new THREE.DataTexture(data, 1, 1);
@@ -68,28 +68,48 @@ class SharedPartPoolImpl {
     const ctx = canvas.getContext('2d')!;
     ctx.clearRect(0, 0, w, h);
 
-    // Outer feathered tarmac neon pool
+    // 1. Soft feathered wide ambient tarmac bounce (NFS-style radial falloff)
     ctx.save();
     ctx.translate(w * 0.5, h * 0.5);
     ctx.scale(1, h / w);
-    const outer = ctx.createRadialGradient(0, 0, w * 0.14, 0, 0, w * 0.49);
-    outer.addColorStop(0.0, 'rgba(255,255,255,0.68)');
-    outer.addColorStop(0.45, 'rgba(255,255,255,0.88)');
-    outer.addColorStop(0.72, 'rgba(255,255,255,0.34)');
-    outer.addColorStop(0.92, 'rgba(255,255,255,0.06)');
+    const outer = ctx.createRadialGradient(0, 0, w * 0.12, 0, 0, w * 0.49);
+    outer.addColorStop(0.0, 'rgba(255,255,255,0.48)');
+    outer.addColorStop(0.42, 'rgba(255,255,255,0.82)');
+    outer.addColorStop(0.64, 'rgba(255,255,255,0.42)');
+    outer.addColorStop(0.84, 'rgba(255,255,255,0.10)');
     outer.addColorStop(1.0, 'rgba(255,255,255,0.0)');
     ctx.fillStyle = outer;
     ctx.fillRect(-w * 0.5, -w * 0.5, w, w);
     ctx.restore();
 
-    // Subtle dark center cutout directly beneath the solid chassis floor for realistic skirt-edge light spill
+    // 2. Crisp skirt-edge concentrated light bands along left/right wheelbase & front/rear overhangs
+    const drawSpill = (cx: number, cy: number, rx: number, ry: number, alpha: number) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(1, ry / rx);
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+      g.addColorStop(0.0, `rgba(255,255,255,${alpha})`);
+      g.addColorStop(0.55, `rgba(255,255,255,${(alpha * 0.45).toFixed(2)})`);
+      g.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(-rx, -rx, rx * 2, rx * 2);
+      ctx.restore();
+    };
+    // Left & right rocker spill (between wheel wells)
+    drawSpill(w * 0.24, h * 0.51, w * 0.16, h * 0.21, 0.55);
+    drawSpill(w * 0.76, h * 0.51, w * 0.16, h * 0.21, 0.55);
+    // Front lip & rear diffuser spill
+    drawSpill(w * 0.5, h * 0.17, w * 0.24, h * 0.085, 0.48);
+    drawSpill(w * 0.5, h * 0.85, w * 0.24, h * 0.085, 0.48);
+
+    // 3. Natural dark shadow core beneath the solid underbody pan
     ctx.save();
     ctx.globalCompositeOperation = 'destination-out';
     ctx.translate(w * 0.5, h * 0.5);
     ctx.scale(1, h / w);
-    const inner = ctx.createRadialGradient(0, 0, 0, 0, 0, w * 0.28);
-    inner.addColorStop(0.0, 'rgba(0,0,0,0.42)');
-    inner.addColorStop(0.75, 'rgba(0,0,0,0.18)');
+    const inner = ctx.createRadialGradient(0, 0, 0, 0, 0, w * 0.26);
+    inner.addColorStop(0.0, 'rgba(0,0,0,0.52)');
+    inner.addColorStop(0.72, 'rgba(0,0,0,0.22)');
     inner.addColorStop(1.0, 'rgba(0,0,0,0.0)');
     ctx.fillStyle = inner;
     ctx.fillRect(-w * 0.35, -w * 0.35, w * 0.7, w * 0.7);

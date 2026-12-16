@@ -134,6 +134,8 @@ export class CarModel {
   private readonly defaultCaliperHex: number;
   private flamePhase = Math.random() * 10;
   private underglowPhase = Math.random() * 6;
+  private readonly _flameCoreColor = new THREE.Color();
+  private static readonly _FLAME_WHITE = new THREE.Color(0xffffff);
   private brakeHeat = 0;
   private backfireTimer = 0;
   private disposed = false;
@@ -162,7 +164,7 @@ export class CarModel {
     this.setCaliperColor(loadout.caliperRgb);
     this.setUnderglow(loadout.underglowRgb);
     this.wingGlowMat.color.setHex(loadout.underglowRgb ?? pack.neonColor ?? this.spec.neonColor).multiplyScalar(1.55);
-    this.customFlameHex = loadout.flameRgb ?? pack.neonColor ?? null;
+    this.customFlameHex = loadout.flameRgb ?? null;
     this.customSmokeHex = loadout.smokeRgb;
     this.setSpoiler(loadout.spoiler);
     this.setBodyKit(loadout.bodyKit ?? 'stock');
@@ -256,7 +258,7 @@ export class CarModel {
       return;
     }
     this.underglowGroundMat?.color.setHex(rgb);
-    this.underglowStripMat?.color.setHex(rgb).multiplyScalar(1.55);
+    this.underglowStripMat?.color.setHex(rgb).multiplyScalar(1.22);
     this.underglowStripMesh.visible = true;
     this.underglowGroundMesh.visible = !this.lowQualityMode;
   }
@@ -830,16 +832,26 @@ export class CarModel {
     this.underglowGroundMesh.visible = false;
     this.driftYawPivot.add(this.underglowGroundMesh);
 
-    const sideLen = ug.stripHalfZ * 2;
-    const frontLen = ug.stripHalfX * 1.65;
-    const sL = new THREE.BoxGeometry(0.036, 0.028, sideLen);
-    sL.translate(-ug.stripHalfX, ug.stripY, 0.04);
-    const sR = new THREE.BoxGeometry(0.036, 0.028, sideLen);
-    sR.translate(ug.stripHalfX, ug.stripY, 0.04);
-    const sF = new THREE.BoxGeometry(frontLen, 0.028, 0.036);
-    sF.translate(0, ug.stripY, -ug.stripHalfZ - 0.12);
-    const sB = new THREE.BoxGeometry(frontLen, 0.028, 0.036);
-    sB.translate(0, ug.stripY, ug.stripHalfZ + 0.16);
+    const aero = this.profile.aero;
+    // Recessed 4-segment underbody LED channels strictly tucked inside the sill & bumper underside:
+    // - Left/Right sill strips sit strictly between front & rear wheel wells (never piercing tires/arches!)
+    // - Front/Rear strips tuck inboard under the nose & diffuser center.
+    const sideLen = Math.max(1.2, aero.skirtLen - 0.14);
+    const sideX = Math.max(0.68, aero.skirtX - 0.15);
+    const frontLen = Math.max(0.95, aero.splitterW * 0.54);
+    const rearLen = Math.max(0.9, aero.splitterW * 0.50);
+    const frontZ = aero.splitterZ + 0.24;
+    const rearZ = aero.diffuserZ - 0.22;
+    const tubeY = Math.max(0.148, ug.stripY);
+
+    const sL = new THREE.BoxGeometry(0.018, 0.012, sideLen);
+    sL.translate(-sideX, tubeY, 0.08);
+    const sR = new THREE.BoxGeometry(0.018, 0.012, sideLen);
+    sR.translate(sideX, tubeY, 0.08);
+    const sF = new THREE.BoxGeometry(frontLen, 0.012, 0.018);
+    sF.translate(0, tubeY, frontZ);
+    const sB = new THREE.BoxGeometry(rearLen, 0.012, 0.018);
+    sB.translate(0, tubeY, rearZ);
     const mergedStrip = mergeGeometries([sL, sR, sF, sB], false);
     sL.dispose();
     sR.dispose();
@@ -847,13 +859,15 @@ export class CarModel {
     sB.dispose();
 
     this.underglowStripMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0x00f2ff).multiplyScalar(1.55),
+      color: new THREE.Color(0x00f2ff).multiplyScalar(1.22),
+      transparent: true,
+      opacity: 0.78,
       toneMapped: false,
     });
     if (mergedStrip) {
       this.underglowStripMesh = new THREE.Mesh(mergedStrip, this.underglowStripMat);
       this.underglowStripMesh.name = 'underglowStrip';
-      this.underglowStripMesh.position.y = Math.max(0, 0.148 - ug.stripY);
+      this.underglowStripMesh.position.y = 0;
       this.underglowStripMesh.visible = false;
       this.chassis.add(this.underglowStripMesh);
       this.disposables.push(mergedStrip);
@@ -1573,23 +1587,39 @@ export class CarModel {
     }
 
     this.driftYawPivot.rotation.y = -visualSlipAngle;
-    this.chassis.rotation.z = bodyRoll;
-    this.chassis.rotation.x = bodyPitch;
+    // Authentic GT3/supercar stiff coilover + anti-roll visual envelope:
+    // Soft-limit visual roll (~±2.1°) and pitch (-1.6° dive / +1.15° squat) so extreme high-speed
+    // drift slip angles never tilt the body like an SUV or force anti-clip lift to detach the chassis from the wheels.
+    const visualRoll = 0.036 * Math.tanh(bodyRoll / 0.065);
+    const visualPitch =
+      bodyPitch < 0
+        ? -0.028 * Math.tanh(-bodyPitch / 0.045)
+        : 0.020 * Math.tanh(bodyPitch / 0.035);
+    this.chassis.rotation.z = visualRoll;
+    this.chassis.rotation.x = visualPitch;
     // Lower support of a conservative sill box after XYZ roll then pitch, in road space.
     // Guard the rear strakes separately: their bottom is lower than the front splitter.
     const aero = this.profile.aero;
-    const front = bodyPitch < 0;
+    const front = visualPitch < 0;
     const reach = front ? -aero.splitterZ + 0.19 : aero.diffuserZ + 0.18;
     const floor = this.fixedAeroSlot.visible && aero.addAeroSkirts ? (front ? 0.13 : 0.115) : 0.134;
-    const sinPitch = Math.sin(bodyPitch), cosPitch = Math.cos(bodyPitch);
-    const yScale = Math.cos(bodyRoll) * cosPitch;
-    const rollDrop = 1.24 * Math.abs(Math.sin(bodyRoll)) * cosPitch;
+    const sinPitch = Math.sin(visualPitch), cosPitch = Math.cos(visualPitch);
+    const yScale = Math.cos(visualRoll) * cosPitch;
+    const rollDrop = 1.24 * Math.abs(Math.sin(visualRoll)) * cosPitch;
     let lowY = floor * yScale - rollDrop - reach * Math.abs(sinPitch);
     const hull = this.profile.floorSupports;
     if (hull) for (let i = 0; i < hull.length; i++) {
       lowY = Math.min(lowY, hull[i][0] * yScale - rollDrop - hull[i][1] * sinPitch);
     }
-    this.chassis.position.y = Math.max(suspensionY + this.stanceDropY, 0.006 - lowY);
+    // Keep relative chassis-to-wheel suspension travel within realistic supercar travel (-3.5 cm bump / +2.6 cm rebound).
+    // When airborne with large positive suspensionY (e.g. Lab airborne pose), lift driftYawPivot (chassis + wheels together)
+    // so wheels droop realistically (~3.2 cm) rather than separating 24 cm below the chassis.
+    const airPivotY = isAirborne && suspensionY > 0.032 ? suspensionY - 0.032 : 0;
+    this.driftYawPivot.position.y = airPivotY;
+    const clampedSuspY = isAirborne
+      ? Math.max(-0.035, Math.min(0.032, suspensionY - airPivotY))
+      : Math.max(-0.035, Math.min(0.026, suspensionY * 0.35));
+    this.chassis.position.y = Math.max(clampedSuspY + this.stanceDropY, 0.006 - lowY);
 
     // Subtle breathing pulse on underglow & automatic airborne fade-out for ground halo
     if (this.underglowRgb !== null && this.underglowGroundMat && this.underglowGroundMesh) {
@@ -1652,13 +1682,25 @@ export class CarModel {
             : isPopOnly
               ? vfx.backfireHex
               : vfx.flameOuter;
-      const innerHex = this.customFlameHex !== null ? 0xffffff : isSuperNitro ? vfx.superInner : vfx.flameInner;
 
-      for (const m of this.flameOuterMats) {
-        m.color.setHex(outerHex).multiplyScalar(1.48);
-      }
-      for (const m of this.flameInnerMats) {
-        m.color.setHex(innerHex).multiplyScalar(1.68);
+      if (this.customFlameHex !== null) {
+        // Keep custom flame colors deeply saturated under ACES + Bloom so emerald/crimson/violet/gold
+        // match the swatch accurately instead of clipping to pure white!
+        this._flameCoreColor.setHex(outerHex).lerp(CarModel._FLAME_WHITE, 0.28).multiplyScalar(1.22);
+        for (const m of this.flameOuterMats) {
+          m.color.setHex(outerHex).multiplyScalar(1.12);
+        }
+        for (const m of this.flameInnerMats) {
+          m.color.copy(this._flameCoreColor);
+        }
+      } else {
+        const innerHex = isSuperNitro ? vfx.superInner : vfx.flameInner;
+        for (const m of this.flameOuterMats) {
+          m.color.setHex(outerHex).multiplyScalar(1.26);
+        }
+        for (const m of this.flameInnerMats) {
+          m.color.setHex(innerHex).multiplyScalar(1.36);
+        }
       }
       for (let i = 0; i < this.flameCones.length; i++) {
         this.flameCones[i].scale.set(radScale, radScale, lenScale);

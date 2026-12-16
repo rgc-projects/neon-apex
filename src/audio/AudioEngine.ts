@@ -180,6 +180,8 @@ export class AudioEngine {
     this.initialized = true;
   }
 
+  public get overrunCrackle(): number { return this.carProfile.overrunCrackle; }
+
   public setCarAudioProfile(profile: CarAudioSignature): void {
     this.carProfile = profile;
     if (!this.initialized || !this.ctx) return;
@@ -735,6 +737,23 @@ export class AudioEngine {
     secOsc.stop(now + 0.9);
     subOsc.stop(now + 0.9);
     roarSrc.stop(now + 0.9);
+
+    if (profile.airWhineGain > 0) {
+      const air = ctx.createBufferSource();
+      air.buffer = this.noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.value = 7.5;
+      const idle = profile.airWhineBaseHz;
+      filter.frequency.setValueAtTime(idle, now);
+      filter.frequency.linearRampToValueAtTime(idle + profile.airWhineSpanHz, now + .34);
+      filter.frequency.linearRampToValueAtTime(idle, now + .86);
+      const gain = ctx.createGain();
+      gain.gain.value = profile.airWhineGain;
+      air.connect(filter).connect(gain).connect(env);
+      air.start(now);
+      air.stop(now + .9);
+    }
 
     // Subtle lift-off acoustic character right after the rev peak
     if (profile.shiftStyle === 'bov_pssh') {

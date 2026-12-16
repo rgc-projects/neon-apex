@@ -249,6 +249,16 @@ export class CosmeticManagerImpl {
     return { ...this.byCar[id] };
   }
 
+  public prepareLoadout(id: CarId, visual: VehicleVisualLoadout) {
+    if (!this.isUnlocked(visual.packId)) return null;
+    const next = { ...this.byCar, [id]: sanitizeLoadout(visual, this.unlocked) };
+    return {
+      key: COSMETIC_STORAGE_KEY_V2,
+      value: JSON.stringify({ schemaVersion: 2, unlocked: [...this.unlocked], byCar: next }),
+      commit: () => { this.byCar = next; this.emit(); },
+    };
+  }
+
   public updateLoadout(carId: string, patch: Partial<VehicleVisualLoadout>): boolean {
     const id = this.resolveCarId(carId);
     const current = this.byCar[id];

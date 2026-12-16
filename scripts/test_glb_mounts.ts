@@ -197,12 +197,18 @@ try {
             });
             // Body kit and tire do not change with rim style. Exercise extra poses once per kit/wing.
             if (rim === 'stock') {
-              for (const [pitch, roll, compression] of [[0,0,0],[-0.055,0,0],[-0.055,steer*0.055,-0.04],[0.04,-steer*0.05,-0.035]]) {
+              for (const [pitch, roll, compression] of [[0,0,0],[-0.055,0,0],[-0.055,steer*0.055,-0.04],[0.04,-steer*0.05,-0.035],[0.04,steer*0.19,0.14]]) {
                 pose(steer, pitch, roll, compression);
                 const n = hits(faces(meshes(kit)), faces(meshes(wheels, materials.tire)));
                 check(!n, `${kitId} steer=${steer} pitch=${pitch} tire hits=${n}`);
+                if (wing === 'stock' && kitId === 'stock') {
+                  const ugHits = hits(faces(meshes(led)), faces(meshes(wheels, materials.tire)));
+                  check(!ugHits, `underglow steer=${steer} pitch=${pitch} tire hits=${ugHits}`);
+                }
                 assert.ok(bounds([...meshes(kit), ...meshes(fixed), ...meshes(led)]).min.y >= 0.005);
                 if (wing === 'stock') assert.ok(bounds(meshes(body)).min.y >= 0.005, `${spec.id}: hull below ground`);
+                assert.ok(car.chassis.position.y <= 0.035, `${spec.id}: chassis lifted ${mm(car.chassis.position.y)} mm off wheels`);
+                assert.ok(Math.abs(car.chassis.rotation.z) <= 0.04, `${spec.id}: excessive visual roll ${car.chassis.rotation.z}`);
               }
             }
           }

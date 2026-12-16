@@ -1,3 +1,10 @@
+import { CAR_SIGNATURES } from '../src/config/carSignatures';
+import { resolveEffectiveAudioProfile } from '../src/audio/AudioModStack';
+import { CosmeticManagerImpl } from '../src/progression/CosmeticManager';
+import { PerformanceManagerImpl, PERFORMANCE_STORAGE_KEY } from '../src/progression/PerformanceManager';
+import { createDefaultMechanicalLoadout, MECHANICAL_PARTS, MECHANICAL_SLOTS,
+  sanitizeMechanicalLoadout, TUNING_KEYS, TUNING_PRESETS, tuningUnlocked } from '../src/progression/VehicleMechanicalLoadout';
+import { RecordsManagerImpl } from '../src/records/RecordsManager';
 import assert from 'node:assert/strict';
 import { CAR_SPECS } from '../src/config/cars';
 import {
@@ -11,11 +18,13 @@ import { createDefaultLoadout } from '../src/progression/VehicleVisualLoadout';
 class MemoryStorage {
   private map = new Map<string, string>();
   public failNextWrite = false;
+  public failOn = 0;
+  snapshot() { return Object.fromEntries(this.map); }
   getItem(k: string): string | null {
     return this.map.get(k) ?? null;
   }
   setItem(k: string, v: string): void {
-    if (this.failNextWrite) {
+    if (this.failNextWrite || (this.failOn > 0 && --this.failOn === 0)) {
       this.failNextWrite = false;
       throw new Error('QuotaExceededError');
     }
@@ -140,3 +149,148 @@ assert.ok(shortWin.totalCr > 2000);
 assert.ok(megaWin.totalCr > shortWin.totalCr * 3, '60km Astral Island pays substantially more than short track');
 
 console.log('[PASS] CR economy, permanent ownership, missing-parts checkout, race payouts & aero PI math');
+
+// M2: catalog coverage, soft caps and exact stock identity.
+const visual = createDefaultLoadout();
+const stock = createDefaultMechanicalLoadout();
+const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, a + ' != ' + b);
+const prices = [[0,2800,6200,11500,14000,16500,15500], [0,4800,6500], [0,2200,4800,7800],
+  [0,3200,3400,7200], [0,3000,3000,6800], [0,2800,2800,6400]];
+assert.equal(MECHANICAL_SLOTS.length, 6);
+for (const spec of CAR_SPECS) {
+  const eval0 = evaluateCarPerformance(spec, visual, stock);
+  assert.equal(eval0.effectiveSpec, spec);
+  assert.equal(eval0.isStock, true);
+  assert.equal(resolveEffectiveAudioProfile(spec, stock), CAR_SIGNATURES[spec.id].audio);
+  for (const [i, slot] of MECHANICAL_SLOTS.entries()) {
+    const ids = Object.keys(MECHANICAL_PARTS[slot]);
+    assert.deepEqual(ids.map(id => getPartPrice(slot, id)), prices[i]);
+    for (const id of ids.slice(1)) {
+      const mech = { ...stock, [slot]: id };
+      const result = evaluateCarPerformance(spec, visual, mech);
+      assert.equal(result.isStock, false);
+      assert.notEqual(result.effectiveSpec, spec);
+      for (const [stat, sign] of Object.entries(MECHANICAL_PARTS[slot][id].modifiers)) {
+        assert.equal(Math.sign(result.multipliers[stat] - 1), Math.sign(sign), id + ' ' + stat);
+      }
+      if (i >= 3) assert.equal(resolveEffectiveAudioProfile(spec, mech), CAR_SIGNATURES[spec.id].audio);
+    }
+  }
+}
+
+const hardware = { ...visual, spoiler: 'gt-carbon', stance: 'sport' } as const;
+const built = { ...stock, transmission: 'race-sequential', tires: 'semi-slick', nitro: 'race-dual-stage' } as const;
+const effects = {
+  finalDrive: { maxSpeed: -.04, acceleration: .055 },
+  downforce: { handling: .04, maxSpeed: -.025 },
+  driftBias: { driftControl: .06, driftChargeRate: .07, handling: -.045 },
+  nitroMix: { nitroPower: .08, nitroCapacity: -.1 },
+  suspensionStiffness: { handling: .03, driftControl: -.025 },
+};
+const neutral = evaluateCarPerformance(apex, hardware, built);
+for (const key of TUNING_KEYS) {
+  assert.equal(tuningUnlocked(key, visual, stock), false);
+  assert.equal(tuningUnlocked(key, hardware, built), true);
+  for (const step of [-10, -3, 0, 6, 10]) {
+    const tuning = { ...stock.tuning, [key]: step };
+    assert.equal(evaluateCarPerformance(apex, visual, { ...stock, tuning }).effectiveSpec, apex);
+    const tuned = evaluateCarPerformance(apex, hardware, { ...built, tuning });
+    for (const stat of Object.keys(neutral.multipliers)) {
+      near(tuned.multipliers[stat] - neutral.multipliers[stat], (effects[key][stat] ?? 0) * step / 10);
+    }
+  }
+}
+for (const spoiler of ['aero-fin', 'gt-carbon', 'cyber-blade', 'time-attack'] as const) {
+  const wing = { ...visual, spoiler };
+  const ref = evaluateCarPerformance(apex, wing, stock);
+  const full = evaluateCarPerformance(apex, wing, { ...stock, tuning: { ...stock.tuning, downforce: 10 } });
+  const factor = spoiler === 'aero-fin' ? 0 : spoiler === 'time-attack' ? 1.4 : 1;
+  near(full.multipliers.handling - ref.multipliers.handling, .04 * factor);
+  near(full.multipliers.maxSpeed - ref.multipliers.maxSpeed, -.025 * factor);
+}
+for (const tuning of Object.values(TUNING_PRESETS)) {
+  assert.deepEqual(sanitizeMechanicalLoadout({ ...stock, tuning }, visual), stock);
+  assert.deepEqual(sanitizeMechanicalLoadout({ ...built, tuning }, hardware).tuning, tuning);
+}
+
+const signatures = JSON.stringify(CAR_SIGNATURES);
+for (const [engine, donor] of [['swap-v8tt','phantom-x'],['swap-v12','valkyrie-gt'],['swap-ev','eclipse-evo']] as const) {
+  assert.deepEqual(resolveEffectiveAudioProfile(apex, { ...stock, engine }), CAR_SIGNATURES[donor].audio);
+}
+const ev = resolveEffectiveAudioProfile(apex, { ...stock, engine: 'swap-ev', exhaust: 'anti-lag-race' });
+assert.equal(ev.isElectric, true);
+assert.equal(ev.overrunCrackle, 0);
+for (const [aspiration, gain, base, span] of [['supercharger',.13,880,1850],['twin-turbo',.11,1450,1950]] as const) {
+  const sound = resolveEffectiveAudioProfile(apex, { ...stock, aspiration });
+  assert.equal(sound.useClassicOriginalSynth, false);
+  near(sound.airWhineGain, gain);
+  assert.equal(sound.airWhineBaseHz, base);
+  assert.equal(sound.airWhineSpanHz, span);
+  if (aspiration === 'twin-turbo') assert.equal(sound.shiftStyle, 'bov_pssh');
+}
+for (const [exhaust, hz, gain, pop] of [['sport-flow',0,.06,.06],['titanium-straight',140,.13,.24],['anti-lag-race',210,.18,.46]] as const) {
+  const sound = resolveEffectiveAudioProfile(apex, { ...stock, engine: 'swap-v8tt', aspiration: 'twin-turbo', exhaust });
+  const donor = CAR_SIGNATURES['phantom-x'].audio;
+  near(sound.airWhineGain, donor.airWhineGain + .11);
+  near(sound.throatFormantHz, donor.throatFormantHz + hz);
+  near(sound.roarGain, donor.roarGain + gain);
+  near(sound.overrunCrackle, donor.overrunCrackle + pop);
+  assert.equal(sound.shiftStyle, exhaust === 'anti-lag-race' ? 'crackle_pop' : 'bov_pssh');
+}
+assert.equal(JSON.stringify(CAR_SIGNATURES), signatures);
+console.log('[PASS] 5 stock identities, 6 slots, 20 paid parts, 5 gated tradeoffs, 4 presets and layered audio');
+
+const storage = new MemoryStorage();
+const id = 'apex-v12';
+storage.setItem(PERFORMANCE_STORAGE_KEY, '{');
+assert.deepEqual(new PerformanceManagerImpl(storage).getLoadout(id), stock);
+storage.setItem(PERFORMANCE_STORAGE_KEY, JSON.stringify({ schemaVersion: 2, byCar: { [id]: built } }));
+assert.deepEqual(new PerformanceManagerImpl(storage).getLoadout(id), stock);
+storage.removeItem(PERFORMANCE_STORAGE_KEY);
+const clean = sanitizeMechanicalLoadout({ ...built, engine: '__proto__', aspiration: 1, exhaust: 'constructor',
+  tuning: { finalDrive: 32, driftBias: -12, nitroMix: 3.7, downforce: '5', suspensionStiffness: NaN } }, hardware);
+assert.deepEqual(clean, { ...built, tuning: { ...stock.tuning, finalDrive: 10, driftBias: -10, nitroMix: 4 } });
+const money = new CurrencyManagerImpl(storage);
+const paint = new CosmeticManagerImpl(storage);
+const perf = new PerformanceManagerImpl(storage);
+const preview = { ...built, engine: 'swap-v12', exhaust: 'sport-flow', aspiration: 'supercharger', tuning: TUNING_PRESETS.grip } as const;
+const purchase = () => money.checkout(id, hardware, preview, paint, perf);
+assert.equal(purchase().reason, 'insufficient');
+money.grantCredits(60000);
+const before = storage.snapshot();
+const balance = money.getBalance();
+const bill = money.calculateMissingPartsCost(id, hardware, preview);
+assert.equal(bill.missing.length, 8);
+assert.equal(bill.totalCost, 4200 + 2000 + 16500 + 4800 + 2200 + 3200 + 6800 + 6400);
+for (const failOn of [1,2,3]) {
+  storage.failOn = failOn;
+  assert.equal(purchase().reason, 'storage');
+  assert.deepEqual(storage.snapshot(), before);
+  assert.equal(money.getBalance(), balance);
+  assert.deepEqual(paint.getLoadout(id), visual);
+  assert.deepEqual(perf.getLoadout(id), stock);
+  assert.deepEqual(money.calculateMissingPartsCost(id, hardware, preview), bill);
+}
+assert.equal(purchase().ok, true);
+assert.equal(purchase().totalCost, 0);
+assert.equal(money.getBalance(), balance - bill.totalCost);
+assert.equal(new CurrencyManagerImpl(storage).calculateMissingPartsCost(id, hardware, preview).totalCost, 0);
+assert.equal(money.calculateMissingPartsCost('phantom-x', hardware, preview).totalCost, bill.totalCost);
+assert.deepEqual(new PerformanceManagerImpl(storage).getLoadout(id), preview);
+assert.deepEqual(new CosmeticManagerImpl(storage).getLoadout(id), hardware);
+assert.deepEqual(perf.getLoadout('phantom-x'), stock);
+const clone = perf.getLoadout(id);
+clone.tuning.downforce = 0;
+assert.deepEqual(perf.getLoadout(id), preview);
+storage.failNextWrite = true;
+assert.equal(perf.updateLoadout(id, stock), false);
+assert.deepEqual(perf.getLoadout(id), preview);
+const records = new RecordsManagerImpl(new MemoryStorage());
+const result = { trackId: 'neo-tokyo', routeId: 'neo-tokyo:forward', direction: 'forward', mode: 'race', laps: 3,
+  rank: 1, totalTime: 100, bestLapTime: 32, topSpeedKmh: 365, carId: id } as const;
+const factory = records.submitRouteResult({ ...result, isStock: stockEval.isStock });
+const modified = records.submitRouteResult({ ...result, isStock: neutral.isStock, totalTime: 90, bestLapTime: 29 });
+assert.ok(factory.isNewBestRaceOverall && factory.isNewBestRaceStock);
+assert.ok(modified.isNewBestRaceOverall && modified.isNewBestLapOverall);
+assert.ok(!modified.isNewBestRaceStock && !modified.isNewBestLapStock);
+console.log('[PASS] sanitized saves, 3-point checkout rollback, permanent ownership and stock-only records');

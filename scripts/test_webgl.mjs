@@ -50,6 +50,7 @@ try {
     await page.click('#btn-open-garage');
     assert.equal(await page.locator('#menu-overlay[inert]').count(), 1);
     assert.ok(await page.locator('#menu-overlay').isHidden());
+    await page.click('[data-mode=paint]');
     await page.locator('.garage-swatch-card.locked').first().click();
     await page.locator('.garage-toast').waitFor();
     await shot('garage');
@@ -152,6 +153,7 @@ try {
       await page.waitForSelector('#dev-apex-lab-panel');
       assert.equal(await store(), baseline);
       console.log('[PASS] palette input, zone selection, solo practice, hot swap, isolated cosmetics');
+      await page.click('[data-subtab=aero]');
       const wings = page.locator('#dlab-body [data-section=aero]');
       await wings.locator('.dlab-sec-toggle').click();
       await page.click('#dlab-dock-hotspots');
@@ -175,7 +177,7 @@ try {
       await page.keyboard.press('ArrowRight');
       const fovB = await fov.inputValue();
       assert.notEqual(fovA, fovB);
-      await page.locator('.dlab-car-card').filter({ hasText: 'VALKYRIE-GT' }).click();
+      await page.locator('#dlab-car-dock .dlab-car-card').filter({ hasText: 'VALKYRIE-GT' }).click();
       await page.click('[data-bg=light]');
       await page.click('#dlab-top-nobloom');
       await click('存 B');

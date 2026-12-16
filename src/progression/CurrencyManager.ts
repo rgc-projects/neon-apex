@@ -1,3 +1,6 @@
+import { cosmeticManager } from './CosmeticManager';
+import { performanceManager } from './PerformanceManager';
+import { getMechanicalPart, MECHANICAL_SLOTS, MechanicalSlot, VehicleMechanicalLoadout } from './VehicleMechanicalLoadout';
 import type { AIDifficulty } from '../settings/SettingsManager';
 import { recordsManager, StorageLike } from '../records/RecordsManager';
 import { masteryManager } from './MasteryManager';
@@ -18,6 +21,7 @@ import {
 } from './VehicleVisualLoadout';
 
 export type PurchasableSlot =
+  | MechanicalSlot
   | 'spoiler'
   | 'bodyKit'
   | 'rimStyle'
@@ -167,6 +171,8 @@ export function getPartPrice(slot: PurchasableSlot, value: string | number | nul
       return 1800;
     case 'smokeRgb':
       return 1500;
+    default:
+      return getMechanicalPart(slot, value).price;
   }
 }
 
@@ -317,21 +323,22 @@ export class CurrencyManagerImpl {
     return isValidCarId(carId) ? carId : 'apex-v12';
   }
 
+  private serialize(credits = this.credits, extra?: { id: CarId; keys: string[] }): string {
+    const ownedByCar: EconomyStoreV1['ownedByCar'] = {};
+    for (const id of ALL_CAR_IDS) ownedByCar[id] = [...this.ownedByCar[id]];
+    if (extra) ownedByCar[extra.id]!.push(...extra.keys);
+    const payload: EconomyStoreV1 = {
+      schemaVersion: 1, credits, ownedByCar,
+      lifetimeEarned: this.lifetimeEarned,
+      starterGrantClaimed: this.starterGrantClaimed,
+    };
+    return JSON.stringify(payload);
+  }
+
   private save(): boolean {
     if (!this.storage) return true;
     try {
-      const ownedSerialized: Partial<Record<CarId, string[]>> = {};
-      for (const id of ALL_CAR_IDS) {
-        ownedSerialized[id] = Array.from(this.ownedByCar[id]);
-      }
-      const payload: EconomyStoreV1 = {
-        schemaVersion: 1,
-        credits: this.credits,
-        lifetimeEarned: this.lifetimeEarned,
-        starterGrantClaimed: this.starterGrantClaimed,
-        ownedByCar: ownedSerialized,
-      };
-      this.storage.setItem(ECONOMY_STORAGE_KEY, JSON.stringify(payload));
+      this.storage.setItem(ECONOMY_STORAGE_KEY, this.serialize());
       return true;
     } catch {
       return false;
@@ -420,7 +427,8 @@ export class CurrencyManagerImpl {
   /** Calculates total missing-parts price diff for any candidate loadout (also powers M4 Share Codes!) */
   public calculateMissingPartsCost(
     carId: string,
-    loadout: Partial<VehicleVisualLoadout>
+    loadout: Partial<VehicleVisualLoadout>,
+    mech?: Partial<VehicleMechanicalLoadout>
   ): { totalCost: number; missing: { slot: PurchasableSlot; value: string | number | null; price: number }[] } {
     const cid = this.resolveCarId(carId);
     const entries: [PurchasableSlot, string | number | null | undefined][] = [
@@ -439,6 +447,7 @@ export class CurrencyManagerImpl {
       ['flameRgb', loadout.flameRgb],
       ['smokeRgb', loadout.smokeRgb],
     ];
+    if (mech) for (const slot of MECHANICAL_SLOTS) entries.push([slot, mech[slot]]);
     const missing: { slot: PurchasableSlot; value: string | number | null; price: number }[] = [];
     let totalCost = 0;
     for (const [slot, val] of entries) {
@@ -457,10 +466,11 @@ export class CurrencyManagerImpl {
   /** Atomically buys all missing parts in a candidate loadout (used by both Garage preview checkout & M4 Share Codes) */
   public purchaseMissingParts(
     carId: string,
-    loadout: Partial<VehicleVisualLoadout>
+    loadout: Partial<VehicleVisualLoadout>,
+    mech?: Partial<VehicleMechanicalLoadout>
   ): { ok: boolean; reason?: 'insufficient' | 'storage'; totalCost: number } {
     const cid = this.resolveCarId(carId);
-    const { totalCost, missing } = this.calculateMissingPartsCost(cid, loadout);
+    const { totalCost, missing } = this.calculateMissingPartsCost(cid, loadout, mech);
     if (totalCost === 0) return { ok: true, totalCost: 0 };
     if (this.credits < totalCost) return { ok: false, reason: 'insufficient', totalCost };
 
@@ -478,6 +488,47 @@ export class CurrencyManagerImpl {
       for (const k of addedKeys) this.ownedByCar[cid].delete(k);
       return { ok: false, reason: 'storage', totalCost };
     }
+    this.emit();
+    return { ok: true, totalCost };
+  }
+
+  /** Commit all three stores together. No listener can observe a half-equipped build. */
+  public checkout(
+    id: string, visual: VehicleVisualLoadout, mech: VehicleMechanicalLoadout,
+    cosmetics = cosmeticManager, performance = performanceManager
+  ): { ok: boolean; reason?: 'insufficient' | 'storage'; totalCost: number } {
+    const { totalCost, missing } = this.calculateMissingPartsCost(id, visual, mech);
+    if (this.credits < totalCost) return { ok: false, reason: 'insufficient', totalCost };
+    const storage: (StorageLike & { removeItem?(key: string): void }) | null = this.storage;
+    const failure = { ok: false, reason: 'storage', totalCost } as const;
+    if (!storage || !isValidCarId(id)) return failure;
+    const appearance = cosmetics.prepareLoadout(id, visual);
+    if (!appearance) return failure;
+    const setup = performance.prepareLoadout(id, mech, visual);
+    const keys = missing.map(item => makePartKey(item.slot, item.value));
+    const writes = [appearance, setup, {
+      key: ECONOMY_STORAGE_KEY,
+      value: this.serialize(this.credits - totalCost, { id, keys }),
+    }];
+    const undo: { key: string; previous: string | null }[] = [];
+    try {
+      for (const { key, value } of writes) {
+        const previous = storage.getItem(key);
+        if (previous === value) continue;
+        storage.setItem(key, value);
+        undo.push({ key, previous });
+      }
+    } catch {
+      for (const { key, previous } of undo.reverse()) {
+        if (previous === null) storage.removeItem?.(key);
+        else storage.setItem(key, previous);
+      }
+      return failure;
+    }
+    this.credits -= totalCost;
+    for (const key of keys) this.ownedByCar[id].add(key);
+    setup.commit();
+    appearance.commit();
     this.emit();
     return { ok: true, totalCost };
   }

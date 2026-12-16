@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { CAR_SPECS } from '../config/cars';
 import { TRACK_CONFIGS } from '../config/tracks';
-import { i18n } from '../i18n/i18n';
+import { i18n, t } from '../i18n/i18n';
+import { evaluateCarPerformance } from '../progression/PerformanceCalculator';
+import { performanceManager } from '../progression/PerformanceManager';
+import { createVehicleSelectorCard } from '../ui/components/VehicleSelectorCard';
 import type { TuningMulState } from './PracticeTuning';
 export { tunedSpec } from './PracticeTuning';
 import { CommandPalette, PaletteCommand } from './CommandPalette';
@@ -61,7 +64,7 @@ body.devlab-pg-drawer-open #hud-overlay .hud-bottom-left {
 
 #dev-apex-lab-pill {
   position: fixed;
-  left: 248px;
+  left: 350px;
   top: calc(14px + env(safe-area-inset-top));
   z-index: 9400;
   display: inline-flex;
@@ -118,6 +121,8 @@ body.devlab-driving #dev-apex-lab-pill {
 #dev-apex-lab-panel.zen .dlab-topbar,
 #dev-apex-lab-panel.zen .dlab-sidebar,
 #dev-apex-lab-panel.zen .dlab-dock-wrap,
+#dev-apex-lab-panel.zen .dlab-car-dock,
+#dev-apex-lab-panel.zen .dlab-perf-card,
 #dev-apex-lab-panel.zen .dlab-rail-toggle {
   opacity: 0;
   pointer-events: none;
@@ -717,6 +722,16 @@ body.devlab-driving #dev-apex-lab-pill {
   color: var(--l3-muted);
   line-height: 1.4;
 }
+.dlab-sticky-actions {
+  position: sticky; top: -8px; z-index: 4; flex: none;
+  background: #090f1b; padding: 4px 0;
+}
+.dlab-sticky-actions .vehicle-performance { margin-bottom: 5px; }
+.dlab-sticky-actions button { min-height: 32px; }
+.dlab-grid-2 .vehicle-card { min-width: 0; gap: 4px; padding: 4px; }
+.dlab-grid-2 .vehicle-card img { width: 52px; height: 30px; }
+.dlab-grid-2 .vehicle-card .card-name { font-size: 10px; }
+.dlab-grid-2 .vehicle-card .card-badge { padding: 2px; font-size: 9px; }
 .dlab-v2-meta {
   display: flex;
   align-items: center;
@@ -901,13 +916,326 @@ body.devlab-driving #dev-apex-lab-pill {
   background: rgba(15, 23, 42, 0.65);
 }
 
-/* ── Floating Viewport Bottom Glass Dock ── */
+/* ── Floating Viewport Top Car Switcher, Right Performance Index HUD & Bottom Glass Dock ── */
 .dlab-stage {
   flex: 1;
   min-width: 0;
   position: relative;
   pointer-events: none;
 }
+.dlab-car-dock {
+  position: absolute;
+  top: 10px;
+  left: 42px;
+  right: 274px;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.dlab-car-dock-inner {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 4px 5px;
+  border-radius: 11px;
+  background: var(--l3-bg0);
+  backdrop-filter: blur(16px);
+  border: 1px solid var(--l3-border);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+}
+.dlab-car-dock-inner::-webkit-scrollbar { display: none; }
+.dlab-car-dock-label {
+  display: none;
+}
+.dlab-dock-car.vehicle-card {
+  flex: 1 1 0;
+  min-width: 104px;
+  gap: 5px;
+  padding: 4px 6px 4px 4px;
+  border-radius: 8px;
+  background: rgba(18, 25, 39, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+.dlab-dock-car.vehicle-card:hover {
+  border-color: rgba(56, 189, 248, 0.5);
+  background: rgba(25, 36, 56, 0.94);
+}
+.dlab-dock-car.vehicle-card.active {
+  border-color: #38bdf8;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.24), rgba(59, 130, 246, 0.16));
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35), 0 4px 14px rgba(14, 165, 233, 0.22);
+}
+.dlab-dock-car.vehicle-card img {
+  width: 36px;
+  height: 20px;
+  object-fit: cover;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+.dlab-dock-car.vehicle-card .card-copy {
+  gap: 2px;
+  min-width: 0;
+}
+.dlab-dock-car.vehicle-card .card-name {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dlab-dock-car.vehicle-card .card-badge {
+  font-size: 8.5px;
+  padding: 1px 4px;
+  white-space: nowrap;
+}
+@media (min-width: 1560px) {
+  .dlab-car-dock-label {
+    display: inline-flex;
+    flex: none;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    color: #7dd3fc;
+    padding: 0 6px 0 3px;
+    white-space: nowrap;
+    border-right: 1px solid var(--l3-border);
+    margin-right: 2px;
+  }
+  .dlab-dock-car.vehicle-card {
+    flex: none;
+    gap: 6px;
+    padding: 4px 8px 4px 5px;
+  }
+  .dlab-dock-car.vehicle-card img { width: 54px; height: 27px; }
+  .dlab-dock-car.vehicle-card .card-name { font-size: 10.5px; }
+  .dlab-dock-car.vehicle-card .card-badge { font-size: 9px; }
+}
+
+/* ── Dedicated Right-Side AAA Performance Index Telemetry Card ── */
+.dlab-perf-card {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  width: 256px;
+  z-index: 14;
+  pointer-events: auto;
+  border-radius: 12px;
+  background: rgba(10, 15, 25, 0.92);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.58);
+  overflow: hidden;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.dlab-perf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 10px;
+  background: linear-gradient(90deg, rgba(14, 165, 233, 0.14), rgba(15, 23, 42, 0.5));
+  border-bottom: 1px solid var(--l3-border);
+}
+.dlab-perf-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #f1f5f9;
+  letter-spacing: 0.03em;
+}
+.dlab-perf-tag {
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  background: rgba(148, 163, 184, 0.15);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+}
+.dlab-perf-tag.modified {
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.45);
+}
+.dlab-perf-toggle {
+  border: 1px solid var(--l3-border);
+  background: rgba(15, 23, 42, 0.8);
+  color: #94a3b8;
+  border-radius: 5px;
+  width: 22px;
+  height: 22px;
+  font-size: 10px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.dlab-perf-toggle:hover { color: #ffffff; border-color: var(--l3-border-hi); }
+.dlab-perf-card.folded .dlab-perf-body { display: none; }
+.dlab-perf-body {
+  padding: 9px 11px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dlab-perf-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+.dlab-perf-pi-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.dlab-perf-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font: 900 13px/1 ui-monospace, Consolas, monospace;
+  color: #04101c;
+  background: linear-gradient(135deg, #38bdf8, #22d3ee);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.4);
+}
+.dlab-perf-rank[data-rank="S1"] { background: linear-gradient(135deg, #c084fc, #818cf8); box-shadow: 0 0 12px rgba(168, 85, 247, 0.42); }
+.dlab-perf-rank[data-rank="S2"] { background: linear-gradient(135deg, #fb7185, #f43f5e); color: #fff; box-shadow: 0 0 12px rgba(244, 63, 94, 0.45); }
+.dlab-perf-rank[data-rank="X"] { background: linear-gradient(135deg, #fde047, #f59e0b); box-shadow: 0 0 14px rgba(245, 158, 11, 0.5); }
+.dlab-perf-pi-num {
+  font: 900 22px/1 ui-monospace, Consolas, monospace;
+  color: #f8fafc;
+}
+.dlab-perf-pi-delta {
+  font: 800 11px/1 ui-monospace, Consolas, monospace;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(34, 211, 238, 0.18);
+  color: #34d399;
+}
+.dlab-perf-pi-delta.neg { background: rgba(244, 63, 94, 0.2); color: #fda4af; }
+.dlab-perf-pi-delta:empty { display: none; }
+.dlab-perf-car-meta {
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.dlab-perf-car-name {
+  font-size: 11px;
+  font-weight: 800;
+  color: #e2e8f0;
+}
+.dlab-perf-speed {
+  font: 700 11px/1 ui-monospace, Consolas, monospace;
+  color: #7dd3fc;
+}
+.dlab-perf-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dlab-perf-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.dlab-perf-row-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 11px;
+}
+.dlab-perf-row-lbl {
+  color: #cbd5e1;
+  font-weight: 700;
+}
+.dlab-perf-row-nums {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-family: ui-monospace, Consolas, monospace;
+}
+.dlab-perf-row-val {
+  font-size: 12px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+.dlab-perf-row-delta {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #34d399;
+}
+.dlab-perf-row-delta.neg { color: #fb7185; }
+.dlab-perf-bar {
+  position: relative;
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(30, 41, 59, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  overflow: hidden;
+}
+.dlab-perf-bar-base {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #0284c7, #38bdf8);
+  transition: width 0.22s ease;
+}
+.dlab-perf-bar-gain {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 0 99px 99px 0;
+  background: linear-gradient(90deg, #22d3ee, #34d399);
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.65);
+  transition: left 0.22s ease, width 0.22s ease;
+}
+.dlab-perf-bar-loss {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 0 99px 99px 0;
+  background: linear-gradient(90deg, #f43f5e, #fb7185);
+  box-shadow: 0 0 8px rgba(244, 63, 94, 0.6);
+  transition: left 0.22s ease, width 0.22s ease;
+}
+.dlab-perf-foot {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+.dlab-perf-kpi {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.15);
+  border-radius: 6px;
+  padding: 4px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.dlab-perf-kpi span { font-size: 9.5px; color: #94a3b8; }
+.dlab-perf-kpi b { font: 800 11px/1.2 ui-monospace, Consolas, monospace; color: #e2e8f0; }
+
 .dlab-dock-wrap {
   position: absolute;
   left: 50%;
@@ -1337,6 +1665,9 @@ body.devlab-driving #dev-apex-lab-pill {
   .dlab-top-center .dlab-metrics, .dlab-dev-pill { display: none; }
   .dlab-topbar { overflow-x: auto; gap: 6px; padding: 0 6px; }
   .dlab-top-left, .dlab-top-center, .dlab-top-right { min-width: max-content; }
+  .dlab-car-dock { left: 40px; right: 236px; top: 8px; }
+  .dlab-perf-card { width: 222px; top: 8px; right: 8px; }
+  .dlab-dock-car.vehicle-card img { width: 42px; height: 22px; }
   .dlab-dock-wrap { bottom: 5px; gap: 3px; width: calc(100% - 16px); }
   .dlab-stage-bar {
     width: 100%;
@@ -1357,6 +1688,15 @@ body.devlab-driving #dev-apex-lab-pill {
   .dlab-pg-actions { flex-wrap: wrap; justify-content: center; }
   .dlab-pg-badge-wrap { display: none; }
 }
+@media (max-width: 1150px) {
+  #dev-apex-lab-pill { left: 320px; top: max(6px, env(safe-area-inset-top)); min-height: 32px; }
+  .dlab-subtab { padding:3px 0; white-space:normal; }
+  .dlab-topbar button, .dlab-stage-bar button, .dlab-tab { min-height:32px; }
+}
+@media (max-width: 760px) and (orientation:portrait) {
+  #dev-apex-lab-pill { left: 12px; top: calc(70px + env(safe-area-inset-top)); }
+  #dev-apex-lab-pill > span:first-child { display:none; }
+}
 @media (max-width: 980px) {
   .dlab-brand, .dlab-cmd-trigger .dlab-kbd { display: none; }
   .dlab-cmd-trigger { min-width: 0; }
@@ -1365,7 +1705,7 @@ body.devlab-driving #dev-apex-lab-pill {
   .dlab-sidebar { width: 300px; }
   .dlab-rail-toggle { left: 306px; }
   .dlab-pg-zones { display: none; }
-  #dev-apex-lab-pill { left: 12px; top: auto; bottom: calc(12px + env(safe-area-inset-bottom)); }
+
 }
 @media (max-width: 760px) {
   .dlab-topbar { flex-wrap: wrap; height: auto; padding: 4px 6px; justify-content: center; gap: 4px; }
@@ -1375,6 +1715,10 @@ body.devlab-driving #dev-apex-lab-pill {
   .dlab-sidebar { width: 100%; max-width: 100%; height: 48vh; border-right: none; border-top: 1px solid var(--l3-border); }
   .dlab-sidebar.collapsed { width: 100%; height: 0; }
   .dlab-rail-toggle { display: none; }
+  .dlab-car-dock { left: 8px; right: 8px; top: 6px; }
+  .dlab-perf-card { top: 58px; right: 8px; width: 206px; }
+  .dlab-perf-body { padding: 6px 8px; gap: 5px; }
+  .dlab-perf-foot { display: none; }
   .dlab-dock-wrap { bottom: 6px; }
   .dlab-pg-telemetry { display: none; }
   .dlab-pg-drawer { top: calc(98px + env(safe-area-inset-top)); }
@@ -1459,6 +1803,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
   let isLiveDriving = false;
   let isZenMode = false;
   let sidebarCollapsed = false;
+  let perfCardFolded = false;
   let activeTab: LabTabId = 'vehicle';
   let timeScale = 1.0;
   let singleStepPending = false;
@@ -1469,6 +1814,9 @@ export function mountDevApexLab(host: DevHostContext): () => void {
 
   let metricsEl: HTMLElement | null = null;
   let bodyEl: HTMLElement | null = null;
+  let carDockEl: HTMLElement | null = null;
+  let perfBodyEl: HTMLElement | null = null;
+  let perfTagEl: HTMLElement | null = null;
 
   const selectTab = (next: LabTabId): void => {
     if (activeTab === next) return;
@@ -1849,6 +2197,21 @@ export function mountDevApexLab(host: DevHostContext): () => void {
         <button id="dlab-rail-toggle" class="dlab-rail-toggle ${sidebarCollapsed ? 'collapsed' : ''}" title="${sidebarCollapsed ? lt('expandRail') : lt('collapseRail')} ([ / ])" type="button">${sidebarCollapsed ? '▸' : '◂'}</button>
 
         <div class="dlab-stage">
+          <div class="dlab-car-dock" id="dlab-car-dock">
+            <div class="dlab-car-dock-inner" id="dlab-car-dock-inner"></div>
+          </div>
+
+          <section class="dlab-perf-card ${perfCardFolded ? 'folded' : ''}" id="dlab-perf-card" aria-label="${lt('perfCardTitle')}">
+            <div class="dlab-perf-head">
+              <span class="dlab-perf-title">📊 ${lt('perfCardTitle')}</span>
+              <div style="display:inline-flex;align-items:center;gap:5px;">
+                <span class="dlab-perf-tag" id="dlab-perf-tag">${lt('perfStockTag')}</span>
+                <button id="dlab-perf-toggle" class="dlab-perf-toggle" type="button" title="${lt('perfCardTitle')}">${perfCardFolded ? '▸' : '▾'}</button>
+              </div>
+            </div>
+            <div class="dlab-perf-body" id="dlab-perf-body"></div>
+          </section>
+
           <div class="dlab-dock-wrap">
             <div class="dlab-stage-bar">
               <div class="dlab-pill-group" title="${lt('backdrop')}">
@@ -1893,7 +2256,17 @@ export function mountDevApexLab(host: DevHostContext): () => void {
 
     metricsEl = root.querySelector('#dlab-metrics');
     bodyEl = root.querySelector('#dlab-body');
+    carDockEl = root.querySelector('#dlab-car-dock-inner');
+    perfBodyEl = root.querySelector('#dlab-perf-body');
+    perfTagEl = root.querySelector('#dlab-perf-tag');
     comparison.render(root.querySelector('.dlab-sidebar')!);
+
+    root.querySelector('#dlab-perf-toggle')?.addEventListener('click', () => {
+      perfCardFolded = !perfCardFolded;
+      root.querySelector('#dlab-perf-card')?.classList.toggle('folded', perfCardFolded);
+      const btn = root.querySelector('#dlab-perf-toggle');
+      if (btn) btn.textContent = perfCardFolded ? '▸' : '▾';
+    });
 
     root.querySelector('#dlab-mode-pg')?.addEventListener('click', () => startProvingGround(undefined, true));
     root.querySelector('#dlab-cmd-open')?.addEventListener('click', () => palette.open());
@@ -1998,6 +2371,121 @@ export function mountDevApexLab(host: DevHostContext): () => void {
     enhancePrecisionSliders(root);
   };
 
+  const syncStageHud = (): void => {
+    const selIdx = host.getSelectedCarIndex();
+    const spec = CAR_SPECS[selIdx] ?? CAR_SPECS[0];
+    const draft = vehicleTab.getDraftLoadout();
+
+    if (carDockEl) {
+      carDockEl.innerHTML = '';
+      const lbl = document.createElement('span');
+      lbl.className = 'dlab-car-dock-label';
+      lbl.textContent = `🏎 ${lt('carDockTitle')}`;
+      carDockEl.appendChild(lbl);
+
+      CAR_SPECS.forEach((c, idx) => {
+        const card = createVehicleSelectorCard(
+          c,
+          'dlab-car-card dlab-dock-car' + (idx === selIdx ? ' active' : '')
+        );
+        card.dataset.carId = c.id;
+        card.addEventListener('click', () => {
+          if (idx === host.getSelectedCarIndex()) return;
+          pushUndoSnapshot();
+          vehicleTab.resetDraftForCarSwitch();
+          host.selectCar(idx);
+          renderShell();
+        });
+        carDockEl!.appendChild(card);
+      });
+    }
+
+    if (perfBodyEl) {
+      const baseEval = evaluateCarPerformance(spec, { spoiler: 'stock', bodyKit: 'stock' });
+      const curEval = evaluateCarPerformance(spec, draft, performanceManager.getLoadout(spec.id, draft));
+      const piDiff = Math.round((curEval.pi - baseEval.pi) * 10) / 10;
+      const isModified =
+        piDiff !== 0 ||
+        draft.spoiler !== 'stock' ||
+        draft.bodyKit !== 'stock' ||
+        draft.rimStyle !== 'stock' ||
+        draft.stance !== 'stock';
+
+      if (perfTagEl) {
+        perfTagEl.textContent = isModified ? lt('perfModTag') : lt('perfStockTag');
+        perfTagEl.classList.toggle('modified', isModified);
+      }
+
+      const axes = [
+        { key: 'speed', label: t('garageStatSpeed') },
+        { key: 'accel', label: t('garageStatAccel') },
+        { key: 'handling', label: t('garageStatHandling') },
+        { key: 'drift', label: t('garageStatDrift') },
+        { key: 'nitro', label: t('garageStatNitro') },
+      ] as const;
+
+      const rowsHtml = axes
+        .map(({ key, label }) => {
+          const baseVal = baseEval.ratings[key];
+          const curVal = curEval.ratings[key];
+          const diff = Math.round((curVal - baseVal) * 10) / 10;
+          const minPct = Math.max(0, Math.min(100, Math.min(baseVal, curVal)));
+          const gainPct = diff > 0 ? Math.max(0, Math.min(100 - minPct, curVal - baseVal)) : 0;
+          const lossPct = diff < 0 ? Math.max(0, Math.min(100 - minPct, baseVal - curVal)) : 0;
+          const diffText = diff === 0 ? '' : `${diff > 0 ? '+' : ''}${diff}`;
+          return `
+            <div class="dlab-perf-row" data-stat="${key}">
+              <div class="dlab-perf-row-top">
+                <span class="dlab-perf-row-lbl">${label}</span>
+                <span class="dlab-perf-row-nums">
+                  <b class="dlab-perf-row-val">${curVal}</b>
+                  ${diffText ? `<small class="dlab-perf-row-delta ${diff < 0 ? 'neg' : ''}">${diffText}</small>` : ''}
+                </span>
+              </div>
+              <div class="dlab-perf-bar">
+                <div class="dlab-perf-bar-base" style="width:${minPct}%"></div>
+                ${gainPct > 0 ? `<div class="dlab-perf-bar-gain" style="left:${minPct}%;width:${gainPct}%"></div>` : ''}
+                ${lossPct > 0 ? `<div class="dlab-perf-bar-loss" style="left:${minPct}%;width:${lossPct}%"></div>` : ''}
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+
+      const estSpeed = Math.round(curEval.effectiveSpec.maxSpeed * 3.6);
+      const baseSpeed = Math.round(baseEval.effectiveSpec.maxSpeed * 3.6);
+      const speedDelta = estSpeed - baseSpeed;
+      const handlingGainPct = Math.round(
+        ((curEval.effectiveSpec.handling / Math.max(0.01, baseEval.effectiveSpec.handling)) - 1) * 100
+      );
+
+      perfBodyEl.innerHTML = `
+        <div class="dlab-perf-hero">
+          <div class="dlab-perf-pi-wrap">
+            <strong class="dlab-perf-rank" data-rank="${curEval.carClass}">${curEval.carClass}</strong>
+            <b class="dlab-perf-pi-num">${curEval.pi}</b>
+            <small class="dlab-perf-pi-delta ${piDiff < 0 ? 'neg' : ''}">${piDiff === 0 ? '' : (piDiff > 0 ? '+' : '') + piDiff}</small>
+          </div>
+          <div class="dlab-perf-car-meta">
+            <span class="dlab-perf-car-name">${spec.name}</span>
+            <span class="dlab-perf-speed">${estSpeed} ${t('garageSpeedUnit')}</span>
+          </div>
+        </div>
+        <div class="dlab-perf-rows">${rowsHtml}</div>
+        <div class="dlab-perf-foot">
+          <div class="dlab-perf-kpi">
+            <span>${lt('perfEstSpeed')}</span>
+            <b>${estSpeed} km/h${speedDelta !== 0 ? ` (${speedDelta > 0 ? '+' : ''}${speedDelta})` : ''}</b>
+          </div>
+          <div class="dlab-perf-kpi">
+            <span>${lt('perfDownforce')}</span>
+            <b>${handlingGainPct >= 0 ? '+' : ''}${handlingGainPct}%</b>
+          </div>
+        </div>
+      `;
+    }
+  };
+
   const renderActiveTab = (): void => {
     if (!bodyEl) return;
     if (activeTab === 'vehicle') vehicleTab.render(bodyEl);
@@ -2005,6 +2493,8 @@ export function mountDevApexLab(host: DevHostContext): () => void {
     else if (activeTab === 'vfx-audio') vfxAudioTab.render(bodyEl);
     else if (activeTab === 'socket') socketTab.render(bodyEl);
     else sceneTab.render(bodyEl);
+
+    syncStageHud();
 
     // Upgrade inspector cards & sliders automatically after every tab render
     const defaultOpen = activeTab === 'vehicle' ? 4 : activeTab === 'dyno' || activeTab === 'scene' ? 3 : 2;

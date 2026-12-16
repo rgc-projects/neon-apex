@@ -8,6 +8,9 @@ export default defineConfig({
   base: './',
   plugins: [rgcGameVitePlugin(rgcConfig), {
     name: 'release-module-audit',
+    transformIndexHtml(html) {
+      return html.replace(/<!-- DEV:garage -->[\s\S]*?<!-- \/DEV:garage -->/, '');
+    },
     apply: 'build',
     enforce: 'post',
     writeBundle(_, bundle) {

@@ -1,3 +1,4 @@
+import { createVehicleSelectorCard } from './components/VehicleSelectorCard';
 import { CAR_SPECS } from '../config/cars';
 import { TRACK_CONFIGS } from '../config/tracks';
 import { i18n, t } from '../i18n/i18n';
@@ -58,7 +59,7 @@ export class MenuUI {
   private readonly carListEl = document.getElementById('car-cards')!;
   private readonly carSpecsEl = document.getElementById('car-specs')!;
   private readonly cosmeticBarEl = document.getElementById('cosmetic-bar');
-  private readonly openGarageBtn = document.getElementById('btn-open-garage');
+  private readonly openGarageBtn = import.meta.env.DEV ? document.getElementById('btn-open-garage') : null;
   private readonly menuCrPillEl = document.getElementById('menu-cr-pill');
   private readonly trackListEl = document.getElementById('track-cards')!;
   private readonly trackInfoEl = document.getElementById('track-info')!;
@@ -704,18 +705,7 @@ export class MenuUI {
       this.carListEl.innerHTML = '';
       this.carCardButtons = [];
       CAR_SPECS.forEach((car, idx) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'select-card car-card';
-        btn.dataset.carId = car.id;
-        btn.innerHTML = `
-          <div class="card-top">
-            <span class="color-swatch" style="background:${car.primaryHex};color:${car.neonHex}"></span>
-            <span class="card-name">${car.name}</span>
-            <span class="card-badge">${i18n.getCarArchetype(car)}</span>
-          </div>
-          <div class="card-sub">${i18n.getCarSubtitle(car)}</div>
-        `;
+        const btn = createVehicleSelectorCard(car, 'select-card car-card');
         btn.addEventListener('click', () => {
           if (this.selectedCar === idx) return;
           this.selectedCar = idx;
@@ -731,9 +721,7 @@ export class MenuUI {
     this.carCardButtons.forEach((btn, idx) => {
       const car = CAR_SPECS[idx];
       const badgeEl = btn.querySelector('.card-badge');
-      const subEl = btn.querySelector('.card-sub');
       if (badgeEl) badgeEl.textContent = i18n.getCarArchetype(car);
-      if (subEl) subEl.textContent = i18n.getCarSubtitle(car);
     });
 
     if (this.specStatFills.length !== 4) {

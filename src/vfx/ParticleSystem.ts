@@ -416,25 +416,40 @@ export class ParticleSystem {
     }
   }
 
-  public emitTireSmoke(pos: THREE.Vector3, carForward: THREE.Vector3, carUp: THREE.Vector3, tintHex = 0xd6dde8): void {
-    // Hard temporal throttle prevents 90-120Hz phones from stacking 100+ translucent smoke quads behind the car
-    const now = performance.now();
-    const minIntervalMs = this.isMobile ? 42 : 20;
-    if (now - this.lastSmokeAt < minIntervalMs) return;
-    if (this.qualityScale < 0.99 && Math.random() > this.qualityScale) return;
-    this.lastSmokeAt = now;
+  public emitTireSmoke(
+    pos: THREE.Vector3,
+    carForward: THREE.Vector3,
+    carUp: THREE.Vector3,
+    tintHex = 0xd6dde8,
+    preview = false
+  ): void {
+    if (!preview) {
+      // Hard temporal throttle prevents 90-120Hz phones from stacking 100+ translucent smoke quads behind the car
+      const now = performance.now();
+      const minIntervalMs = this.isMobile ? 42 : 20;
+      if (now - this.lastSmokeAt < minIntervalMs) return;
+      if (this.qualityScale < 0.99 && Math.random() > this.qualityScale) return;
+      this.lastSmokeAt = now;
+    }
 
     this._col.setHex(tintHex);
-    this._vel
-      .copy(carForward)
-      .multiplyScalar(-(3.2 + Math.random() * 4.4))
-      .addScaledVector(carUp, 1.1 + Math.random() * 1.8);
-    this._vel.x += (Math.random() - 0.5) * 3.0;
-    this._vel.z += (Math.random() - 0.5) * 3.0;
+    const count = preview ? 3 : 1;
+    for (let i = 0; i < count; i++) {
+      this._vel
+        .copy(carForward)
+        .multiplyScalar(-(preview ? 1.8 + Math.random() * 2.6 : 3.2 + Math.random() * 4.4))
+        .addScaledVector(carUp, preview ? 1.0 + Math.random() * 1.5 : 1.1 + Math.random() * 1.8);
+      this._vel.x += (Math.random() - 0.5) * (preview ? 1.6 : 3.0);
+      this._vel.z += (Math.random() - 0.5) * (preview ? 1.6 : 3.0);
 
-    // Short, crisp lifetime keeps smoke lively without filling half the screen with lingering alpha layers
-    const life = this.isMobile ? 0.28 + Math.random() * 0.16 : 0.42 + Math.random() * 0.24;
-    this.smoke.spawn(pos, this._vel, this._col, life, -1.4, 2.8);
+      // Short, crisp lifetime keeps smoke lively without filling half the screen with lingering alpha layers
+      const life = preview
+        ? 0.65 + Math.random() * 0.35
+        : this.isMobile
+          ? 0.28 + Math.random() * 0.16
+          : 0.42 + Math.random() * 0.24;
+      this.smoke.spawn(pos, this._vel, this._col, life, preview ? -0.9 : -1.4, preview ? 2.2 : 2.8);
+    }
   }
 
   public emitImpactBurst(pos: THREE.Vector3, hexColor: number, count = 22): void {
