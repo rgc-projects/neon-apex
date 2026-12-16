@@ -388,8 +388,12 @@ export class CurrencyManagerImpl {
     }
   }
 
+  public reload() { this.load(); }
+  public notify() { this.emit(); }
   private emit(): void {
-    this.listeners.forEach((cb) => cb());
+    for (const cb of this.listeners) {
+      if (this.storage?.defer) this.storage.defer(cb); else cb();
+    }
   }
 
   public subscribe(cb: () => void): () => void {
@@ -427,7 +431,7 @@ export class CurrencyManagerImpl {
         }
       }
     }
-    if (changed) this.save();
+    if (changed && !this.save()) this.load();
   }
 
   /** Atomically buys a single part on a car (rolls back cleanly if storage write fails) */
@@ -516,7 +520,8 @@ export class CurrencyManagerImpl {
     }];
     const undo: { key: string; previous: string | null }[] = [];
     try {
-      for (const { key, value } of writes) {
+      if (storage.setMany) storage.setMany(writes);
+      else for (const { key, value } of writes) {
         const previous = storage.getItem(key);
         if (previous === value) continue;
         storage.setItem(key, value);
@@ -541,7 +546,7 @@ export class CurrencyManagerImpl {
     const calc = calculateRacePayout(input);
     this.credits += calc.totalCr;
     this.lifetimeEarned += calc.totalCr;
-    this.save();
+    if (!this.save()) this.load();
     this.emit();
     return { ...calc, newBalance: this.credits };
   }
@@ -551,12 +556,16 @@ export class CurrencyManagerImpl {
     if (clean <= 0) return;
     this.credits += clean;
     this.lifetimeEarned += clean;
-    this.save();
+    if (!this.save()) this.load();
     this.emit();
   }
 }
 
-export const currencyManager = new CurrencyManagerImpl();
+// Bind only after the profile has migrated, before any UI subscribes.
+export let currencyManager = new CurrencyManagerImpl(null);
+export function bindCurrencyManager(storage: StorageLike) {
+  currencyManager = new CurrencyManagerImpl(storage);
+}
 
 export function formatCredits(cr: number): string {
   return `${Math.max(0, Math.round(cr)).toLocaleString()} CR`;

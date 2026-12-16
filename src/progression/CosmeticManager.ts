@@ -220,8 +220,11 @@ export class CosmeticManagerImpl {
     }
   }
 
-  private emit(): void {
-    for (const cb of this.listeners) cb();
+  public reload() { this.load(); }
+  public notify() {
+    for (const cb of this.listeners) {
+      if (this.storage?.defer) this.storage.defer(cb); else cb();
+    }
   }
 
   public subscribe(cb: () => void): () => void {
@@ -255,7 +258,7 @@ export class CosmeticManagerImpl {
     return {
       key: COSMETIC_STORAGE_KEY_V2,
       value: JSON.stringify({ schemaVersion: 2, unlocked: [...this.unlocked], byCar: next }),
-      commit: () => { this.byCar = next; this.emit(); },
+      commit: () => { this.byCar = next; this.notify(); },
     };
   }
 
@@ -272,7 +275,7 @@ export class CosmeticManagerImpl {
       this.byCar[id] = current;
       return false;
     }
-    this.emit();
+    this.notify();
     return true;
   }
 
@@ -327,10 +330,14 @@ export class CosmeticManagerImpl {
         for (const id of newlyUnlocked) this.unlocked.delete(id);
         return [];
       }
-      if (notify) this.emit();
+      if (notify) this.notify();
     }
     return newlyUnlocked;
   }
 }
 
-export const cosmeticManager = new CosmeticManagerImpl();
+// Bind only after the profile has migrated, before any UI subscribes.
+export let cosmeticManager = new CosmeticManagerImpl(null);
+export function bindCosmeticManager(storage: StorageLike) {
+  cosmeticManager = new CosmeticManagerImpl(storage);
+}

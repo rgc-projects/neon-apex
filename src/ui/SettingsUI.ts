@@ -14,7 +14,9 @@ import {
 } from '../settings/SettingsManager';
 import { CameraMode } from '../types';
 
-export type SettingsTab = 'graphics' | 'controls' | 'audio' | 'language';
+import { renderSaveTab } from './components/SaveTab';
+
+export type SettingsTab = 'graphics' | 'controls' | 'audio' | 'language' | 'save';
 
 export interface SettingsUICallbacks {
   onTouchEnabledChange: (enabled: boolean) => void;
@@ -87,6 +89,7 @@ export class SettingsUI {
 
   public close(): void {
     this.modal.classList.add('hidden');
+    if (this.activeTab==='save') this.bodyEl.replaceChildren();
   }
 
   private syncTabs(): void {
@@ -98,7 +101,10 @@ export class SettingsUI {
   }
 
   private renderActiveTab(): void {
-    if (this.activeTab === 'graphics') {
+    this.resetBtn.style.display = this.activeTab==='save' ? 'none' : '';
+    if (this.activeTab === 'save') {
+      renderSaveTab(this.bodyEl);
+    } else if (this.activeTab === 'graphics') {
       this.renderGraphicsTab();
     } else if (this.activeTab === 'controls') {
       this.renderControlsTab();

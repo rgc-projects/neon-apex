@@ -310,10 +310,6 @@ export class GarageUI {
       this.activeCategory = 'spoiler';
     }
 
-    const spec = this.getCurrentSpec();
-    // Ensure any previously equipped items on legacy saves are marked permanently owned
-    currencyManager.grantEquippedLoadoutAsOwned(spec.id, cosmeticManager.getLoadout(spec.id));
-
     this.previewLoadout = null;
     this.previewMech = null;
     this.openState = true;
@@ -341,8 +337,6 @@ export class GarageUI {
     if (!this.openState) return;
     this.previewLoadout = null;
     this.previewMech = null;
-    const spec = this.getCurrentSpec();
-    currencyManager.grantEquippedLoadoutAsOwned(spec.id, cosmeticManager.getLoadout(spec.id));
     this.renderAll();
   }
 
@@ -407,7 +401,6 @@ export class GarageUI {
         if (idx === this.callbacks.getSelectedCarIndex()) return;
         this.clearPreview(false);
         this.callbacks.onSelectCar(idx);
-        currencyManager.grantEquippedLoadoutAsOwned(c.id, cosmeticManager.getLoadout(c.id));
         this.renderAll();
       });
       this.carPillsEl.appendChild(btn);

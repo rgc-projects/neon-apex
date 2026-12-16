@@ -59,7 +59,7 @@ export function computeMasteryLevel(xp: number): MasteryLevelInfo {
   };
 }
 
-const MASTERY_STORAGE_KEY = 'neon_apex_mastery_v1';
+export const MASTERY_STORAGE_KEY = 'neon_apex_mastery_v1';
 
 function getDefaultStorage(): StorageLike | null {
   try {
@@ -117,13 +117,20 @@ export class MasteryManagerImpl {
     try {
       this.storage.setItem(MASTERY_STORAGE_KEY, JSON.stringify(this.records));
     } catch {
-      // Ignore quota failures
+      this.load();
     }
   }
 
   private emit(): void {
     this.save();
-    for (const cb of this.listeners) cb();
+    this.notify();
+  }
+
+  public reload() { this.load(); }
+  public notify() {
+    for (const cb of this.listeners) {
+      if (this.storage?.defer) this.storage.defer(cb); else cb();
+    }
   }
 
   public subscribe(cb: () => void): () => void {
@@ -197,4 +204,8 @@ export class MasteryManagerImpl {
   }
 }
 
-export const masteryManager = new MasteryManagerImpl();
+// Bind only after the profile has migrated, before any UI subscribes.
+export let masteryManager = new MasteryManagerImpl(null);
+export function bindMasteryManager(storage: StorageLike) {
+  masteryManager = new MasteryManagerImpl(storage);
+}

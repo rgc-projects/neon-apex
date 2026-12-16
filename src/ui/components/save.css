@@ -1,0 +1,206 @@
+#settings-tabs {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.save-pane {
+  flex: none;
+  color: #f2f7ff;
+  font-size: 13px;
+  line-height: 1.55;
+  letter-spacing: 0;
+}
+.save-pane h3,
+.save-pane p {
+  margin: 0;
+}
+.save-pane h3 {
+  font-size: 17px;
+}
+.save-pane p,
+.save-stats {
+  color: #aec2db;
+  font-size: 12px;
+}
+.save-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.save-status,
+#save-message,
+#save-preview strong {
+  color: #64f6c6;
+  font-size: 12px;
+}
+.save-status::before {
+  content: '●';
+  margin-right: 5px;
+}
+.save-pane .warn {
+  color: #ffc684;
+}
+.save-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 12px 0;
+  margin: 12px 0 15px;
+  border-block: 1px solid #273754;
+}
+.save-stats strong {
+  display: block;
+  color: #fff;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.save-stats div:first-child strong {
+  color: var(--cyan);
+}
+.save-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.save-tools section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.save-tools label {
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 800;
+  min-height: 34px;
+}
+.save-tools textarea {
+  background: #040a19;
+  border: 1px solid #394b69;
+  border-radius: 7px;
+  padding: 9px;
+  color: #eff8ff;
+  font: 12px/1.45 monospace;
+  width: 100%;
+  height: 72px;
+  resize: none;
+  user-select: text;
+  -webkit-user-select: text;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  touch-action: auto;
+}
+.save-tools textarea:focus {
+  outline: 1px solid var(--cyan);
+}
+.save-tools textarea::placeholder {
+  color: #92a5bf;
+}
+.save-tools button {
+  flex: none;
+  white-space: nowrap;
+  min-height: 34px;
+  border-radius: 7px;
+  padding: 6px 10px;
+  background: #113044;
+  border: 1px solid #207389;
+  color: var(--cyan);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.save-tools button:enabled:hover {
+  filter: brightness(1.2);
+}
+#save-confirm {
+  color: #06172b;
+  background: #39ebff;
+}
+#save-confirm:disabled {
+  background: #1a2840;
+  border-color: #364561;
+  color: #96a8bf;
+  cursor: default;
+}
+#save-preview,
+#save-message {
+  font-size: 12px;
+}
+#save-preview b,
+#save-preview strong {
+  display: block;
+}
+#save-preview strong {
+  font-size: 14px;
+}
+#save-preview:empty,
+#save-message:empty {
+  display: none;
+}
+@media (max-width: 620px) {
+  #settings-tabs {
+    gap: 4px;
+  }
+  #settings-tabs .settings-tab-btn {
+    padding: 7px 1px;
+    letter-spacing: 0;
+    font-size: 11px;
+  }
+  html[lang='en'] #settings-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .save-tools {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+  }
+  .save-tools textarea {
+    height: 54px;
+  }
+  .save-stats {
+    grid-template-columns: 1.35fr 1fr 1fr 1.2fr;
+    margin: 8px 0;
+    padding: 8px 0;
+    font-size: 11px;
+  }
+  .save-stats strong {
+    font-size: 14px;
+  }
+  .save-tools section {
+    gap: 5px;
+  }
+}
+@media (max-height: 540px) and (min-width: 621px) {
+  .save-heading {
+    float: right;
+    gap: 12px;
+  }
+  .save-heading h3 {
+    font-size: 14px;
+  }
+  .save-stats {
+    clear: both;
+    padding: 4px 0;
+    margin: 5px 0;
+  }
+  .save-stats strong {
+    font-size: 14px;
+  }
+  .save-tools section {
+    gap: 4px;
+  }
+  .save-tools textarea {
+    height: 44px;
+    padding: 4px 6px;
+  }
+  .save-pane {
+    line-height: 1.4;
+  }
+  .save-tools label,
+  .save-tools button {
+    min-height: 28px;
+  }
+  .save-tools {
+    gap: 14px;
+  }
+}

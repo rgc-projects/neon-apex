@@ -149,6 +149,8 @@ export interface SubmitRouteParams {
 export interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  setMany?(writes: {key:string; value:string}[]): void;
+  defer?(callback: () => void): void;
 }
 
 export const STORAGE_KEY_V1 = 'neon_apex_records_v1';
@@ -546,7 +548,7 @@ function sanitizeRunSnapshot(raw: unknown): RunSnapshot | null {
   const timeSec = parseFinitePositive(obj.timeSec, 3);
   if (timeSec === null) return null;
   return {
-    runId: typeof obj.runId === 'string' && obj.runId ? obj.runId : makeRunId(),
+    runId: typeof obj.runId === 'string' && obj.runId ? obj.runId : 'legacy_unknown',
     timeSec,
     carId: typeof obj.carId === 'string' && obj.carId ? obj.carId : 'legacy',
     tuningId: typeof obj.tuningId === 'string' && obj.tuningId ? obj.tuningId : 'legacy',
@@ -758,13 +760,20 @@ export class RecordsManagerImpl {
     try {
       this.storage.setItem(STORAGE_KEY_V3, JSON.stringify(this.store));
     } catch {
-      // Ignore storage quota errors
+      this.load();
     }
   }
 
   private emit(): void {
     this.save();
-    for (const cb of this.listeners) cb();
+    this.notify();
+  }
+
+  public reload() { this.load(); }
+  public notify() {
+    for (const cb of this.listeners) {
+      if (this.storage?.defer) this.storage.defer(cb); else cb();
+    }
   }
 
   public subscribe(cb: () => void): () => void {
@@ -1112,4 +1121,8 @@ export class RecordsManagerImpl {
   }
 }
 
-export const recordsManager = new RecordsManagerImpl();
+// Bind only after the profile has migrated, before any UI subscribes.
+export let recordsManager = new RecordsManagerImpl(null);
+export function bindRecordsManager(storage: StorageLike) {
+  recordsManager = new RecordsManagerImpl(storage);
+}

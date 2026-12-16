@@ -233,6 +233,7 @@ export interface RaceSessionPolicy {
 export interface RaceResults {
   runId?: string;
   unofficial: boolean;
+  saveFailed?: boolean;
   trackId: string;
   routeId?: string;
   routeName?: string;

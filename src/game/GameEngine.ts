@@ -1,5 +1,6 @@
 import { resolveEffectiveAudioProfile } from '../audio/AudioModStack';
 import { performanceManager } from '../progression/PerformanceManager';
+import { liveProfile } from '../progression/ProfileRepository';
 import type { VehicleMechanicalLoadout } from '../progression/VehicleMechanicalLoadout';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -70,6 +71,8 @@ const OFFICIAL: Readonly<RaceSessionPolicy> = Object.freeze({
 
 export class GameEngine {
   private session: Readonly<RaceSessionPolicy> = OFFICIAL;
+  private settlementId = '';
+  private unsubscribeProfile?: () => void;
   private raceIsStock = true;
   declare private drivePreview?: { route: RaceRouteDef; mech: VehicleMechanicalLoadout; restore?: () => void };
   declare private trialSetup?: VehicleMechanicalLoadout;
@@ -334,7 +337,7 @@ export class GameEngine {
       this.enableHyperNitro = false;
     }
 
-    // Unified Settings Hub (Graphics / Controls / Audio / Language)
+    this.unsubscribeProfile = liveProfile?.onRestore(() => this.applyEquippedCosmeticToShowcase());
     this.settingsUI = new SettingsUI({
       onAnyInteract: () => this.audio.unlock(),
       onTouchEnabledChange: (enabled) => {
@@ -1543,6 +1546,7 @@ export class GameEngine {
 
   private startRace(policy: Readonly<RaceSessionPolicy> = OFFICIAL): void {
     this.session = policy;
+    this.settlementId = 'run_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,10);
     this.garageUI.close();
     this.cameraController.camera.clearViewOffset();
     this.showroomStage.setMode('track');
@@ -2672,99 +2676,110 @@ export class GameEngine {
     const policy = this.session;
     const official = policy.mode === 'official';
     const tuningId = this.raceIsStock ? 'stock' : 'modified';
-    const recordRes = official && policy.recordEligible ? recordsManager.submitRouteResult({
-      trackId: route.trackId,
-      routeId: route.id,
-      direction: route.direction,
-      mode: route.mode,
-      laps: finalLaps,
-      rank: p.rank,
-      totalTime: playerFinish,
-      bestLapTime: bestLap,
-      topSpeedKmh: p.topSpeedKmh,
-      medal,
-      checkpointTimes: this.sectorProgress?.recordedCheckpointTimes ?? [],
-      carId: p.spec.id,
-      assistProfile: settingsManager.settings.controls.steeringAssist,
-      speedAssist: Boolean(settingsManager.settings.controls.speedAssist),
-      assistMask,
-      isStock: this.raceIsStock,
-      tuningId,
-    }) : null;
+    let saveGhosts = () => {};
+    const settle = () => {
+      const recordRes = official && policy.recordEligible ? recordsManager.submitRouteResult({
+        runId: this.settlementId,
+        trackId: route.trackId,
+        routeId: route.id,
+        direction: route.direction,
+        mode: route.mode,
+        laps: finalLaps,
+        rank: p.rank,
+        totalTime: playerFinish,
+        bestLapTime: bestLap,
+        topSpeedKmh: p.topSpeedKmh,
+        medal,
+        checkpointTimes: this.sectorProgress?.recordedCheckpointTimes ?? [],
+        carId: p.spec.id,
+        assistProfile: settingsManager.settings.controls.steeringAssist,
+        speedAssist: Boolean(settingsManager.settings.controls.speedAssist),
+        assistMask,
+        isStock: this.raceIsStock,
+        tuningId,
+      }) : null;
 
-    const distanceKm = isSoloSector
-      ? (this.sectorProgress?.targetDistance ?? 3500) / 1000
-      : (this.spline.totalLength * p.totalLaps) / 1000;
-    const wonOrGold = isSoloSector ? medal === 'gold' || licensePassed : p.rank === 1;
-    const masteryRes = official && policy.progressionEligible ? masteryManager.recordRun({
-      carId: p.spec.id,
-      distanceKm,
-      driftMeters: Math.max(p.longestDriftMeters, p.completedDrifts * 60),
-      wonOrGold,
-    }) : null;
+      const distanceKm = isSoloSector
+        ? (this.sectorProgress?.targetDistance ?? 3500) / 1000
+        : (this.spline.totalLength * p.totalLaps) / 1000;
+      const wonOrGold = isSoloSector ? medal === 'gold' || licensePassed : p.rank === 1;
+      const masteryRes = official && policy.progressionEligible ? masteryManager.recordRun({
+        carId: p.spec.id,
+        distanceKm,
+        driftMeters: Math.max(p.longestDriftMeters, p.completedDrifts * 60),
+        wonOrGold,
+      }) : null;
 
-    // Save personal best v2 ghost recordings asynchronously; show "Ghost Saved" ONLY after tx commit!
-    if (recordRes && policy.ghostWriteEligible && (isSoloSector || this.spline.totalLength <= 6500) &&
-        (recordRes.isNewBestRaceOverall || recordRes.isNewBestRaceStock)) {
-      const saveTasks: Promise<boolean>[] = [];
-      if (recordRes.isNewBestRaceOverall) {
-        const overallRec = this.ghostRecorder.buildRecordingV2(
-          {
-            trackId: route.trackId,
-            routeId: route.id,
-            direction: route.direction,
-            mode: route.mode,
-            laps: finalLaps,
-            rulesetVersion: CURRENT_RULESET,
-            view: 'overall',
-          },
-          { runId: recordRes.runId, totalTime: playerFinish, carId: p.spec.id, tuningId }
-        );
-        if (overallRec) saveTasks.push(saveGhostRecordingV2(overallRec));
+      // Save personal best v2 ghost recordings asynchronously; show "Ghost Saved" ONLY after tx commit!
+      if (recordRes && policy.ghostWriteEligible && (isSoloSector || this.spline.totalLength <= 6500) &&
+          (recordRes.isNewBestRaceOverall || recordRes.isNewBestRaceStock)) {
+        const saveTasks: (()=>Promise<boolean>)[] = [];
+        if (recordRes.isNewBestRaceOverall) {
+          const overallRec = this.ghostRecorder.buildRecordingV2(
+            {
+              trackId: route.trackId,
+              routeId: route.id,
+              direction: route.direction,
+              mode: route.mode,
+              laps: finalLaps,
+              rulesetVersion: CURRENT_RULESET,
+              view: 'overall',
+            },
+            { runId: recordRes.runId, totalTime: playerFinish, carId: p.spec.id, tuningId }
+          );
+          if (overallRec) saveTasks.push(()=>saveGhostRecordingV2(overallRec));
+        }
+        if (recordRes.isNewBestRaceStock) {
+          const stockRec = this.ghostRecorder.buildRecordingV2(
+            {
+              trackId: route.trackId,
+              routeId: route.id,
+              direction: route.direction,
+              mode: route.mode,
+              laps: finalLaps,
+              rulesetVersion: CURRENT_RULESET,
+              view: 'stock',
+            },
+            { runId: recordRes.runId, totalTime: playerFinish, carId: p.spec.id, tuningId }
+          );
+          if (stockRec) saveTasks.push(()=>saveGhostRecordingV2(stockRec));
+        }
+        saveGhosts = () => {
+          void Promise.all(saveTasks.map(save=>save())).then(flags=>{
+            if (flags.some(Boolean)) this.resultsUI.markGhostSaved(recordRes.runId);
+          });
+        };
       }
-      if (recordRes.isNewBestRaceStock) {
-        const stockRec = this.ghostRecorder.buildRecordingV2(
-          {
-            trackId: route.trackId,
-            routeId: route.id,
-            direction: route.direction,
-            mode: route.mode,
-            laps: finalLaps,
-            rulesetVersion: CURRENT_RULESET,
-            view: 'stock',
-          },
-          { runId: recordRes.runId, totalTime: playerFinish, carId: p.spec.id, tuningId }
-        );
-        if (stockRec) saveTasks.push(saveGhostRecordingV2(stockRec));
-      }
-      if (saveTasks.length > 0) {
-        void Promise.all(saveTasks).then((flags) => {
-          if (flags.some(Boolean)) {
-            this.resultsUI.markGhostSaved(recordRes.runId);
-          }
-        });
-      }
-    }
 
-    const unlockedCosmeticIds = official && policy.progressionEligible ? cosmeticManager.syncFromRecords(true) : [];
-    const crPayout =
-      official && policy.progressionEligible
-        ? currencyManager.awardRacePayout({
-            distanceKm,
-            rank: p.rank,
-            difficulty: settingsManager.settings.controls.aiDifficulty,
-            raceMode: route.mode,
-            driftMeters: Math.max(p.longestDriftMeters, p.completedDrifts * 60),
-            completedDrifts: p.completedDrifts,
-            isNewBest: Boolean(recordRes?.isNewBestRace || (!isSoloSector && recordRes?.isNewBestLap)),
-            isFirstConquer: Boolean(recordRes?.isNewBestRace && recordRes?.previousBestRace === null),
-            medal,
-            licensePassed,
-          })
-        : undefined;
+      const unlockedCosmeticIds = official && policy.progressionEligible ? cosmeticManager.syncFromRecords(true) : [];
+      const crPayout =
+        official && policy.progressionEligible
+          ? currencyManager.awardRacePayout({
+              distanceKm,
+              rank: p.rank,
+              difficulty: settingsManager.settings.controls.aiDifficulty,
+              raceMode: route.mode,
+              driftMeters: Math.max(p.longestDriftMeters, p.completedDrifts * 60),
+              completedDrifts: p.completedDrifts,
+              isNewBest: Boolean(recordRes?.isNewBestRace || (!isSoloSector && recordRes?.isNewBestLap)),
+              isFirstConquer: Boolean(recordRes?.isNewBestRace && recordRes?.previousBestRace === null),
+              medal,
+              licensePassed,
+            })
+          : undefined;
+      return {recordRes, masteryRes, unlockedCosmeticIds, crPayout};
+    };
+    const settled = liveProfile && official && (policy.recordEligible || policy.progressionEligible)
+      ? liveProfile.settle(this.settlementId, settle) : settle();
+    if (settled) saveGhosts();
+    const {recordRes, masteryRes, unlockedCosmeticIds, crPayout} = settled ?? {
+      recordRes:null, masteryRes:null, unlockedCosmeticIds:[], crPayout:undefined,
+    };
+    if (crPayout) crPayout.newBalance = currencyManager.getBalance();
 
     const results: RaceResults = {
       unofficial: !official || !policy.recordEligible,
+      saveFailed: !settled,
       runId: recordRes?.runId,
       trackId: route.trackId,
       routeId: route.id,
@@ -2807,6 +2822,7 @@ export class GameEngine {
 
   public dispose(): void {
     cancelAnimationFrame(this.animFrameId);
+    this.unsubscribeProfile?.();
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('orientationchange', this.onResize);
     window.visualViewport?.removeEventListener('resize', this.onResize);

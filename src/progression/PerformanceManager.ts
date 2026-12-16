@@ -20,6 +20,8 @@ export class PerformanceManagerImpl {
     }
   }
 
+  public reload() { this.byCar = new PerformanceManagerImpl(this.storage).byCar; }
+
   public getLoadout(id: string, visual?: VehicleVisualLoadout): VehicleMechanicalLoadout {
     return sanitizeMechanicalLoadout(isValidCarId(id) ? this.byCar[id] : null, visual);
   }
@@ -42,4 +44,8 @@ export class PerformanceManagerImpl {
   }
 }
 
-export const performanceManager = new PerformanceManagerImpl();
+// Bind only after the profile has migrated, before any UI subscribes.
+export let performanceManager = new PerformanceManagerImpl(null);
+export function bindPerformanceManager(storage: StorageLike) {
+  performanceManager = new PerformanceManagerImpl(storage);
+}

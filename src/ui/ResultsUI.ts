@@ -86,7 +86,10 @@ export class ResultsUI {
     }
 
     if (this.recordBannerEl) {
-      if (res.unofficial) {
+      if (res.saveFailed) {
+        this.recordBannerEl.textContent = t('saveRaceFailed');
+        this.recordBannerEl.classList.remove('hidden');
+      } else if (res.unofficial) {
         this.recordBannerEl.textContent = t('resUnofficial');
         this.recordBannerEl.classList.remove('hidden');
       } else if (res.isNewBestLap) {
