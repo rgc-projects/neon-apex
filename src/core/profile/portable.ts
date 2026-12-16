@@ -1,5 +1,15 @@
 import { ALL_CAR_IDS, isValidCarId, type CarId } from '../../progression/VehicleVisualLoadout';
-import { check, compare, keys, tuple, uint, writerId, type Mastery, type NeonApexProfileV2 as Profile,
+import {
+  HUD_CUSTOM_SLOT_IDS,
+  isCustomSlotId,
+  isValidHudLayoutId,
+  normalizeHudLayoutConfig,
+  normalizeLayoutProfile,
+  type HudCustomSlotId,
+  type HudLayoutId,
+  type HudLayoutProfile,
+} from '../../settings/TouchHudLayout';
+import { check, compare, keys, maxTime, tuple, uint, writerId, type HudLayoutsProfileV2, type Mastery, type NeonApexProfileV2 as Profile,
   type Portable, type Register } from './schema';
 import { carKeys } from './wallet';
 
@@ -10,7 +20,7 @@ const validators: Record<keyof Portable, (v: unknown) => boolean> = {
   steerMode: oneOf('joystick', 'buttons', 'tilt'), steeringAssist: oneOf('standard', 'sport', 'manual'),
   speedAssist: bool, autoThrottle: bool, steerSensitivity: range(.7, 1.4), defaultCamera: oneOf('CHASE', 'HOOD'),
   aiDifficulty: oneOf('rookie', 'pro', 'apex'), buttonScale: range(.8, 1.25), buttonOpacity: range(.45, 1),
-  language: oneOf('zh', 'en'),
+  showGhost: bool, language: oneOf('zh', 'en'),
 };
 export const portableKeys = Object.keys(validators) as (keyof Portable)[];
 export const validFavorite = (key: string) => /^[a-zA-Z0-9][a-zA-Z0-9_:-]{0,127}$/.test(key) && !(key in Object.prototype);
@@ -36,10 +46,63 @@ export function emptyShop(veteranGrantV1 = false): Profile['shop'] {
   return { freeCars: veteranGrantV1 ? [...ALL_CAR_IDS] : [], paidCars: {}, veteranGrantV1 };
 }
 
+function joinHudLayouts(sources: Profile[]): HudLayoutsProfileV2 | undefined {
+  let active: Register<HudLayoutId> | undefined;
+  const slots: Partial<Record<HudCustomSlotId, Register<HudLayoutProfile>>> = {};
+  for (const s of sources) {
+    const hl = s.hudLayouts;
+    if (hl === undefined) continue;
+    check(hl && typeof hl === 'object' && !Array.isArray(hl));
+    for (const k of keys(hl)) check(k === 'active' || k === 'slots');
+    if (hl.active !== undefined) {
+      const { value, clock, writer } = hl.active;
+      check(isValidHudLayoutId(value));
+      uint(clock);
+      writerId(writer);
+      if (
+        !active ||
+        (clock - active.clock || compare(writer, active.writer) || compare(value, active.value)) > 0
+      ) {
+        active = { value, clock, writer };
+      }
+    }
+    if (hl.slots !== undefined) {
+      check(hl.slots && typeof hl.slots === 'object' && !Array.isArray(hl.slots));
+      for (const slotKey of keys(hl.slots)) {
+        check(isCustomSlotId(slotKey));
+        const reg = hl.slots[slotKey];
+        if (!reg) continue;
+        const { value, clock, writer } = reg;
+        uint(clock);
+        writerId(writer);
+        check(value && typeof value === 'object' && !Array.isArray(value));
+        const clean = normalizeLayoutProfile(slotKey, value);
+        check(clean.updatedAtMs <= maxTime);
+        const old = slots[slotKey];
+        if (
+          !old ||
+          (clock - old.clock ||
+            compare(writer, old.writer) ||
+            compare(JSON.stringify(clean), JSON.stringify(old.value))) > 0
+        ) {
+          slots[slotKey] = { value: clean, clock, writer };
+        }
+      }
+    }
+  }
+  const hasSlots = HUD_CUSTOM_SLOT_IDS.some((id) => slots[id] !== undefined);
+  if (!active && !hasSlots) return undefined;
+  return {
+    ...(active ? { active } : {}),
+    ...(hasSlots ? { slots } : {}),
+  };
+}
+
 export function joinPortable(sources: Profile[]) {
   const prefs = registers<Portable[keyof Portable]>(sources.map(s => s.prefs),
     (k, v) => Object.hasOwn(validators, k) && validators[k as keyof Portable](v)) as Profile['prefs'];
   const favorites = registers(sources.map(s => s.favorites), (k, v) => validFavorite(k) && bool(v));
+  const hudLayouts = joinHudLayouts(sources);
   const shop = emptyShop(sources.some(s => s.shop.veteranGrantV1));
   const free = new Set(shop.freeCars);
   const masteryDelta: Profile['masteryDelta'] = {};
@@ -73,7 +136,7 @@ export function joinPortable(sources: Profile[]) {
       (masteryDelta[id] ??= {})[writer] = counts;
     }
   }
-  return { prefs, favorites, masteryDelta, shop };
+  return { prefs, favorites, masteryDelta, shop, ...(hudLayouts ? { hudLayouts } : {}) };
 }
 
 export function totalMastery(p: Profile, id: CarId): Mastery | undefined {
@@ -100,5 +163,19 @@ export function importPortable(p: Profile, get: (key: string) => string | null) 
   for (const key of portableKeys) {
     const value = key === 'language' ? get('neon_apex_lang') : controls?.[key];
     if (validators[key](value)) Object.assign(p.prefs, { [key]: { value, clock: 0, writer: 'legacy' } });
+  }
+  if (controls?.hudLayout) {
+    const cfg = normalizeHudLayoutConfig(controls.hudLayout);
+    const hasCustom = HUD_CUSTOM_SLOT_IDS.some((id) => cfg.customSlots[id] !== undefined);
+    if (cfg.activeId !== 'classic' || hasCustom) {
+      const slots: Partial<Record<HudCustomSlotId, Register<HudLayoutProfile>>> = {};
+      for (const id of HUD_CUSTOM_SLOT_IDS) {
+        if (cfg.customSlots[id]) slots[id] = { value: cfg.customSlots[id]!, clock: 0, writer: 'legacy' };
+      }
+      p.hudLayouts = {
+        active: { value: cfg.activeId, clock: 0, writer: 'legacy' },
+        ...(hasCustom ? { slots } : {}),
+      };
+    }
   }
 }

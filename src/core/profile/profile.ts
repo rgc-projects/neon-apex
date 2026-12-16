@@ -178,6 +178,7 @@ export function isFreshEmpty(p: Profile) {
     !p.wallet.first.length &&
     p.unlocked.length === 1 &&
     !p.shop.veteranGrantV1 && !p.shop.freeCars.length &&
+    !p.hudLayouts?.active && !p.hudLayouts?.slots &&
     [p.ownedByCar, p.entries, p.trophies, p.routeTrophies, p.mastery, p.setups, p.builds, p.deleted,
       p.prefs, p.favorites, p.masteryDelta, p.shop.paidCars].every(
       (o) => !keys(o).length

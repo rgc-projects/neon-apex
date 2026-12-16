@@ -91,7 +91,7 @@ try {
   }
   assert.equal(config.targets.web.defaultRemoteConfig.adsEnabled, false);
   assert.equal(config.targets.taptap.defaultRemoteConfig.adsEnabled, false);
-  assert.equal(config.targets.android.defaultRemoteConfig.adsEnabled, true);
+  assert.equal(config.targets.android.defaultRemoteConfig.adsEnabled, false);
   assert.equal(await ads.watch(daily), 'unavailable');
   await ads.startAfterConsent(web, plugin, repo, sound);
   await ads.startAfterConsent(sdk, undefined, repo, sound);

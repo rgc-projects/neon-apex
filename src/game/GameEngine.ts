@@ -52,6 +52,7 @@ import { GarageUI } from '../ui/GarageUI';
 import { MenuUI } from '../ui/MenuUI';
 import { ResultsUI } from '../ui/ResultsUI';
 import { SettingsUI } from '../ui/SettingsUI';
+import { HudLayoutEditor } from '../ui/HudLayoutEditor';
 import { TouchControls } from '../ui/TouchControls';
 import { i18n, t } from '../i18n/i18n';
 import { nativeBridge } from '../platform/NativeBridge';
@@ -61,7 +62,9 @@ import {
   GraphicsSettings,
   isMobileDevice,
   settingsManager,
+  SteerMode,
 } from '../settings/SettingsManager';
+import type { HudLayoutProfile } from '../settings/TouchHudLayout';
 import { clamp, damp, formatTime } from '../utils/math';
 import { createProceduralEnvMap } from '../utils/textures';
 
@@ -102,8 +105,16 @@ export class GameEngine {
   private readonly menuUI: MenuUI;
   private readonly garageUI?: GarageUI;
   private readonly settingsUI: SettingsUI;
+  private readonly hudLayoutEditor: HudLayoutEditor;
   private readonly resultsUI: ResultsUI;
   private readonly touchControls: TouchControls;
+  private hudPreviewState: {
+    prevTouchEnabled: boolean;
+    remainingSec: number;
+    timerId: number;
+    barEl: HTMLElement;
+    timerLabelEl: HTMLElement;
+  } | null = null;
   private readonly pauseOverlay = document.getElementById('pause-overlay')!;
   private readonly pauseSettingsBtn = document.getElementById('btn-pause-settings')!;
   private readonly pauseDriftNitroBtn = document.getElementById('btn-pause-drift-nitro')!;
@@ -338,6 +349,16 @@ export class GameEngine {
     }
 
     this.unsubscribeProfile = liveProfile?.onRestore(() => this.applyEquippedCosmeticToShowcase());
+    this.hudLayoutEditor = new HudLayoutEditor({
+      onAnyInteract: () => this.audio.unlock(),
+      onNotify: (msg) => this.hud.pushCallout(msg, 'cyan'),
+      onTestDrive: (draft, steerMode, autoThrottle) => {
+        this.startHudPreviewDrive(draft, steerMode, autoThrottle);
+      },
+      onSaved: () => {
+        this.touchControls.applySettings(settingsManager.settings.controls, true);
+      },
+    });
     this.settingsUI = new SettingsUI({
       onAnyInteract: () => this.audio.unlock(),
       onTouchEnabledChange: (enabled) => {
@@ -350,6 +371,9 @@ export class GameEngine {
         this.menuUI.setMuted(muted);
       },
       getMuted: () => this.audio.muted,
+      onOpenHudLayoutEditor: (slot) => {
+        this.hudLayoutEditor.open(slot);
+      },
       onNotify: (msg) => this.hud.pushCallout(msg, 'cyan'),
     });
 
@@ -366,6 +390,9 @@ export class GameEngine {
         }
         this.cameraController.setMode(s.controls.defaultCamera);
         this.hud.setCameraLabel(this.cameraController.mode);
+        if (this.ghostVisual && !(s.controls.showGhost ?? true)) {
+          this.ghostVisual.root.visible = false;
+        }
       }
       if (section === 'audio' || section === 'all') {
         this.applyAudioSettings();
@@ -997,6 +1024,14 @@ export class GameEngine {
       const sharing = document.querySelector<HTMLDialogElement>('dialog.share-panel[open]');
       if (sharing) { sharing.close(); return true; }
     }
+    if (this.hudPreviewState) {
+      this.exitHudPreviewDrive(false);
+      return true;
+    }
+    if (this.hudLayoutEditor.isOpen()) {
+      this.hudLayoutEditor.close();
+      return true;
+    }
     if (import.meta.env.DEV && this.drivePreview) {
       this.enterMenu();
       return true;
@@ -1494,7 +1529,102 @@ export class GameEngine {
     this.audio.playGarageRevPreview(resolveEffectiveAudioProfile(spec, mech));
   }
 
+  private startHudPreviewDrive(draft: HudLayoutProfile, steerMode: SteerMode, autoThrottle: boolean): void {
+    this.audio.unlock();
+    this.cleanupHudPreviewOverlay(false);
+    const prevTouchEnabled = this.touchControls.enabled;
+    this.hudLayoutEditor.suspendForPreview();
+    this.touchControls.setEnabled(true);
+    this.touchControls.setLayoutPreviewOverride(draft, { steerMode, autoThrottle });
+
+    this.startRace({
+      mode: 'hud-preview',
+      recordEligible: false,
+      progressionEligible: false,
+      ghostWriteEligible: false,
+    });
+
+    const bar = document.createElement('div');
+    bar.id = 'hud-preview-bar';
+    bar.className = 'hud-preview-bar';
+
+    const timerLabel = document.createElement('span');
+    timerLabel.className = 'hud-preview-timer';
+    timerLabel.textContent = t('hudPreviewBanner', { sec: 60 });
+
+    const makeBtn = (id: string, label: string, cls: string, onClick: () => void) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = id;
+      btn.className = `hud-ed-btn ${cls}`;
+      btn.textContent = label;
+      btn.addEventListener('click', onClick);
+      return btn;
+    };
+
+    bar.append(
+      timerLabel,
+      makeBtn('btn-hud-preview-nitro', t('hudPreviewRefill'), 'accent', () => {
+        if (this.playerRacer) this.playerRacer.nitro = 100;
+      }),
+      makeBtn('btn-hud-preview-back', t('hudPreviewBack'), '', () => {
+        this.exitHudPreviewDrive(false);
+      }),
+      makeBtn('btn-hud-preview-save', t('hudPreviewSaveExit'), 'primary', () => {
+        this.exitHudPreviewDrive(true);
+      })
+    );
+    (document.getElementById('app') ?? document.body).append(bar);
+
+    const state = {
+      prevTouchEnabled,
+      remainingSec: 60,
+      timerId: 0,
+      barEl: bar,
+      timerLabelEl: timerLabel,
+    };
+    state.timerId = window.setInterval(() => {
+      if (!this.hudPreviewState) return;
+      if (this.state === 'PAUSED') return;
+      this.hudPreviewState.remainingSec = Math.max(0, this.hudPreviewState.remainingSec - 1);
+      this.hudPreviewState.timerLabelEl.textContent = t('hudPreviewBanner', {
+        sec: this.hudPreviewState.remainingSec,
+      });
+      if (this.hudPreviewState.remainingSec <= 0) {
+        this.exitHudPreviewDrive(false, true);
+      }
+    }, 1000);
+    this.hudPreviewState = state;
+  }
+
+  private cleanupHudPreviewOverlay(restoreTouch: boolean): void {
+    const prev = this.hudPreviewState;
+    if (!prev) return;
+    this.hudPreviewState = null;
+    window.clearInterval(prev.timerId);
+    prev.barEl.remove();
+    this.touchControls.setLayoutPreviewOverride(null);
+    if (restoreTouch) {
+      this.touchControls.setEnabled(prev.prevTouchEnabled);
+    }
+  }
+
+  private exitHudPreviewDrive(saveAndClose: boolean, timedOut = false): void {
+    if (!this.hudPreviewState) return;
+    this.cleanupHudPreviewOverlay(true);
+    this.enterMenu();
+    if (saveAndClose) {
+      this.hudLayoutEditor.saveCurrentDraft();
+    } else {
+      this.hudLayoutEditor.resumeFromPreview();
+      if (timedOut) {
+        this.hud.pushCallout(t('hudPreviewEnded'), 'cyan');
+      }
+    }
+  }
+
   private enterMenu(): void {
+    this.cleanupHudPreviewOverlay(true);
     this.session = OFFICIAL;
     if (import.meta.env.DEV) {
       this.testSpec = undefined;
@@ -1558,9 +1688,11 @@ export class GameEngine {
     this.showcaseGroup.visible = false;
 
     const route = this.selectedRoute;
+    const isHudPreview = policy.mode === 'hud-preview';
     const isDevFreePractice = import.meta.env.DEV && this.freePracticeActive === true;
+    const isFreeSolo = isDevFreePractice || isHudPreview;
     const isSoloSector = route.kind === 'sector';
-    const raceLaps = isDevFreePractice ? 99 : isSoloSector ? 1 : this.selectedLaps || route.defaultLaps;
+    const raceLaps = isFreeSolo ? 99 : isSoloSector ? 1 : this.selectedLaps || route.defaultLaps;
     const rawPlayerSpec = (import.meta.env.DEV ? this.testSpec : undefined) ?? CAR_SPECS[this.selectedCarIndex];
     cosmeticManager.setActiveCarId(rawPlayerSpec.id);
     const playerLoadout = (import.meta.env.DEV && policy.mode === 'lab-test' ? this.practiceDraft : undefined)
@@ -1575,7 +1707,7 @@ export class GameEngine {
     this.audio.setCarAudioProfile(resolveEffectiveAudioProfile(playerSpec, playerMech));
     this.overrunPopCooldown = 0;
 
-    if (import.meta.env.DEV && isDevFreePractice) {
+    if (isFreeSolo) {
       const model = new CarModel(playerSpec, undefined, undefined, true);
       model.applyVisualLoadout(playerLoadout, cosmetic);
       model.setLowQualityMode(isLowPreset);
@@ -1595,8 +1727,10 @@ export class GameEngine {
       racer.steeringAssist = settingsManager.settings.controls.steeringAssist;
       racer.speedAssist = Boolean(settingsManager.settings.controls.speedAssist);
       racer.disableLapFinish = true;
-      const startS = clamp(this.practiceStartT ?? 0.03, 0, 0.995) * this.spline.totalLength;
+      const startT = !isHudPreview && import.meta.env.DEV ? clamp(this.practiceStartT ?? 0.03, 0, 0.995) : 0.02;
+      const startS = startT * this.spline.totalLength;
       racer.placeAtDistance(this.spline, startS, 0);
+      if (isHudPreview) racer.nitro = 80;
       this.racers.push(racer);
       this.playerRacer = racer;
       this.sectorProgress = null;
@@ -1693,8 +1827,8 @@ export class GameEngine {
       });
     }
 
-    this.state = isDevFreePractice ? 'RACING' : 'COUNTDOWN';
-    this.countdownTimer = isDevFreePractice ? 0 : 3.2;
+    this.state = isFreeSolo ? 'RACING' : 'COUNTDOWN';
+    this.countdownTimer = isFreeSolo ? 0 : 3.2;
     this.lastCountdownStage = -1;
     this.startRevRpm = 0.16;
     this.finishSlowMoTimer = 0;
@@ -1707,7 +1841,8 @@ export class GameEngine {
       this.scene.add(this.ghostVisual.root);
     }
     this.ghostVisual.root.visible = false;
-    const ghostEligible = !isDevFreePractice && (isSoloSector || this.spline.totalLength <= 6500);
+    const showGhost = settingsManager.settings.controls.showGhost ?? true;
+    const ghostEligible = !isFreeSolo && showGhost && (isSoloSector || this.spline.totalLength <= 6500);
     const token = ++this.ghostLoadToken;
     if (ghostEligible) {
       const ghostKey: GhostRecordKey = {
@@ -1753,7 +1888,7 @@ export class GameEngine {
     this.hud.showCountdown(null);
     this.hud.setCameraLabel(this.cameraController.mode);
     this.cameraController.resetSnap();
-    this.audio.setEngineActive(true, !isDevFreePractice);
+    this.audio.setEngineActive(true, !isFreeSolo);
     this.precompileScene();
   }
 
@@ -2485,7 +2620,8 @@ export class GameEngine {
     if (this.state === 'RACING') {
       this.ghostRecorder.capture(player.raceTime, player.worldPos, player.model.root.quaternion);
       if (this.ghostPlayer && this.ghostVisual) {
-        const active = this.ghostPlayer.sampleAt(player.raceTime, this._ghostPos, this._ghostQuat);
+        const allowGhost = settingsManager.settings.controls.showGhost ?? true;
+        const active = allowGhost && this.ghostPlayer.sampleAt(player.raceTime, this._ghostPos, this._ghostQuat);
         this.ghostVisual.root.visible = active;
         if (active) {
           this.ghostVisual.root.position.copy(this._ghostPos);
@@ -2831,6 +2967,8 @@ export class GameEngine {
 
   public dispose(): void {
     cancelAnimationFrame(this.animFrameId);
+    this.cleanupHudPreviewOverlay(false);
+    this.hudLayoutEditor.dispose();
     this.unsubscribeProfile?.();
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('orientationchange', this.onResize);

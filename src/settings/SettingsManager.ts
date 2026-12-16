@@ -1,4 +1,14 @@
 import { CameraMode } from '../types';
+import {
+  cloneLayoutConfig,
+  createDefaultHudLayoutConfig,
+  HudCustomSlotId,
+  HudLayoutConfig,
+  HudLayoutId,
+  HudLayoutProfile,
+  normalizeHudLayoutConfig,
+  normalizeLayoutProfile,
+} from './TouchHudLayout';
 
 export type QualityPreset = 'low' | 'medium' | 'high' | 'ultra' | 'custom';
 export type AntiAliasingMode = 'off' | 'smaa' | 'msaa2' | 'msaa4_smaa';
@@ -33,6 +43,8 @@ export interface ControlSettings {
   haptics: boolean;
   defaultCamera: CameraMode;
   aiDifficulty: AIDifficulty;
+  showGhost: boolean;
+  hudLayout: HudLayoutConfig;
 }
 
 export interface AudioSettings {
@@ -167,6 +179,8 @@ export function createDefaultSettings(): GameSettings {
       haptics: true,
       defaultCamera: 'CHASE',
       aiDifficulty: 'pro',
+      showGhost: true,
+      hudLayout: createDefaultHudLayoutConfig(),
     },
     audio: {
       masterVolume: 0.75,
@@ -214,7 +228,12 @@ export class SettingsManager {
             graphics: isMobileDevice()
               ? { ...def.graphics, brightness: migratedBrightness, showFps: migratedShowFps }
               : { ...def.graphics, ...(legacy.graphics ?? {}), brightness: migratedBrightness },
-            controls: { ...def.controls, ...(legacy.controls ?? {}) },
+            controls: {
+              ...def.controls,
+              ...(legacy.controls ?? {}),
+              showGhost: legacy.controls?.showGhost ?? true,
+              hudLayout: normalizeHudLayoutConfig(legacy.controls?.hudLayout),
+            },
             audio: { ...def.audio, ...(legacy.audio ?? {}) },
           };
         }
@@ -228,7 +247,12 @@ export class SettingsManager {
         : 1.0;
       return {
         graphics: mergedGraphics,
-        controls: { ...def.controls, ...(parsed.controls ?? {}) },
+        controls: {
+          ...def.controls,
+          ...(parsed.controls ?? {}),
+          showGhost: parsed.controls?.showGhost ?? true,
+          hudLayout: normalizeHudLayoutConfig(parsed.controls?.hudLayout),
+        },
         audio: { ...def.audio, ...(parsed.audio ?? {}) },
       };
     } catch {
@@ -282,8 +306,25 @@ export class SettingsManager {
   }
 
   public updateControls(patch: Partial<ControlSettings>): void {
-    this.data.controls = { ...this.data.controls, ...patch };
+    const nextControls: ControlSettings = { ...this.data.controls, ...patch };
+    if (patch.hudLayout !== undefined) {
+      nextControls.hudLayout = normalizeHudLayoutConfig(patch.hudLayout);
+    }
+    this.data.controls = nextControls;
     this.emit('controls');
+  }
+
+  public setActiveHudLayout(id: HudLayoutId): void {
+    const next = cloneLayoutConfig(this.data.controls.hudLayout);
+    next.activeId = id;
+    this.updateControls({ hudLayout: next });
+  }
+
+  public saveCustomHudLayout(slotId: HudCustomSlotId, profile: HudLayoutProfile, activate = true): void {
+    const next = cloneLayoutConfig(this.data.controls.hudLayout);
+    next.customSlots[slotId] = normalizeLayoutProfile(slotId, { ...profile, id: slotId, updatedAtMs: Date.now() });
+    if (activate) next.activeId = slotId;
+    this.updateControls({ hudLayout: next });
   }
 
   public updateAudio(patch: Partial<AudioSettings>): void {

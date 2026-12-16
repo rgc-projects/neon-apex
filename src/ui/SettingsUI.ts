@@ -12,6 +12,7 @@ import {
   SteeringAssistMode,
   SteerMode,
 } from '../settings/SettingsManager';
+import type { HudLayoutId } from '../settings/TouchHudLayout';
 import { CameraMode } from '../types';
 
 import { closeSaveTab, renderSaveTab } from './components/SaveTab';
@@ -23,6 +24,7 @@ export interface SettingsUICallbacks {
   getTouchEnabled: () => boolean;
   onMuteToggle: (muted: boolean) => void;
   getMuted: () => boolean;
+  onOpenHudLayoutEditor?: (slot?: HudLayoutId) => void;
   onNotify?: (msg: string) => void;
   onAnyInteract?: () => void;
 }
@@ -419,6 +421,40 @@ export class SettingsUI {
           ${this.switchHtml('sw-auto-gas', c.autoThrottle)}
         </div>
 
+        <div class="set-row hud-layout-settings-card">
+          <div class="hud-layout-settings-head">
+            <div class="set-row-info">
+              <span class="set-row-title">${t('optHudLayout')}</span>
+              <span class="set-row-desc">${t('optHudLayoutDesc')}</span>
+            </div>
+            <button type="button" id="btn-open-hud-editor" class="set-auto-btn">${t('btnOpenHudEditor')}</button>
+          </div>
+          <div class="hud-layout-preset-pills" data-seg="hudLayoutPreset">
+            ${(
+              [
+                { value: 'classic', label: t('hudLayoutClassic') },
+                { value: 'manual_pro', label: t('hudLayoutManualPro') },
+                { value: 'claw_4f', label: t('hudLayoutClaw4f') },
+                { value: 'custom_1', label: c.hudLayout?.customSlots?.custom_1?.name || t('hudLayoutCustom1') },
+                { value: 'custom_2', label: c.hudLayout?.customSlots?.custom_2?.name || t('hudLayoutCustom2') },
+              ] as { value: HudLayoutId; label: string }[]
+            )
+              .map(
+                (o) =>
+                  `<button type="button" class="seg-btn ${(c.hudLayout?.activeId ?? 'classic') === o.value ? 'active' : ''}" data-val="${o.value}">${o.label}</button>`
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div class="set-row set-row-inline">
+          <div class="set-row-info">
+            <span class="set-row-title">${t('optShowGhost')}</span>
+            <span class="set-row-desc">${t('optShowGhostDesc')}</span>
+          </div>
+          ${this.switchHtml('sw-show-ghost', c.showGhost ?? true)}
+        </div>
+
         <div class="set-row set-row-inline">
           <div class="set-row-info">
             <span class="set-row-title">${t('optTouchForce')}</span>
@@ -474,6 +510,33 @@ export class SettingsUI {
       this.callbacks.onAnyInteract?.();
       settingsManager.updateControls({ autoThrottle: !settingsManager.settings.controls.autoThrottle });
     });
+    this.bodyEl.querySelector('#btn-open-hud-editor')?.addEventListener('click', () => {
+      this.callbacks.onAnyInteract?.();
+      this.close();
+      this.callbacks.onOpenHudLayoutEditor?.();
+    });
+    this.bindSeg('hudLayoutPreset', (v) => {
+      const id = v as HudLayoutId;
+      if ((id === 'custom_1' || id === 'custom_2') && !settingsManager.settings.controls.hudLayout.customSlots[id]) {
+        this.close();
+        this.callbacks.onOpenHudLayoutEditor?.(id);
+        return;
+      }
+      settingsManager.setActiveHudLayout(id);
+      const labels: Record<HudLayoutId, string> = {
+        classic: t('hudLayoutClassic'),
+        manual_pro: t('hudLayoutManualPro'),
+        claw_4f: t('hudLayoutClaw4f'),
+        custom_1: settingsManager.settings.controls.hudLayout.customSlots.custom_1?.name || t('hudLayoutCustom1'),
+        custom_2: settingsManager.settings.controls.hudLayout.customSlots.custom_2?.name || t('hudLayoutCustom2'),
+      };
+      this.callbacks.onNotify?.(t('hudEdPresetApplied', { name: labels[id] }));
+    });
+    this.bodyEl.querySelector('#sw-show-ghost')?.addEventListener('click', () => {
+      this.callbacks.onAnyInteract?.();
+      settingsManager.updateControls({ showGhost: !(settingsManager.settings.controls.showGhost ?? true) });
+    });
+
     this.bodyEl.querySelector('#sw-touch-force')?.addEventListener('click', () => {
       this.callbacks.onAnyInteract?.();
       this.callbacks.onTouchEnabledChange(!this.callbacks.getTouchEnabled());

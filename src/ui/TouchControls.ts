@@ -1,6 +1,14 @@
 import { i18n, t } from '../i18n/i18n';
 import { nativeBridge } from '../platform/NativeBridge';
 import { ControlSettings, settingsManager, SteerMode } from '../settings/SettingsManager';
+import {
+  createDefaultHudLayoutConfig,
+  HudLayoutConfig,
+  HudLayoutProfile,
+  placementToRect,
+  readViewportMetrics,
+  resolveActiveHudLayout,
+} from '../settings/TouchHudLayout';
 import { InputState, RacerHUDTelemetry } from '../types';
 import { clamp } from '../utils/math';
 
@@ -49,6 +57,7 @@ export class TouchControls {
   private readonly autoGasBtn = document.getElementById('btn-hud-autogas')!;
   private readonly tiltBtn = document.getElementById('btn-hud-tilt')!;
   private readonly fullscreenBtn = document.getElementById('btn-hud-fullscreen')!;
+  private readonly hudRightTools = document.querySelector<HTMLElement>('.hud-right-tools');
 
   public enabled = false;
   public steerMode: SteerMode = 'joystick';
@@ -56,6 +65,17 @@ export class TouchControls {
   public tiltEnabled = false;
   public steerSensitivity = 1.0;
   public hapticsEnabled = true;
+
+  private activeLayoutConfig: HudLayoutConfig = createDefaultHudLayoutConfig();
+  private customLayoutOverride: HudLayoutProfile | null = null;
+  private activeGlobalScale = 1.0;
+  private activeGlobalOpacity = 0.92;
+  private readonly activeHitPads: Record<RightActionKey, number> = {
+    drift: 34,
+    nitro: 34,
+    brake: 34,
+    gas: 34,
+  };
 
   // Dynamic floating analog joystick state
   private steerTouchId: number | null = null;
@@ -201,6 +221,8 @@ export class TouchControls {
       if (document.hidden) this.resetAllInputs();
     });
     window.addEventListener('blur', () => this.resetAllInputs());
+    window.addEventListener('resize', () => this.applyHudLayout());
+    window.addEventListener('orientationchange', () => this.applyHudLayout());
 
     // Apply initial saved control settings
     this.applySettings(settingsManager.settings.controls, true);
@@ -216,6 +238,9 @@ export class TouchControls {
     this.autoThrottle = ctrl.autoThrottle;
     this.steerSensitivity = clamp(ctrl.steerSensitivity, 0.7, 1.4);
     this.hapticsEnabled = ctrl.haptics;
+    this.activeGlobalScale = ctrl.buttonScale;
+    this.activeGlobalOpacity = ctrl.buttonOpacity;
+    this.activeLayoutConfig = ctrl.hudLayout;
 
     // Visual scale & opacity applied smoothly via CSS custom properties
     this.container.style.setProperty('--touch-scale', ctrl.buttonScale.toFixed(2));
@@ -240,6 +265,149 @@ export class TouchControls {
     this.syncSteerModeUI();
     this.syncAutoGasUI();
     this.syncTiltUI();
+    this.applyHudLayout();
+  }
+
+  public setLayoutPreviewOverride(
+    profile: HudLayoutProfile | null,
+    overrideModes?: { steerMode: SteerMode; autoThrottle: boolean }
+  ): void {
+    this.customLayoutOverride = profile;
+    if (overrideModes) {
+      this.autoThrottle = overrideModes.autoThrottle;
+      this.steerMode = overrideModes.steerMode;
+      if (overrideModes.steerMode === 'tilt') {
+        void this.enableTiltMode(true);
+      } else {
+        this.disableTiltListener();
+      }
+      this.syncSteerModeUI();
+      this.syncAutoGasUI();
+      this.syncTiltUI();
+    } else if (!profile) {
+      this.applySettings(settingsManager.settings.controls, true);
+      return;
+    }
+    this.applyHudLayout();
+  }
+
+  private clearCustomInlineStyles(): void {
+    this.container.classList.remove('custom-layout');
+    document.body.classList.remove('hud-custom-layout');
+    this.activeHitPads.drift = 34;
+    this.activeHitPads.nitro = 34;
+    this.activeHitPads.brake = 34;
+    this.activeHitPads.gas = 34;
+
+    const resetEls: HTMLElement[] = [
+      this.joystickZone,
+      this.joystickBase,
+      this.steerButtonsWrap,
+      this.steerLeftBtn,
+      this.steerRightBtn,
+      this.driftBtn,
+      this.nitroBtn,
+      this.brakeBtn,
+      this.gasBtn,
+    ];
+    for (const el of resetEls) {
+      el.style.left = '';
+      el.style.top = '';
+      el.style.width = '';
+      el.style.height = '';
+      el.style.opacity = '';
+      el.style.gap = '';
+      el.style.removeProperty('--hit-pad');
+    }
+    if (this.hudRightTools) {
+      this.hudRightTools.classList.remove('custom-placed');
+      this.hudRightTools.style.left = '';
+      this.hudRightTools.style.top = '';
+      this.hudRightTools.style.opacity = '';
+      this.hudRightTools.style.transform = '';
+    }
+  }
+
+  public applyHudLayout(): void {
+    const profile = this.customLayoutOverride ?? resolveActiveHudLayout(this.activeLayoutConfig);
+    const useNativeClassic = !this.customLayoutOverride && this.activeLayoutConfig.activeId === 'classic';
+    if (!this.enabled || useNativeClassic) {
+      this.clearCustomInlineStyles();
+      return;
+    }
+
+    this.container.classList.add('custom-layout');
+    document.body.classList.add('hud-custom-layout');
+
+    const vp = readViewportMetrics();
+    const opacityRatio = clamp(this.activeGlobalOpacity / 0.92, 0.5, 1.15);
+
+    const applyActionBtn = (key: RightActionKey, el: HTMLElement) => {
+      const p = profile.controls[key];
+      const rect = placementToRect(key, p, vp, this.activeGlobalScale);
+      el.style.left = `${rect.left}px`;
+      el.style.top = `${rect.top}px`;
+      el.style.width = `${rect.width}px`;
+      el.style.height = `${rect.height}px`;
+      el.style.opacity = clamp(p.opacity * opacityRatio, 0.3, 1).toFixed(2);
+      el.style.setProperty('--hit-pad', `${p.hitPad}px`);
+      this.activeHitPads[key] = p.hitPad;
+    };
+
+    applyActionBtn('drift', this.driftBtn);
+    applyActionBtn('nitro', this.nitroBtn);
+    applyActionBtn('brake', this.brakeBtn);
+    applyActionBtn('gas', this.gasBtn);
+
+    // Left steering buttons (with user-tuned gap)
+    const steerP = profile.controls.steerButtons;
+    const steerRect = placementToRect('steerButtons', steerP, vp, this.activeGlobalScale);
+    const scaledGap = Math.max(4, Math.round((steerP.gapPx ?? 14) * steerP.scale * this.activeGlobalScale));
+    const singleW = Math.max(48, Math.floor((steerRect.width - scaledGap) / 2));
+    this.steerButtonsWrap.style.left = `${steerRect.left}px`;
+    this.steerButtonsWrap.style.top = `${steerRect.top}px`;
+    this.steerButtonsWrap.style.width = `${singleW * 2 + scaledGap}px`;
+    this.steerButtonsWrap.style.height = `${steerRect.height}px`;
+    this.steerButtonsWrap.style.gap = `${scaledGap}px`;
+    this.steerButtonsWrap.style.opacity = clamp(steerP.opacity * opacityRatio, 0.3, 1).toFixed(2);
+    this.steerButtonsWrap.style.setProperty('--hit-pad', `${steerP.hitPad}px`);
+    this.steerLeftBtn.style.width = `${singleW}px`;
+    this.steerLeftBtn.style.height = `${steerRect.height}px`;
+    this.steerRightBtn.style.width = `${singleW}px`;
+    this.steerRightBtn.style.height = `${steerRect.height}px`;
+
+    // Left joystick / tilt-drift pad: size touch zone generously around placed joystick without colliding with top-left Claw buttons
+    const joyP = profile.controls.joystick;
+    const joyRect = placementToRect('joystick', joyP, vp, this.activeGlobalScale);
+    const zonePad = Math.max(32, joyP.hitPad + 24);
+    const zoneLeft = Math.max(0, joyRect.left - zonePad);
+    const zoneTop = Math.max(0, joyRect.top - zonePad);
+    const zoneW = Math.min(vp.width - zoneLeft, joyRect.width + zonePad * 2);
+    const zoneH = Math.min(vp.height - zoneTop, joyRect.height + zonePad * 2);
+    this.joystickZone.style.left = `${zoneLeft}px`;
+    this.joystickZone.style.top = `${zoneTop}px`;
+    this.joystickZone.style.width = `${zoneW}px`;
+    this.joystickZone.style.height = `${zoneH}px`;
+    this.joystickZone.style.opacity = clamp(joyP.opacity * opacityRatio, 0.3, 1).toFixed(2);
+    this.joystickBase.style.left = `${joyRect.left - zoneLeft}px`;
+    this.joystickBase.style.top = `${joyRect.top - zoneTop}px`;
+    this.joystickBase.style.width = `${joyRect.width}px`;
+    this.joystickBase.style.height = `${joyRect.height}px`;
+
+    // Top quick tools bar (pause is always kept accessible)
+    if (this.hudRightTools) {
+      const topP = profile.controls.topTools;
+      const measured = {
+        width: this.hudRightTools.offsetWidth || 260,
+        height: this.hudRightTools.offsetHeight || 34,
+      };
+      const topRect = placementToRect('topTools', topP, vp, 1, measured);
+      this.hudRightTools.classList.add('custom-placed');
+      this.hudRightTools.style.left = `${topRect.left}px`;
+      this.hudRightTools.style.top = `${topRect.top}px`;
+      this.hudRightTools.style.opacity = clamp(topP.opacity, 0.45, 1).toFixed(2);
+      this.hudRightTools.style.transform = topP.scale === 1 ? '' : `scale(${topP.scale.toFixed(2)})`;
+    }
   }
 
   private syncSteerModeUI(): void {
@@ -265,6 +433,7 @@ export class TouchControls {
     this.syncSteerModeUI();
     this.syncAutoGasUI();
     this.syncTiltUI();
+    this.applyHudLayout();
     this.onToggleChange?.(enabled);
   }
 
@@ -826,7 +995,7 @@ export class TouchControls {
   private bindSlideRightActionArc(): void {
     const actionKeys: RightActionKey[] = ['drift', 'nitro', 'brake', 'gas'];
 
-    const resolveActionAt = (clientX: number, clientY: number, slopPx = 34): RightActionKey | null => {
+    const resolveActionAt = (clientX: number, clientY: number, slopOverride?: number): RightActionKey | null => {
       let bestKey: RightActionKey | null = null;
       let bestDist = Infinity;
 
@@ -839,6 +1008,7 @@ export class TouchControls {
         const cy = rect.top + rect.height * 0.5;
         const radius = Math.max(rect.width, rect.height) * 0.5;
         const dist = Math.hypot(clientX - cx, clientY - cy);
+        const slopPx = slopOverride !== undefined ? Math.min(slopOverride, this.activeHitPads[key]) : this.activeHitPads[key];
         if (dist <= radius + slopPx && dist - radius < bestDist) {
           bestDist = dist - radius;
           bestKey = key;
@@ -938,7 +1108,7 @@ export class TouchControls {
         this.onAnyInteract?.();
         for (let i = 0; i < e.changedTouches.length; i++) {
           const touch = e.changedTouches[i];
-          const hit = resolveActionAt(touch.clientX, touch.clientY, 34);
+          const hit = resolveActionAt(touch.clientX, touch.clientY);
           if (hit) {
             activateKey(`t:${touch.identifier}`, hit, false);
           }

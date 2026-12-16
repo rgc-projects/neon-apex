@@ -20,6 +20,11 @@ import { bindCosmeticManager, cosmeticManager } from './CosmeticManager';
 import { bindPerformanceManager, performanceManager } from './PerformanceManager';
 import { bindBuilds, buildKey } from './SavedBuilds';
 import { ALL_CAR_IDS } from './VehicleVisualLoadout';
+import {
+  HUD_CUSTOM_SLOT_IDS,
+  normalizeHudLayoutConfig,
+  type HudLayoutConfig,
+} from '../settings/TouchHudLayout';
 import { newWriter, ProfileSlots, type LocalState } from './ProfileSlots';
 
 export let liveProfile: ProfileRepository | undefined;
@@ -83,6 +88,31 @@ export class ProfileRepository implements StorageLike {
       changed = true;
     }
     return !changed || this.commit({ ...this.state, profile: normalizeProfile(profile) }, 'preferences');
+  }
+  updateHudLayout(rawConfig: HudLayoutConfig) {
+    if (this.draft) return false;
+    const cfg = normalizeHudLayoutConfig(rawConfig);
+    const profile = this.snapshot();
+    const cur = profile.hudLayouts ?? {};
+    let changed = false;
+    if (cur.active?.value !== cfg.activeId) {
+      cur.active = { value: cfg.activeId, clock: (cur.active?.clock ?? 0) + 1, writer: this.state.writer };
+      changed = true;
+    }
+    for (const slotId of HUD_CUSTOM_SLOT_IDS) {
+      const nextSlot = cfg.customSlots[slotId];
+      if (!nextSlot) continue;
+      const oldReg = cur.slots?.[slotId];
+      if (oldReg && same(oldReg.value, nextSlot)) continue;
+      cur.slots = {
+        ...(cur.slots ?? {}),
+        [slotId]: { value: nextSlot, clock: (oldReg?.clock ?? 0) + 1, writer: this.state.writer },
+      };
+      changed = true;
+    }
+    if (!changed) return true;
+    profile.hudLayouts = cur;
+    return this.commit({ ...this.state, profile: normalizeProfile(profile) }, 'build');
   }
   favoriteRoutes() {
     return Object.entries(this.state.profile.favorites).filter(([, r]) => r.value).map(([id]) => id);

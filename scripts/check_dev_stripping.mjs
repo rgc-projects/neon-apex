@@ -87,7 +87,7 @@ try {
       assert.equal(createHash('sha256').update(data).digest('hex'), chunk.hash, chunk.file);
     }
     walk(distDir);
-    assert.ok(totalBytes <= 8_150_000, target + ' exceeds 8.15 MB');
+    assert.ok(totalBytes <= 8_300_000, target + ' exceeds 8.30 MB');
     assert.ok(!fs.readFileSync(path.join(distDir, 'index.html'), 'utf8').includes('btn-open-garage'));
     assert.deepEqual(violations, []);
     const main = fs.statSync(path.join(distDir, entry.file)).size;

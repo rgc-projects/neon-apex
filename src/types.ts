@@ -224,7 +224,7 @@ export interface RacerStanding {
 }
 
 export interface RaceSessionPolicy {
-  mode: 'official' | 'lab-test';
+  mode: 'official' | 'lab-test' | 'hud-preview';
   recordEligible: boolean;
   progressionEligible: boolean;
   ghostWriteEligible: boolean;

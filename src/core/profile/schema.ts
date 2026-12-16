@@ -1,6 +1,7 @@
 import type { CarId } from '../../progression/VehicleVisualLoadout';
 import type { TrophyTier } from '../../records/RecordsManager';
 import type { ControlSettings } from '../../settings/SettingsManager';
+import type { HudCustomSlotId, HudLayoutId, HudLayoutProfile } from '../../settings/TouchHudLayout';
 import type { Language } from '../../i18n/i18n';
 
 export type ByCar<T> = Partial<Record<CarId, T>>;
@@ -57,13 +58,18 @@ export interface NeonApexProfileV1 {
 
 export type Register<T> = { value: T; clock: number; writer: string };
 export type Portable = Pick<ControlSettings, 'steerMode' | 'steeringAssist' | 'speedAssist' | 'autoThrottle' |
-  'steerSensitivity' | 'defaultCamera' | 'aiDifficulty' | 'buttonScale' | 'buttonOpacity'> & { language: Language };
+  'steerSensitivity' | 'defaultCamera' | 'aiDifficulty' | 'buttonScale' | 'buttonOpacity' | 'showGhost'> & { language: Language };
+export interface HudLayoutsProfileV2 {
+  active?: Register<HudLayoutId>;
+  slots?: Partial<Record<HudCustomSlotId, Register<HudLayoutProfile>>>;
+}
 export interface NeonApexProfileV2 extends Omit<NeonApexProfileV1, 'schemaVersion'> {
   schemaVersion: 2;
   prefs: { [K in keyof Portable]?: Register<Portable[K]> };
   favorites: Record<string, Register<boolean>>;
   masteryDelta: ByCar<Record<string, Mastery>>;
   shop: { freeCars: CarId[]; paidCars: ByCar<[number, number]>; veteranGrantV1: boolean };
+  hudLayouts?: HudLayoutsProfileV2;
 }
 
 export function check(condition: unknown, reason = 'corrupt'): asserts condition {
