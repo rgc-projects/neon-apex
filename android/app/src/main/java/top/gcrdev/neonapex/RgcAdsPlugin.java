@@ -64,12 +64,11 @@ public class RgcAdsPlugin extends Plugin {
                 .withMediaId(positiveId(BuildConfig.TAPADN_MEDIA_ID))
                 .withMediaName(BuildConfig.TAPADN_MEDIA_NAME)
                 .withMediaKey(BuildConfig.TAPADN_MEDIA_KEY)
-                .withMediaVersion(BuildConfig.VERSION_NAME)
-                .enableDebug(BuildConfig.DEBUG)
+                .enableDebug(true)
                 .withCustomController(new TapAdCustomController() {
                     @Override public boolean isCanUseLocation() { return false; }
                     @Override public boolean isCanUsePhoneState() { return false; }
-                    @Override public boolean isCanUseWifiState() { return false; }
+                    @Override public boolean isCanUseWifiState() { return true; }
                     @Override public boolean isCanUsePhoneMacAddress() { return false; }
                     @Override public boolean isCanUseBssid() { return false; }
                     @Override public boolean isCanUseSsid() { return false; }
@@ -80,7 +79,8 @@ public class RgcAdsPlugin extends Plugin {
                     @Override public boolean isCanUseOaid() { return true; }
                     @Override public boolean isCanCollectOaid() { return true; }
                 });
-            if (!BuildConfig.TAPSDK_CLIENT_ID.isEmpty()) builder.withTapClientId(BuildConfig.TAPSDK_CLIENT_ID);
+            Log.i("RgcAds", "Initializing TapAdSdk mediaId=" + positiveId(BuildConfig.TAPADN_MEDIA_ID)
+                + " mediaName=" + BuildConfig.TAPADN_MEDIA_NAME);
             TapAdSdk.init(activity.getApplicationContext(), builder.build());
         }
         if (adNative == null) adNative = TapAdManager.get().createAdNative(activity);
@@ -132,13 +132,19 @@ public class RgcAdsPlugin extends Plugin {
             dispose(cachedAd);
             cachedAd = null;
             ensureInitialized(activity);
-            AdRequest.Builder builder = new AdRequest.Builder().withSpaceId(space)
+            String rawUser = call.getString("userId", "");
+            String user = rawUser == null ? "" : rawUser.trim();
+            if (user.isEmpty()) user = "neon_apex_player";
+            String rawScene = call.getString("scene", "");
+            String scene = rawScene == null ? "" : rawScene.trim();
+            String extra1 = scene.isEmpty() ? "{}" : "{\"scene\":\"" + scene.replace("\"", "") + "\"}";
+            AdRequest.Builder builder = new AdRequest.Builder()
+                .withSpaceId(space)
                 .withRewardName(call.getString("rewardName", "CR"))
-                .withRewardAmount(call.getInt("rewardAmount", 600));
-            String user = call.getString("userId", "");
-            String scene = call.getString("scene", "");
-            if (!user.isEmpty()) builder.withUserId(user);
-            if (!scene.isEmpty()) builder.withExtra1(scene);
+                .withRewardAmount(call.getInt("rewardAmount", 600))
+                .withUserId(user)
+                .withExtra1(extra1);
+            Log.i("RgcAds", "Loading rewarded video space=" + space + " user=" + user + " extra1=" + extra1);
             loading = new Load(space);
             if (!show) loading.waiters.add(call);
             ui.postDelayed(loading.timeout, 12_000);
