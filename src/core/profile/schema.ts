@@ -1,5 +1,7 @@
 import type { CarId } from '../../progression/VehicleVisualLoadout';
 import type { TrophyTier } from '../../records/RecordsManager';
+import type { ControlSettings } from '../../settings/SettingsManager';
+import type { Language } from '../../i18n/i18n';
 
 export type ByCar<T> = Partial<Record<CarId, T>>;
 export type Stamp = { updatedAtMs: number; writer: string; seq: number };
@@ -51,6 +53,17 @@ export interface NeonApexProfileV1 {
   trophies: Record<string, Trophy>;
   routeTrophies: Record<string, NonNullable<TrophyTier>>;
   mastery: ByCar<Mastery>;
+}
+
+export type Register<T> = { value: T; clock: number; writer: string };
+export type Portable = Pick<ControlSettings, 'steerMode' | 'steeringAssist' | 'speedAssist' | 'autoThrottle' |
+  'steerSensitivity' | 'defaultCamera' | 'aiDifficulty' | 'buttonScale' | 'buttonOpacity'> & { language: Language };
+export interface NeonApexProfileV2 extends Omit<NeonApexProfileV1, 'schemaVersion'> {
+  schemaVersion: 2;
+  prefs: { [K in keyof Portable]?: Register<Portable[K]> };
+  favorites: Record<string, Register<boolean>>;
+  masteryDelta: ByCar<Record<string, Mastery>>;
+  shop: { freeCars: CarId[]; paidCars: ByCar<[number, number]>; veteranGrantV1: boolean };
 }
 
 export function check(condition: unknown, reason = 'corrupt'): asserts condition {

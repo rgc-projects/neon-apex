@@ -4,6 +4,7 @@ import { computeSaveChecksum } from '@rgc/game-kit/core';
 import { createGameSdk } from '@rgc/game-kit/sdk';
 import {
   legacyKeys,
+  totalMastery,
   migrateLegacyToProfile,
   mergeProfiles,
   normalizeProfile,
@@ -13,6 +14,9 @@ import {
   unpackPair,
 } from '../src/core/profile';
 import { ProfileRepository } from '../src/progression/ProfileRepository';
+import { bindPortablePreferences } from '../src/settings/PortablePreferences';
+import { settingsManager } from '../src/settings/SettingsManager';
+import { i18n } from '../src/i18n/i18n';
 import { currencyManager, ECONOMY_STORAGE_KEY } from '../src/progression/CurrencyManager';
 import {
   cosmeticManager,
@@ -120,6 +124,8 @@ v3.submitRouteResult(input);
 mem.put(STORAGE_KEY_V3, { ...v3.getStoreSnapshot(), migratedFromV1: false, migratedFromV2: false });
 const original = new Map(mem.values);
 const migrated = migrateLegacyToProfile(mem);
+assert.equal(migrated.schemaVersion, 2);
+assert.deepEqual(migrated.shop, { veteranGrantV1: true, freeCars: ALL_CAR_IDS, paidCars: {} });
 assert.deepEqual(mem.reads, new Set(legacyKeys));
 assert.equal(mem.reads.size, 14);
 assert.deepEqual(migrated, migrateLegacyToProfile(mem));
@@ -173,7 +179,16 @@ for (const route of getAllRoutes())
 mem.put(STORAGE_KEY_V3, stress.getStoreSnapshot());
 const full = migrateLegacyToProfile(mem);
 assert.equal(Object.keys(full.entries).length, 63);
-const code = encodeLegacyBackupCode(full);
+const { prefs, favorites, shop, masteryDelta, ...legacy } = full;
+const v1 = { ...legacy, schemaVersion: 1 as const };
+const code = encodeLegacyBackupCode(v1);
+const oldDisk = new Memory();
+const data = { schemaVersion: 1, profile: v1, writer: 'old', runs: ['r1'] };
+oldDisk.put(repository.slots.primary, { data, checksum: computeSaveChecksum(JSON.stringify(data)) });
+const upgraded = new ProfileRepository(oldDisk);
+assert.deepEqual(upgraded.snapshot(), full);
+assert.equal(JSON.parse(oldDisk.getItem(upgraded.slots.backup)!).data.profile.schemaVersion, 2);
+assert.equal(upgraded.settle('r1', () => 'duplicate'), null);
 assert.match(code, /^NAP1:[a-zA-Z0-9_-]+\.[a-f0-9]{4}$/);
 assert.deepEqual(await decodeProfileBackupCode(code), { ok: true, profile: full });
 assert.deepEqual(await decodeProfileBackupCode(code.replace('NAP1:', 'NAP3:')), { ok: false, reason: 'version' });
@@ -184,7 +199,7 @@ assert.deepEqual(await decodeProfileBackupCode(code.slice(0, 5) + 'x' + code.sli
 });
 assert.throws(() => normalizeProfile({ ...full, wallet: { ...full.wallet, credits: -1 } }));
 assert.throws(() => normalizeProfile({ ...full, ownedByCar: { [id]: ['engine:fake'] } }));
-assert.throws(() => normalizeProfile({ ...full, schemaVersion: 2 }));
+assert.throws(() => normalizeProfile({ ...full, schemaVersion: 3 }));
 console.log(
   '[PASS] 63 PB combinations, NAP1 CRC, version, validation and Unicode round trip:',
   Buffer.byteLength(JSON.stringify(full)),
@@ -247,7 +262,8 @@ const A = a.snapshot(),
 assert.deepEqual(merged.ownedByCar[id], ['rimStyle:forged-5', 'spoiler:gt-carbon']);
 assert.equal(merged.entries[makeRecordKey(key)][4][1]?.[0], 24);
 assert.equal(merged.entries[makeRecordKey(key)][1], 'gold');
-assert.equal(merged.mastery[id]?.[2], 1);
+assert.equal(merged.mastery[id], undefined);
+assert.deepEqual(totalMastery(merged, id)?.slice(1), [2, 1, 200, 400]);
 assert.equal(merged.wallet.credits, 8000 + payA.totalCr + payB.totalCr - 1500 - 4200 - 2600);
 assert.deepEqual(mergeProfiles(A, merged), merged);
 assert.deepEqual(mergeProfiles(B, A), merged);
@@ -308,21 +324,34 @@ console.log(
   '[PASS] two-slot rollback, atomic settlements, duplicate races, first clears, concurrent purchases, debt recovery'
 );
 
-for (let i = 1; i <= 1000; i++) {
-  const left = { ...A, mastery: { [id]: [i * 31, i, i % 2, i * 17, i * 5] } };
-  const right = { ...B, mastery: { [id]: [i * 7, i * 2, i, i * 2, i * 16] } };
+for (let i = 1; i <= 1024; i++) {
+  const reg = (value, writer, clock = i) => ({ clock, writer, value });
+  const left = { ...A, mastery: { [id]: [i * 31, i, i % 2, i * 17, i * 5] },
+    prefs: { language: reg('en', 'a'), buttonScale: reg(1.1, 'a') }, favorites: { track: reg(true, 'a') } };
+  const right = { ...B, mastery: { [id]: [i * 7, i * 2, i, i * 2, i * 16] },
+    prefs: { language: reg('zh', 'a'), buttonScale: reg(.9, 'b') }, favorites: { track: reg(false, 'b') } };
+  const third = { ...A, shop, favorites: { track: reg(true, 'z', i - 1) },
+    masteryDelta: { [id]: { other: [i, i, 0, 0, i] } } };
   const union = mergeProfiles(left, right);
   assert.deepEqual(mergeProfiles(right, left), union);
   assert.deepEqual(mergeProfiles(union, union), union);
   assert.deepEqual(union.ownedByCar[id], merged.ownedByCar[id]);
+  const all = mergeProfiles(union, third);
+  assert.deepEqual(all, mergeProfiles(left, mergeProfiles(right, third)));
+  assert.equal(all.prefs.language.value, 'zh');
+  assert.equal(all.prefs.buttonScale.value, .9);
+  assert.equal(all.favorites.track.value, false);
+  assert.deepEqual(all.shop, shop);
+  assert.equal(totalMastery(all, id)[1], 3 * i + 2);
 }
-console.log('[PASS] 1000 deterministic, commutative and idempotent merge cases');
+console.log('[PASS] 1024 deterministic, associative, commutative and idempotent V2 merge cases');
 
 // P0 supports the released offline SDK. Exercise the rebuilt workspace SDK until its next tag ships.
 const kit = existsSync('../rgc-game-kit/dist/sdk/index.js')
   ? await import('../../rgc-game-kit/dist/sdk/index.js')
   : { createGameSdk };
 let pushed: unknown;
+let cloudData = B;
 const cloud = {
   id: 'local',
   save: {
@@ -332,9 +361,9 @@ const cloud = {
       envelope: {
         gameId: 'neon-apex',
         slot: 'main',
-        schemaVersion: 1,
-        payload: B,
-        checksum: computeSaveChecksum(JSON.stringify(B)),
+        schemaVersion: cloudData.schemaVersion,
+        payload: cloudData,
+        checksum: computeSaveChecksum(JSON.stringify(cloudData)),
         progressScore: 0,
         updatedAtMs: 1,
       },
@@ -352,6 +381,68 @@ if ('supportsMerge' in sdk.storage.createCloudSync({})) {
   assert.deepEqual(a.snapshot(), merged);
   assert.deepEqual(pushed.payload, merged);
   assert.equal(pushed.revision, 'r4');
+  cloudData = v1;
+  const fresh = new ProfileRepository(new Memory());
+  assert.equal(fresh.snapshot().shop.veteranGrantV1, false);
+  assert.ok(await fresh.createCloudSync(sdk.storage).pullAndMerge());
+  assert.deepEqual(fresh.snapshot(), full);
+  assert.equal(pushed.schemaVersion, 2);
+  assert.deepEqual(pushed.payload, full);
+  assert.equal(pushed.checksum, computeSaveChecksum(JSON.stringify(full)));
+  const portableDisk = new Memory();
+  portableDisk.put('neon_apex_favorite_tracks', ['neo-tokyo', 'hyperion-bay:reverse']);
+  portableDisk.put('neon_apex_settings_v3', { controls: { speedAssist: true, haptics: true }, audio: {}, graphics: {} });
+  const portable = new ProfileRepository(portableDisk);
+  portable.bind();
+  assert.deepEqual(portable.favoriteRoutes(), ['hyperion-bay:reverse', 'neo-tokyo:forward']);
+  assert.ok(portable.setFavorite('neo-tokyo:forward', false));
+  assert.deepEqual(new ProfileRepository(portableDisk).favoriteRoutes(), ['hyperion-bay:reverse']);
+  const doc = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { documentElement: {}, querySelectorAll: () => [] } });
+  const off = bindPortablePreferences(portable);
+  try {
+    assert.equal(settingsManager.settings.controls.speedAssist, true);
+    const remote = portable.snapshot();
+    const reg = value => ({ value, clock: 5, writer: 'other' });
+    remote.prefs = {
+      language: reg('zh'), steerMode: reg('tilt'), steeringAssist: reg('sport'), speedAssist: reg(false),
+      autoThrottle: reg(false), steerSensitivity: reg(1.2), defaultCamera: reg('HOOD'), aiDifficulty: reg('apex'),
+      buttonOpacity: reg(.7), buttonScale: reg(.95),
+    };
+    cloudData = normalizeProfile(remote);
+    pushed = null;
+    const sync = portable.createCloudSync(sdk.storage);
+    assert.ok(await sync.pullAndMerge());
+    assert.equal(pushed, null);
+    assert.equal(sync.getSnapshot().hasDirtyChanges, false);
+    assert.equal(i18n.lang, 'zh');
+    assert.equal(settingsManager.settings.controls.steerMode, 'joystick');
+    assert.equal(settingsManager.settings.controls.aiDifficulty, 'apex');
+    settingsManager.updateControls({ haptics: false });
+    settingsManager.updateAudio({ masterVolume: .5 });
+    settingsManager.updateGraphics({ brightness: 1.1 });
+    assert.equal(sync.getSnapshot().hasDirtyChanges, false);
+    settingsManager.updateControls({ buttonScale: 1.2 });
+    i18n.setLang('en');
+    const edited = portable.snapshot();
+    assert.equal(edited.prefs.buttonScale.clock, 6);
+    assert.equal(edited.prefs.language.clock, 6);
+    assert.equal(edited.prefs.steerMode.value, 'tilt');
+    assert.equal(sync.getSnapshot().hasDirtyChanges, true);
+    assert.doesNotMatch(JSON.stringify(edited), /graphics|audio|haptics|ghosts/);
+    assert.deepEqual(await decodeProfileBackupCode(await encodeProfileBackupCode(edited)), { ok: true, profile: edited });
+    const oversized = structuredClone(edited);
+    for (let i = 0; i < 4000; i++) oversized.favorites[`track${i}`] = reg(true);
+    cloudData = oversized;
+    assert.equal(await sync.pullAndMerge(), false);
+    assert.deepEqual(portable.snapshot(), edited);
+    assert.equal(pushed, null);
+  } finally {
+    off();
+    if (doc) Object.defineProperty(globalThis, 'document', doc);
+    else delete globalThis.document;
+  }
+  console.log('[PASS] portable restore, per-field edits, runtime-only tilt fallback, device isolation, favorites and 128 KiB cap');
   console.log('[PASS] SyncCoordinator uploads the canonical merged profile with the pulled revision');
 } else {
   assert.throws(() => a.createCloudSync(sdk.storage), /upgrade SDK/);

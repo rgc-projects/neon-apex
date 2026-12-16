@@ -10,7 +10,7 @@ import {
   MAX_CODE_LENGTH,
   same,
   type Baseline,
-  type NeonApexProfileV1 as Profile,
+  type NeonApexProfileV2 as Profile,
 } from '../../core/profile';
 import './save.css';
 

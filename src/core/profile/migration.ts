@@ -30,7 +30,8 @@ import {
   STORAGE_KEY_V3 as R3,
   type StorageLike,
 } from '../../records/RecordsManager';
-import { check, legacyStamp, uint, type ByCar, type NeonApexProfileV1 as Profile } from './schema';
+import { check, legacyStamp, uint, type ByCar, type NeonApexProfileV2 as Profile } from './schema';
+import { emptyShop, totalMastery } from './portable';
 import { createWallet } from './wallet';
 import { compactRecords, mergeRecords, projectRecords } from './records';
 import { normalizeProfile, packPair, unpackPair } from './profile';
@@ -108,7 +109,8 @@ export function migrateLegacyToProfile(storage: Reader): Profile {
   const credits = uint(economy.credits ?? 0) + grant;
   const wallet = createWallet(credits, Math.max(credits, uint(economy.lifetimeEarned ?? 0) + grant));
   const p: Profile = {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    prefs: {}, favorites: {}, masteryDelta: {}, shop: emptyShop(),
     wallet,
     unlocked,
     ownedByCar: {},
@@ -131,7 +133,8 @@ export function migrateLegacyToProfile(storage: Reader): Profile {
     if (rows.length)
       p.builds[id] = rows.map((b) => ({ name: b.name, ...legacyStamp, ...packPair(id, b.visual, b.mech) }));
   }
-  return normalizeProfile(p);
+  const existing = legacyKeys.some(key => source.get(key) != null);
+  return normalizeProfile(existing ? { ...p, schemaVersion: 1 } : p);
 }
 
 /** Read model only. These JSON strings never go back to the legacy keys. */
@@ -149,7 +152,7 @@ export function project(p: Profile): Map<string, string> {
       buildKey(id),
       JSON.stringify((p.builds[id] ?? []).map(({ name, livery, tune }) => ({ name, livery, tune })))
     );
-    const m = p.mastery[id];
+    const m = totalMastery(p, id);
     if (m)
       xp[id] = {
         carId: id,

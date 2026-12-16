@@ -5,6 +5,7 @@ import { i18n, t } from '../i18n/i18n';
 import { COSMETIC_PACKS, cosmeticManager } from '../progression/CosmeticManager';
 import { currencyManager, formatCredits } from '../progression/CurrencyManager';
 import { masteryManager } from '../progression/MasteryManager';
+import { liveProfile } from '../progression/ProfileRepository';
 import { computeCheckpointTs, computeRouteDistance } from '../race/RaceProgress';
 import { getAllRoutes, getTrackConfigById } from '../race/RaceRoute';
 import { recordsManager, trophyIcon } from '../records/RecordsManager';
@@ -51,8 +52,6 @@ interface RouteMeta {
   isDrift: boolean;
   isMega: boolean;
 }
-
-const FAV_STORAGE_KEY = 'neon_apex_favorite_tracks';
 
 export class MenuUI {
   private readonly root = document.getElementById('menu-overlay')!;
@@ -149,6 +148,10 @@ export class MenuUI {
 
   constructor(private readonly callbacks: MenuCallbacks) {
     this.loadFavorites();
+    liveProfile?.onRestore(() => {
+      this.loadFavorites();
+      this.refreshFavorites();
+    });
 
     // Pre-compute parent splines once for all 10 tracks (zero duplicate 60km spline work!)
     const splineCache = new Map<
@@ -521,38 +524,17 @@ export class MenuUI {
   }
 
   private loadFavorites(): void {
-    try {
-      const raw = localStorage.getItem(FAV_STORAGE_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        for (const id of parsed) {
-          if (typeof id === 'string') {
-            // Migrate bare trackId favorites seamlessly to forward route IDs
-            this.favorites.add(id.includes(':') ? id : `${id}:forward`);
-          }
-        }
-      }
-    } catch {
-      // Ignore storage errors
-    }
-  }
-
-  private saveFavorites(): void {
-    try {
-      localStorage.setItem(FAV_STORAGE_KEY, JSON.stringify(Array.from(this.favorites)));
-    } catch {
-      // Ignore storage errors
-    }
+    this.favorites.clear();
+    for (const id of liveProfile?.favoriteRoutes() ?? []) this.favorites.add(id);
   }
 
   private toggleFavorite(routeId: string): void {
-    if (this.favorites.has(routeId)) {
-      this.favorites.delete(routeId);
-    } else {
-      this.favorites.add(routeId);
-    }
-    this.saveFavorites();
+    if (!liveProfile?.setFavorite(routeId, !this.favorites.has(routeId))) return;
+    this.loadFavorites();
+    this.refreshFavorites();
+  }
+
+  private refreshFavorites() {
     this.renderTrackHub();
     if (!this.catalogModal.classList.contains('hidden')) {
       this.renderCatalogTabs();

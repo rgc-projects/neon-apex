@@ -6,7 +6,8 @@ import { STORAGE_KEY_V3 } from '../../records/RecordsManager';
 import { buildKey } from '../../progression/SavedBuilds';
 import { ALL_CAR_IDS, createDefaultLoadout } from '../../progression/VehicleVisualLoadout';
 import { createDefaultMechanicalLoadout } from '../../progression/VehicleMechanicalLoadout';
-import { check, same, type NeonApexProfileV1 as Profile, type Stamp, type Pair } from './schema';
+import { check, same, uint, type NeonApexProfileV2 as Profile, type Stamp, type Pair, type Mastery } from './schema';
+import { totalMastery } from './portable';
 import { normalizeProfile, packPair, buildName, deletionKey, unpackPair } from './profile';
 import { partPrice, reconcile } from './wallet';
 import { compactRecords } from './records';
@@ -16,7 +17,18 @@ export function applyWrites(current: Profile, writes: ReadonlyMap<string, string
   const p: Profile = JSON.parse(JSON.stringify(current));
   const parse = (key: string) => JSON.parse(writes.get(key) ?? 'null');
   if (writes.has(STORAGE_KEY_V3)) Object.assign(p, compactRecords(parse(STORAGE_KEY_V3)));
-  if (writes.has(MASTERY_STORAGE_KEY)) p.mastery = compactMastery(parse(MASTERY_STORAGE_KEY));
+  if (writes.has(MASTERY_STORAGE_KEY)) {
+    const next = compactMastery(parse(MASTERY_STORAGE_KEY));
+    for (const id of ALL_CAR_IDS) {
+      const m = next[id];
+      if (!m) continue;
+      const prior = totalMastery(current, id);
+      const change = m.map((n, i) => uint(n - (prior?.[i] ?? 0)));
+      if (!change.some(Boolean)) continue;
+      const writers = p.masteryDelta[id] ??= {};
+      writers[writer] = change.map((n, i) => n + (writers[writer]?.[i] ?? 0)) as Mastery;
+    }
+  }
   const data: EconomyStoreV1 | null = parse(ECONOMY_STORAGE_KEY);
   if (data) {
     const w = p.wallet;

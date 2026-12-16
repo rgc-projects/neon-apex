@@ -78,6 +78,7 @@ try {
     const modules = graph.chunks.flatMap(c => c.modules);
     assert.ok(modules.some(id => id.endsWith('/src/game/GameEngine.ts')), 'missing production graph');
     assert.deepEqual(modules.filter(id => /\/src\/dev\//i.test(id)), []);
+    assert.ok(!modules.some(id => id.endsWith('/src/ui/GarageUI.ts')), 'garage must stay DEV-only');
     const entry = graph.chunks.find(c => c.entry && c.modules.some(id => id.endsWith('/src/main.ts')));
     assert.ok(entry, 'missing game entry');
     for (const chunk of graph.chunks) {

@@ -1,6 +1,6 @@
 import type { TapSdkPlugin } from '@rgc/game-kit/adapter/capacitor';
 import type { KeyValueStorageLike, PlayerIdentity, RgcGameSdk } from '@rgc/game-kit/sdk';
-import { ProfileRepository } from './ProfileRepository';
+import { ProfileRepository, type SaveEvent } from './ProfileRepository';
 
 type Coordinator = ReturnType<ProfileRepository['createCloudSync']>;
 
@@ -15,6 +15,10 @@ export class TapCloudSession {
   private sync?: Coordinator;
   private unsubscribe?: () => void;
   private timer?: ReturnType<typeof setTimeout>;
+  private accountEpoch = 0;
+  private lastPull = -Infinity;
+  private deadlines = new Map<SaveEvent, number>();
+  private prefsLimit = Infinity;
   private readonly listeners = new Set<() => void>();
   private readonly offPause: () => void;
   private readonly offResume: () => void;
@@ -32,7 +36,7 @@ export class TapCloudSession {
     private storage: KeyValueStorageLike | null,
   ) {
     this.offPause = sdk.platform.onPause(() => void this.flush());
-    this.offResume = sdk.platform.onResume(() => void this.flush());
+    this.offResume = sdk.platform.onResume(() => void this.resume());
   }
 
   get isAvailable() { return !!this.plugin && this.sdk.platform.cloudProviderId === 'taptap-cloud'; }
@@ -50,93 +54,141 @@ export class TapCloudSession {
   private notify() { for (const listener of [...this.listeners]) listener(); }
 
   async start() {
-    if (!this.isAvailable || !this.repo.healthy) return false;
-    this.isConfigured = (await this.plugin!.isConfigured().catch(() => null))?.configured ?? false;
-    if (!this.isConfigured || this.disposed) return false;
+    if (!this.isAvailable || !this.repo.healthy || this.disposed || this.player || this.busy) return false;
+    const epoch = ++this.accountEpoch;
+    const configured = await this.plugin!.isConfigured().catch(() => null);
+    if (epoch !== this.accountEpoch || !configured?.configured) return false;
+    this.isConfigured = true;
     tapSession = this;
     return this.connect(false);
   }
   login() { return this.connect(true); }
   private connect(interactive: boolean) {
+    if (this.player || this.busy || this.disposed || !this.isConfigured) return Promise.resolve(false);
+    const epoch = ++this.accountEpoch;
+    const active = () => epoch === this.accountEpoch;
     return this.run(async () => {
-      if (this.player) return false;
       const player = await this.sdk.player.login({ interactive });
-      if (this.disposed || !player.isAuthorized || player.provider !== 'taptap') return false;
+      if (!active() || !player.isAuthorized || player.provider !== 'taptap') return false;
       const scope = await scopeFor(player.id);
-      if (this.disposed) return false;
+      if (!active()) return false;
       this.repo.switchTo(new ProfileRepository(this.storage, { scope, sdk: this.sdk.storage }), scope);
       this.player = player;
       this.expired = false;
-      this.sync = this.repo.createCloudSync(this.sdk.storage);
-      this.unsubscribe = this.sync.subscribe(() => {
-        this.notify();
-        if (!this.busy) this.schedule();
+      this.sync = this.repo.createCloudSync(this.sdk.storage, active);
+      const offEdit = this.repo.onEdit(kind => {
+        if (!active()) return;
+        const now = Date.now();
+        if (kind === 'preferences') this.prefsLimit = Math.min(this.prefsLimit, now + 15_000);
+        this.deadlines.set(kind, kind === 'preferences' ? Math.min(now + 5000, this.prefsLimit)
+          : now + (kind === 'build' ? 1500 : 800));
+        this.schedule();
       });
-      return this.sync.pullAndMerge();
+      const offStatus = this.sync.subscribe(() => { if (active()) this.notify(); });
+      this.unsubscribe = () => { offEdit(); offStatus(); };
+      return this.pull();
     });
   }
 
   private async run(action: () => Promise<boolean>) {
     if (!this.isConfigured || this.disposed || this.busy) return false;
+    const epoch = this.accountEpoch;
     this.busy = true;
     this.failed = false;
     this.notify();
     try {
       const ok = await action();
+      if (epoch !== this.accountEpoch) return false;
       if (this.snapshot?.status === 'auth-required') {
         this.expired = true;
         await this.disconnect();
       }
       return ok;
     } catch {
-      this.failed = true;
+      if (epoch === this.accountEpoch) this.failed = true;
       return false;
     } finally {
-      this.busy = false;
-      this.schedule();
-      this.notify();
+      if (epoch === this.accountEpoch) {
+        this.busy = false;
+        this.schedule();
+        this.notify();
+      }
     }
   }
 
-  /** Coalesce writes in one transaction, including checkout and race settlement. */
+  private resetDeadlines() {
+    clearTimeout(this.timer);
+    this.deadlines.clear();
+    this.prefsLimit = Infinity;
+  }
+  private pull(manual = false) {
+    this.resetDeadlines();
+    this.lastPull = Date.now();
+    return this.sync!.pullAndMerge({ manual });
+  }
+  async resume() {
+    if (!this.sync || Date.now() - Math.max(this.lastPull, this.snapshot!.lastSyncedAtMs) < 30_000) return false;
+    return this.run(() => this.pull());
+  }
   private schedule() {
     clearTimeout(this.timer);
     const snap = this.snapshot;
-    if (this.disposed || this.failed || !snap || snap.status === 'error' || !this.player) return;
-    if (!snap.hasDirtyChanges && snap.status !== 'pending') return;
-    const wait = Math.max(0, snap.nextAutoSyncAtMs - Date.now());
-    this.timer = setTimeout(() => void this.flush(), wait);
+    if (this.busy || this.disposed || !snap || !this.player) return;
+    const due = this.deadlines.size ? Math.min(...this.deadlines.values()) : 0;
+    if (!this.deadlines.size && (this.failed || snap.status === 'error' ||
+        (!snap.hasDirtyChanges && snap.status !== 'pending'))) return;
+    const epoch = this.accountEpoch;
+    this.timer = setTimeout(() => {
+      if (epoch === this.accountEpoch) void this.flush();
+    }, Math.max(0, Math.max(due, snap.nextAutoSyncAtMs) - Date.now()));
   }
   async flush() {
     const snap = this.snapshot;
     if (!snap || (!snap.hasDirtyChanges && snap.status !== 'pending') || snap.nextAutoSyncAtMs > Date.now()) return false;
-    return this.run(() => snap.initialPullCompleted ? this.sync!.push() : this.sync!.pullAndMerge());
+    return this.run(() => {
+      if (!snap.initialPullCompleted) return this.pull();
+      this.resetDeadlines();
+      this.lastPull = Date.now(); // native push includes a revision refresh
+      return this.sync!.push();
+    });
   }
   async syncNow() {
     if (!this.sync || !this.player) return false;
     const snap = this.sync.getSnapshot();
     if (snap.hasDirtyChanges && snap.nextAutoSyncAtMs > Date.now()) return false;
-    return this.run(() => this.sync!.pullAndMerge());
+    return this.run(() => this.pull(true));
   }
   logout() {
-    return this.run(async () => {
-      if (!this.player) return false;
-      await this.disconnect();
-      return true;
-    });
+    if (this.disposed || !this.player) return Promise.resolve(false);
+    return this.disconnect();
   }
   private async disconnect() {
-    const guest = new ProfileRepository(this.storage, { sdk: this.sdk.storage });
-    this.repo.switchTo(guest);
-    clearTimeout(this.timer);
+    const epoch = ++this.accountEpoch;
+    this.busy = true;
+    this.resetDeadlines();
     this.unsubscribe?.();
     this.sync = undefined;
     this.player = undefined;
-    await this.sdk.player.logout();
+    this.notify();
+    try {
+      const guest = new ProfileRepository(this.storage, { sdk: this.sdk.storage });
+      this.repo.switchTo(guest);
+      await this.sdk.player.logout();
+      return epoch === this.accountEpoch;
+    } catch {
+      if (epoch === this.accountEpoch) this.failed = true;
+      return false;
+    } finally {
+      if (epoch === this.accountEpoch) {
+        this.busy = false;
+        this.notify();
+      }
+    }
   }
   dispose() {
     this.disposed = true;
-    clearTimeout(this.timer);
+    this.accountEpoch++;
+    this.resetDeadlines();
     this.offPause();
     this.offResume();
     this.unsubscribe?.();

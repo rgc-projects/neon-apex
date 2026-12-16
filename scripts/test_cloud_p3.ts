@@ -8,6 +8,8 @@ import { ProfileRepository } from '../src/progression/ProfileRepository';
 import { TapCloudSession } from '../src/progression/TapCloudSession';
 import { currencyManager } from '../src/progression/CurrencyManager';
 import { masteryManager } from '../src/progression/MasteryManager';
+import { buildKey } from '../src/progression/SavedBuilds';
+import { recordGuestRace } from '../src/ui/components/TapGuestPrompt';
 import { decodeProfileBackupCode, encodeProfileBackupCode, isFreshEmpty, mergeProfiles } from '../src/core/profile';
 
 const data = new Map<string, string>();
@@ -81,7 +83,8 @@ try {
   const raced = repo.snapshot();
   assert.ok(session.snapshot?.hasDirtyChanges);
   assert.equal(await session.flush(), false);
-  now += 65000;
+  assert.equal(session.snapshot?.nextAutoSyncAtMs, now + 6000);
+  now += 6000;
   fail = 400001;
   assert.equal(await session.flush(), false);
   assert.equal(session.snapshot?.nextAutoSyncAtMs, now + 65000);
@@ -96,7 +99,7 @@ try {
   assert.ok(await session.logout());
   assert.deepEqual(repo.snapshot(), guest);
   assert.equal(await session.flush(), false);
-  assert.equal(lists, count);
+  assert.equal(lists, count + 1); // successful retry refreshed the revision
 
   // Simulate play on another device, then a silent restore on this one.
   const remote = structuredClone(guest);
@@ -135,7 +138,7 @@ try {
 
   const backup = await encodeProfileBackupCode(offline);
   const payload = Buffer.from(backup.slice(5, -5), 'base64url');
-  assert.equal(JSON.parse(inflateRawSync(payload).toString()).v, 1);
+  assert.equal(JSON.parse(inflateRawSync(payload).toString()).v, 2);
   const native = [globalThis.CompressionStream, globalThis.DecompressionStream] as const;
   let fallback: string;
   try {
@@ -147,6 +150,100 @@ try {
   }
   assert.deepEqual(await decodeProfileBackupCode(fallback), { ok: true, profile: offline });
   console.log('[PASS] NAP2 raw DEFLATE interoperability and no-stream WebView fallback');
+
+  const legacyCode = 'NAP2:q1YqU7Iy1FHKVbKqVkosSK3QLTM0UrKKNjQ10DHUMdQxNdAxNoit1VEqVbKKVirOzClLLdJNK8ovLlGKrQUA.ddbe';
+  const decoded = await decodeProfileBackupCode(legacyCode);
+  assert.ok(decoded.ok);
+  assert.equal(decoded.profile.schemaVersion, 2);
+  assert.deepEqual(decoded.profile.mastery[carId], [150, 1, 1, 50, 30]);
+  assert.ok(decoded.profile.unlocked.includes('silver-frost'));
+  assert.ok(decoded.profile.shop.veteranGrantV1);
+
+  const nativeTimeout = globalThis.setTimeout, nativeClear = globalThis.clearTimeout;
+  const queue = new Map<number, () => void>();
+  const fire = async (delay: number) => {
+    now += delay;
+    const cb = queue.get(now);
+    assert.ok(cb, `no sync scheduled after ${delay}ms: ${[...queue.keys()].map(t => t - now)}`);
+    queue.delete(now);
+    cb();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(session.status, 'synced');
+  };
+  try {
+    globalThis.setTimeout = (cb, ms) => { queue.set(now + ms, cb); return now + ms; };
+    globalThis.clearTimeout = id => { queue.delete(id); };
+    now += 6000;
+    const before = updates;
+    repo.settle('debounce', run);
+    await fire(800);
+    assert.equal(updates, before + 1);
+    repo.setFavorite('neo-tokyo:forward', true);
+    await fire(6000); // cooldown wins over 5000
+    assert.equal(updates, before + 2);
+    now += 6000;
+    repo.updatePreferences({ language: 'zh' });
+    now += 1000;
+    repo.updatePreferences({ autoThrottle: false });
+    assert.equal(queue.size, 1);
+    await fire(5000);
+    assert.equal(updates, before + 3);
+    for (let i = 0; i < 4; i++) {
+      repo.updatePreferences({ buttonOpacity: .5 + .1 * i });
+      if (i !== 3) now += 4000;
+    }
+    await fire(3000); // 15s maxWait
+    assert.equal(updates, before + 4);
+    now += 6000;
+    repo.setItem(buildKey(carId), '[]');
+    await fire(1500);
+    now += 29999;
+    const reads = lists;
+    assert.equal(await session.resume(), false);
+    now++;
+    assert.ok(await session.resume());
+    assert.equal(lists, reads + 1);
+    repo.setFavorite('neo-tokyo:forward', false);
+    assert.ok(await session.flush());
+    assert.equal(queue.size, 0);
+  } finally {
+    globalThis.setTimeout = nativeTimeout;
+    globalThis.clearTimeout = nativeClear;
+  }
+  const pull = tapSdk.getArchiveData;
+  let release!: () => void;
+  const stalled = new Promise<void>(resolve => { release = resolve; });
+  tapSdk.getArchiveData = async args => { await stalled; return pull(args); };
+  const stale = session.syncNow();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(session.working);
+  assert.ok(await session.logout());
+  loginAs = 'beta';
+  assert.ok(await session.login());
+  const switched = repo.snapshot();
+  release();
+  assert.equal(await stale, false);
+  assert.equal(session.player?.id, 'beta');
+  assert.equal(session.status, 'synced');
+  assert.deepEqual(repo.snapshot(), switched);
+  console.log('[PASS] native 800/1500/5000ms deadlines, maxWait, cooldown, pause/resume and stale account callback');
+
+  const first = recordGuestRace(disk, 'first');
+  assert.ok(first);
+  first(false);
+  for (let i = 0; i < 9; i++) assert.equal(recordGuestRace(disk, `race${i}`), undefined);
+  now += 7 * 86400000 - 1;
+  assert.equal(recordGuestRace(disk, 'early'), undefined);
+  now++;
+  const second = recordGuestRace(disk, 'again');
+  assert.ok(second);
+  second(false);
+  now += 8 * 86400000;
+  for (let i = 0; i < 9; i++) assert.equal(recordGuestRace(disk, `race${i}`), undefined);
+  recordGuestRace(disk, 'tenth')!(true);
+  now += 8 * 86400000;
+  for (let i = 0; i < 12; i++) assert.equal(recordGuestRace(disk, `race${i}`), undefined);
+  console.log('[PASS] guest prompt 7 days AND 10 new races, permanent dismissal');
 } finally {
   Date.now = clock;
   session.dispose();

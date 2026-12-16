@@ -1,0 +1,94 @@
+.with-account .header-actions { flex-wrap: nowrap; align-items: center; }
+#tap-account:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 35px;
+  padding: 4px 12px 4px 5px;
+  flex: none;
+  border-radius: 30px;
+  border: 1px solid #42546b;
+  background: #0b1427;
+  color: #f3fbff;
+  font: 700 13px/1.2 system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#tap-account .tap-avatar {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #1b404d;
+  color: #98fff0;
+  font-weight: 900;
+}
+#tap-account.tap-login .tap-avatar {
+  background: #071418;
+  color: #00d9c5;
+  border-radius: 7px;
+  font: 1000 17px/1 Arial, sans-serif;
+}
+.tap-name { max-width: 115px; overflow: hidden; text-overflow: ellipsis; }
+.tap-dot { height: 8px; width: 8px; border-radius: 50%; background: #ffb439; }
+[data-status=synced] .tap-dot { background: #45ef92; }
+[data-status=syncing] .tap-dot {
+  width: 12px; height: 12px; background: none;
+  border: 2px solid #58e7da; border-right-color: transparent;
+  animation: tap-spin .8s linear infinite;
+}
+.tap-dot:not(:empty) {
+  width: 15px; height: 15px; background: #ed414c; color: white; font: 900 12px/15px Arial, sans-serif;
+}
+@keyframes tap-spin { to { transform: rotate(360deg); } }
+#results-overlay .with-guest { overflow: hidden; }
+.with-guest .results-body { overflow-y: auto; min-height: 0; }
+.with-guest .results-actions, .with-guest .results-header { flex-shrink: 0; }
+#tap-guest:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+  border-top: 1px solid #31405b;
+  padding-top: 9px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #c9d9ed;
+}
+#tap-guest span { flex: 1; }
+#tap-guest button {
+  flex: none; background: none; color: #c9d9ed; border: 0; padding: 8px;
+  border-radius: 22px; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer;
+}
+#tap-account.tap-login:not([hidden]), #tap-guest button.tap-login {
+  background: #00d9c5; border-color: transparent; color: #071418; font-weight: 800;
+  box-shadow: none; text-shadow: none;
+}
+#tap-guest button.tap-login { padding-inline: 14px; }
+#tap-guest button:hover, #tap-account:hover { outline: 1px solid #94fffa; }
+@media (max-width: 1190px), (max-height: 540px) {
+  #menu-overlay .with-account .header-actions .cyber-icon-btn:not(.lang-toggle-btn) .label { display: none !important; }
+  .with-account .brand-tag-row > * { white-space: nowrap; }
+  #tap-account:not([hidden]) { height: 32px; font-size: 12px; }
+  .tap-name { max-width: 92px; }
+}
+@media (max-width: 760px) {
+  .menu-header.with-account .brand-tag, .with-account .track-trophy-pill { display: none; }
+  .with-account #btn-menu-touch, .with-account #btn-menu-fullscreen { display: none; }
+  .with-account .header-actions { gap: 4px; }
+  .with-account .brand-title { font-size: 17px; letter-spacing: 0; }
+  #tap-account:not([hidden]) { padding: 3px 8px 3px 4px; font-size: 11px; gap: 4px; }
+  #tap-account .tap-avatar { width: 20px; height: 20px; }
+  .tap-name { max-width: 74px; }
+  #tap-guest:not([hidden]) { flex-wrap: wrap; justify-content: center; }
+  #tap-guest span { flex-basis: 100%; text-align: center; }
+}
+@media (max-width: 420px) {
+  #tap-account:not(.tap-login) .tap-name { max-width: 52px; }
+  #menu-overlay .with-account .header-actions .lang-toggle-btn .icon { display: none !important; }
+}
+@media (max-height: 540px) {
+  #tap-guest:not([hidden]) { padding-top: 6px; }
+  #results-overlay .with-guest { max-height: calc(100dvh - 24px); }
+}

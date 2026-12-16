@@ -2,8 +2,10 @@ import { i18n, t } from '../i18n/i18n';
 import { cosmeticManager } from '../progression/CosmeticManager';
 import { RaceResults } from '../types';
 import { formatTime, ordinalSuffix } from '../utils/math';
+import { TapGuestPrompt } from './components/TapGuestPrompt';
 
 export class ResultsUI {
+  private readonly prompt = new TapGuestPrompt();
   private readonly root = document.getElementById('results-overlay')!;
   private readonly headlineEl = document.getElementById('results-headline')!;
   private readonly badgeEl = document.getElementById('results-rank-badge')!;
@@ -37,6 +39,7 @@ export class ResultsUI {
   }
 
   public setVisible(visible: boolean): void {
+    if (!visible) this.prompt.hide();
     this.root.classList.toggle('active', visible);
   }
 
@@ -44,6 +47,7 @@ export class ResultsUI {
     this.lastResults = res;
     this.render(res);
     this.setVisible(true);
+    this.prompt.show(res);
   }
 
   public markGhostSaved(runId: string): void {

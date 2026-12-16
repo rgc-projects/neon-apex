@@ -5,12 +5,13 @@ import {
   migrateLegacyToProfile,
   normalizeProfile,
   writerId,
-  type NeonApexProfileV1,
+  importPortable,
+  type NeonApexProfileV2,
 } from '../core/profile';
 
 export type LocalState = {
   schemaVersion: 1;
-  profile: NeonApexProfileV1;
+  profile: NeonApexProfileV2;
   writer: string;
   runs: string[];
   claimedBy?: string;
@@ -21,7 +22,7 @@ export function newWriter() {
 }
 function validate(raw: unknown): LocalState {
   const s = raw as LocalState;
-  check(s?.schemaVersion === 1 && s.profile?.schemaVersion === 1, 'version');
+  check(s?.schemaVersion === 1, 'version');
   check(
     Array.isArray(s.runs) &&
       s.runs.length <= 64 &&
@@ -75,7 +76,7 @@ export class ProfileSlots {
     try {
       const rec = JSON.parse(raw);
       if (!rec.data || computeSaveChecksum(JSON.stringify(rec.data)) !== rec.checksum) return null;
-      return validate(rec.data);
+      return { state: validate(rec.data), upgrade: rec.data.profile.schemaVersion === 1 };
     } catch (err) {
       if (err instanceof Error && err.message === 'version') this.blocked = true;
       return null;
@@ -95,8 +96,9 @@ export class ProfileSlots {
     this.expected = a;
     const primary = this.decode(a),
       backup = this.decode(b);
-    const state = primary ?? backup;
-    if (state) {
+    const decoded = primary ?? backup;
+    if (decoded) {
+      const { state, upgrade } = decoded;
       this.healthy = a === b && !this.blocked && this.writable;
       if (!this.healthy && !this.blocked && this.writable) {
         // Never rotate a corrupt slot over the sole valid copy.
@@ -111,6 +113,11 @@ export class ProfileSlots {
         }
         if (!primary && !this.healthy) this.blocked = true;
       }
+      if (upgrade) {
+        if (this.scope === 'guest') importPortable(state.profile, read);
+        state.profile = normalizeProfile(state.profile);
+        if (this.healthy) this.save(state);
+      }
       return state;
     }
     if (a !== null || b !== null) this.blocked = true;
@@ -118,6 +125,10 @@ export class ProfileSlots {
     try {
       const source = !this.blocked && this.scope === 'guest' && this.backend ? this.backend : empty;
       const initial: LocalState = { schemaVersion: 1, writer, profile: migrateLegacyToProfile(source), runs: [] };
+      if (this.scope === 'guest' && !this.blocked) {
+        importPortable(initial.profile, read);
+        initial.profile = normalizeProfile(initial.profile);
+      }
       this.save(initial);
       return initial;
     } catch {

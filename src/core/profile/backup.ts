@@ -1,6 +1,7 @@
 import { normalizeProfile } from './profile';
 import { createWallet, reconcile } from './wallet';
-import { check, type NeonApexProfileV1 as Profile } from './schema';
+import { check, type NeonApexProfileV1, type NeonApexProfileV2 as Profile } from './schema';
+import { emptyShop } from './portable';
 
 export const MAX_CODE_LENGTH = 4 * 1024 * 1024;
 // CRC-16/CCITT-FALSE over the exact UTF-8 payload. Integrity, not authentication.
@@ -17,8 +18,9 @@ function base64url(bytes: Uint8Array) {
   for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
   return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 }
-export function encodeLegacyBackupCode(profile: Profile) {
-  const bytes = new TextEncoder().encode(JSON.stringify(normalizeProfile(profile)));
+export function encodeLegacyBackupCode(profile: NeonApexProfileV1 | Profile) {
+  const normalized = normalizeProfile(profile);
+  const bytes = new TextEncoder().encode(JSON.stringify(profile.schemaVersion === 1 ? profile : normalized));
   const code = 'NAP1:' + base64url(bytes) + '.' + crc16(bytes);
   if (code.length > MAX_CODE_LENGTH) throw Error('format');
   return code;
@@ -27,23 +29,27 @@ export function encodeLegacyBackupCode(profile: Profile) {
 function compact(p: Profile) {
   const w = p.wallet;
   const delta = {
-    v: 1, b: w.base.id === 'starter-v1' ? undefined : [w.base.credits, w.base.lifetimeEarned],
+    v: 2, b: w.base.id === 'starter-v1' ? undefined : [w.base.credits, w.base.lifetimeEarned],
     x: w.walletEpoch === 1 ? undefined : w.walletEpoch, e: w.earned, f: w.first, p: w.paid,
     o: p.ownedByCar, u: p.unlocked.filter(id => id !== 'stock'), s: p.setups, a: p.builds,
     d: p.deleted, r: p.entries, t: p.trophies, h: p.routeTrophies, m: p.mastery,
+    c: p.prefs, g: p.favorites, j: p.masteryDelta,
+    k: p.shop.veteranGrantV1 || p.shop.freeCars.length || Object.keys(p.shop.paidCars).length ? p.shop : undefined,
   };
   return delta;
 }
 
 function expand(delta: Partial<ReturnType<typeof compact>>): Profile {
   check(delta && typeof delta === 'object' && !Array.isArray(delta));
-  check(delta.v === 1, 'version');
-  check(Object.entries(delta).every(([k, value]) => k.length === 1 && 'vbxefpousadrthm'.includes(k) && value != null));
+  check(delta.v === 1 || delta.v === 2, 'version');
+  const allowed = 'vbxefpousadrthm' + (delta.v === 2 ? 'cgjk' : '');
+  check(Object.entries(delta).every(([k, value]) => k.length === 1 && allowed.includes(k) && value != null));
   const { b = [8000, 8000], x = 1, e = {}, f = [], p = {}, o = {}, u = [], s = {},
     a = {}, d = {}, r = {}, t = {}, h = {}, m = {} } = delta;
   check(Array.isArray(b) && b.length === 2 && Array.isArray(u));
   const wallet = reconcile({ ...createWallet(b[0], b[1]), walletEpoch: x, earned: e, first: f, paid: p }, o);
-  return normalizeProfile({ schemaVersion: 1, wallet, ownedByCar: o, unlocked: ['stock', ...u], setups: s, builds: a,
+  return normalizeProfile({ schemaVersion: delta.v, prefs: delta.c ?? {}, favorites: delta.g ?? {},
+    masteryDelta: delta.j ?? {}, shop: delta.k ?? emptyShop(), wallet, ownedByCar: o, unlocked: ['stock', ...u], setups: s, builds: a,
     deleted: d, entries: r, trophies: t, routeTrophies: h, mastery: m });
 }
 
@@ -108,7 +114,6 @@ export async function decodeProfileBackupCode(
     const payload = match[1] === '2' ? await deflate(bytes, true) : bytes;
     const raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(payload));
     if (match[1] === '2') return { ok: true, profile: expand(raw) };
-    if (raw?.schemaVersion != null && raw.schemaVersion !== 1) return { ok: false, reason: 'version' };
     return { ok: true, profile: normalizeProfile(raw) };
   } catch (error) {
     return { ok: false, reason: error instanceof Error && error.message === 'version' ? 'version' : 'corrupt' };

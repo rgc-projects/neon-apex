@@ -100,7 +100,7 @@ export class GameEngine {
   private readonly speedLines: SpeedLinesOverlay;
   private readonly hud = new HUD();
   private readonly menuUI: MenuUI;
-  private readonly garageUI: GarageUI;
+  private readonly garageUI?: GarageUI;
   private readonly settingsUI: SettingsUI;
   private readonly resultsUI: ResultsUI;
   private readonly touchControls: TouchControls;
@@ -455,7 +455,7 @@ export class GameEngine {
       onOpenGarage: () => {
         if (!import.meta.env.DEV) return;
         this.audio.unlock();
-        this.garageUI.open();
+        this.garageUI?.open();
       },
       onToggleLang: () => {
         this.audio.unlock();
@@ -463,7 +463,7 @@ export class GameEngine {
       },
     });
 
-    this.garageUI = new GarageUI({
+    if (import.meta.env.DEV) this.garageUI = new GarageUI({
       getSelectedCarIndex: () => this.selectedCarIndex,
       onSelectCar: (idx) => {
         this.audio.unlock();
@@ -521,7 +521,7 @@ export class GameEngine {
         if (!import.meta.env.DEV || this.state !== 'MENU') return;
         this.audio.unlock();
         const track = await import('../dev/ProvingGroundTrack').then(m => m.PROVING_GROUND_TRACK).catch(() => null);
-        if (!this.garageUI.isOpen() || this.state !== 'MENU') return;
+        if (!this.garageUI?.isOpen() || this.state !== 'MENU') return;
         this.garageUI.suspendForDrive(true);
         this.drivePreview = { route: this.selectedRoute, mech, restore };
         this.freePracticeActive = true;
@@ -565,7 +565,7 @@ export class GameEngine {
       getBackdrop: () => this.showroomStage.getMode(),
       onBackdropChange: (mode) => {
         this.garageBackdropPref = mode;
-        if (this.garageUI.isOpen()) {
+        if (this.garageUI?.isOpen()) {
           this.showroomStage.setMode(mode);
         }
       },
@@ -723,7 +723,7 @@ export class GameEngine {
     if (import.meta.env.DEV) {
       void import('../dev/DevApexLab').then(({ mountDevApexLab, tunedSpec }) =>
         mountDevApexLab({
-          closeGarage: () => this.garageUI.close(),
+          closeGarage: () => this.garageUI?.close(),
           onFrame: fn => { this.labFrame = fn; },
           renderFrame: () => {
             if (this.state !== 'MENU' || this.contextLost) throw new Error('Renderer unavailable');
@@ -782,7 +782,7 @@ export class GameEngine {
             this.menuUI.selectCarExternal(idx);
             this.rebuildShowcaseCar();
             this.showcaseCar?.setLowQualityMode((this.previewGraphics ?? settingsManager.settings.graphics).qualityPreset === 'low');
-            this.garageUI.syncExternalCarChange();
+            this.garageUI?.syncExternalCarChange();
           },
           rebuildShowcase: () => this.rebuildShowcaseCar(),
           getSelectedTrackIndex: () => this.selectedTrackIndex,
@@ -1005,7 +1005,7 @@ export class GameEngine {
       this.settingsUI.close();
       return true;
     }
-    if (this.garageUI.isOpen()) {
+    if (this.garageUI?.isOpen()) {
       this.garageUI.close();
       return true;
     }
@@ -1536,7 +1536,7 @@ export class GameEngine {
       const { restore } = this.drivePreview;
       this.drivePreview = undefined;
       restore?.();
-      this.garageUI.suspendForDrive(false);
+      this.garageUI?.suspendForDrive(false);
     }
   }
 
@@ -1547,7 +1547,7 @@ export class GameEngine {
   private startRace(policy: Readonly<RaceSessionPolicy> = OFFICIAL): void {
     this.session = policy;
     this.settlementId = 'run_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,10);
-    this.garageUI.close();
+    this.garageUI?.close();
     this.cameraController.camera.clearViewOffset();
     this.showroomStage.setMode('track');
     document.body.classList.add('in-race');
@@ -1871,7 +1871,7 @@ export class GameEngine {
     window.addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLTextAreaElement ||
           (e.target instanceof HTMLInputElement && e.target.type !== 'range' && e.target.type !== 'color')) return;
-      if (e.target instanceof HTMLInputElement && e.target.type === 'range' && this.garageUI.isOpen()) return;
+      if (e.target instanceof HTMLInputElement && e.target.type === 'range' && this.garageUI?.isOpen()) return;
       this.audio.unlock();
       if (gameCodes.has(e.code)) {
         e.preventDefault();
@@ -1896,7 +1896,7 @@ export class GameEngine {
         if (import.meta.env.DEV && this.drivePreview) return this.enterMenu();
         if (this.settingsUI.isOpen()) {
           this.settingsUI.close();
-        } else if (this.garageUI.isOpen()) {
+        } else if (this.garageUI?.isOpen()) {
           this.garageUI.close();
         } else if (this.state === 'MENU') {
           this.menuUI.closeOpenModal();
@@ -1921,7 +1921,7 @@ export class GameEngine {
 
   private bindMenuShowroomDrag(canvas: HTMLCanvasElement): void {
     const points = new Map<number, { x: number; y: number }>();
-    const detail = () => this.garageUI.isOpen() || (import.meta.env.DEV && document.body.classList.contains('devlab-open'));
+    const detail = () => this.garageUI?.isOpen() || (import.meta.env.DEV && document.body.classList.contains('devlab-open'));
     const span = () => {
       const [a, b] = points.values();
       return Math.hypot(a.x - b.x, a.y - b.y);
@@ -2046,7 +2046,7 @@ export class GameEngine {
     if (this.contextLost) return;
     this.applyGraphicsSettings((import.meta.env.DEV ? this.previewGraphics : undefined) ?? settingsManager.settings.graphics, false);
     if (this.state === 'MENU' && !(import.meta.env.DEV && document.body.classList.contains('devlab-open'))) {
-      this.frameGarage(this.garageUI?.isOpen());
+      this.frameGarage(!!this.garageUI?.isOpen());
     }
     this.hud.updateRotateHint();
   };
@@ -2143,7 +2143,7 @@ export class GameEngine {
       this.showcaseRevTimer = Math.max(0, this.showcaseRevTimer - dt);
     }
     if (this.showcaseCar) {
-      if (!this.garageUI.isOpen()) {
+      if (!this.garageUI?.isOpen()) {
         this.showcaseCar.root.rotation.y += dt * 0.42;
       } else {
         this.showcaseCar.root.rotation.y = damp(this.showcaseCar.root.rotation.y, 0, 8, dt);
@@ -2151,8 +2151,8 @@ export class GameEngine {
       const revBoost = this.exhaustPreviewTimer > 0 ? 1.05 : clamp(this.showcaseRevTimer / 0.32, 0, 1) * 0.82;
       this.showcaseCar.updateVisuals({
         dt,
-        speed: this.garageUI.isOpen() ? (this.garageWheelSpin ? 10 : 0) : 14,
-        steerVisual: this.garageUI.isOpen() ? 0 : Math.sin(this.elapsed * 0.8) * 0.35,
+        speed: this.garageUI?.isOpen() ? (this.garageWheelSpin ? 10 : 0) : 14,
+        steerVisual: this.garageUI?.isOpen() ? 0 : Math.sin(this.elapsed * 0.8) * 0.35,
         visualSlipAngle: 0,
         bodyRoll: 0,
         bodyPitch: revBoost > 0 ? -0.024 * revBoost : 0,
@@ -2173,7 +2173,7 @@ export class GameEngine {
         }
         this.exhaustPreviewTimer = next;
       }
-      if (this.garageUI.isOpen()) this.particles.update(dt);
+      if (this.garageUI?.isOpen()) this.particles.update(dt);
     }
     this.cameraController.updateMenuShowcase(dt, this.showcaseOrigin, this.showcaseGroup.quaternion);
     this.speedLines.update(dt, 0, false, false, false, false);
@@ -2818,6 +2818,11 @@ export class GameEngine {
     };
 
     this.resultsUI.show(results);
+  }
+
+  public openSaveSettings() {
+    this.audio.unlock();
+    this.settingsUI.open('save');
   }
 
   public dispose(): void {

@@ -23,12 +23,14 @@ import {
   type Baseline,
   type Mastery,
   type NamedBuild,
-  type NeonApexProfileV1 as Profile,
+  type NeonApexProfileV1,
+  type NeonApexProfileV2 as Profile,
   type Pair,
   type Stamp,
 } from './schema';
 import { carKeys, mergeWallet, partPrice, reconcile } from './wallet';
 import { mergeRecords } from './records';
+import { emptyShop, joinPortable, totalMastery } from './portable';
 
 export function packPair(id: CarId, visual: VehicleVisualLoadout, mech: VehicleMechanicalLoadout) {
   return { livery: encodeLiveryShareCode(id, visual), tune: encodeTuneShareCode(id, visual, mech) };
@@ -117,7 +119,7 @@ function unlock(p: Profile) {
         (mode === 'license' ? !!p.entries[k][1] : p.entries[k][1] === 'gold')
     );
   const golds = SECTOR_ROUTE_IDS.filter((id) => has(id, 'time-trial')).length;
-  const level = Math.max(1, ...Object.values(p.mastery).map((m) => computeMasteryLevel(m[0]).level));
+  const level = Math.max(...ALL_CAR_IDS.map(id => computeMasteryLevel(totalMastery(p, id)?.[0] ?? 0).level));
   if (has(LICENSE_ROUTE.id, 'license')) set.add('silver-frost');
   if (golds >= 2) set.add('solar-gold');
   if (golds >= 4) set.add('cyber-amethyst');
@@ -137,7 +139,8 @@ function combine(a: Profile, b?: Profile, choice?: Baseline): Profile {
   }
   const wallet = b ? mergeWallet(a.wallet, b.wallet, ownedByCar, choice) : reconcile(a.wallet, ownedByCar);
   const p: Profile = {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    ...joinPortable(sources),
     wallet,
     ownedByCar,
     unlocked: unique(['stock', ...sources.flatMap((s) => unique(s.unlocked))]),
@@ -154,15 +157,18 @@ function combine(a: Profile, b?: Profile, choice?: Baseline): Profile {
 }
 /** Reject unknown versions and invalid entitlements instead of turning them into a fresh save. */
 export function normalizeProfile(raw: unknown): Profile {
-  const p = raw as Profile;
+  const p = raw as Profile | NeonApexProfileV1;
   check(p && typeof p === 'object');
-  check(p.schemaVersion === 1, 'version');
-  const clean = combine(p);
+  check(p.schemaVersion === 1 || p.schemaVersion === 2, 'version');
+  const clean = combine(p.schemaVersion === 2 ? p : {
+    ...p, schemaVersion: 2, prefs: {}, favorites: {}, masteryDelta: {}, shop: emptyShop(),
+  });
+  if (p.schemaVersion === 1 && !isFreshEmpty(clean)) clean.shop = emptyShop(true);
   for (const k of ['credits', 'debtCr', 'lifetimeEarned', 'ledgerSeq'] as const)
     check(p.wallet[k] === clean.wallet[k]);
   return clean;
 }
-export function mergeProfiles(local: Profile, remote: Profile, choice?: Baseline) {
+export function mergeProfiles(local: Profile | NeonApexProfileV1, remote: Profile | NeonApexProfileV1, choice?: Baseline) {
   return combine(normalizeProfile(local), normalizeProfile(remote), choice);
 }
 export function isFreshEmpty(p: Profile) {
@@ -171,7 +177,9 @@ export function isFreshEmpty(p: Profile) {
     !p.wallet.ledgerSeq &&
     !p.wallet.first.length &&
     p.unlocked.length === 1 &&
-    [p.ownedByCar, p.entries, p.trophies, p.routeTrophies, p.mastery, p.setups, p.builds, p.deleted].every(
+    !p.shop.veteranGrantV1 && !p.shop.freeCars.length &&
+    [p.ownedByCar, p.entries, p.trophies, p.routeTrophies, p.mastery, p.setups, p.builds, p.deleted,
+      p.prefs, p.favorites, p.masteryDelta, p.shop.paidCars].every(
       (o) => !keys(o).length
     )
   );

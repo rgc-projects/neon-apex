@@ -8,7 +8,8 @@ import {
   project,
   same,
   type Baseline,
-  type NeonApexProfileV1 as Profile,
+  portableKeys, totalMastery, validFavorite,
+  type Portable, type NeonApexProfileV2 as Profile,
 } from '../core/profile';
 import { applyWrites } from '../core/profile/transactions';
 import { bindRecordsManager, recordsManager, type StorageLike } from '../records/RecordsManager';
@@ -16,10 +17,12 @@ import { bindCurrencyManager, currencyManager } from './CurrencyManager';
 import { bindMasteryManager, masteryManager } from './MasteryManager';
 import { bindCosmeticManager, cosmeticManager } from './CosmeticManager';
 import { bindPerformanceManager, performanceManager } from './PerformanceManager';
-import { bindBuilds } from './SavedBuilds';
+import { bindBuilds, buildKey } from './SavedBuilds';
+import { ALL_CAR_IDS } from './VehicleVisualLoadout';
 import { newWriter, ProfileSlots, type LocalState } from './ProfileSlots';
 
 export let liveProfile: ProfileRepository | undefined;
+export type SaveEvent = 'settlement' | 'build' | 'preferences';
 export class ProfileRepository implements StorageLike {
   private currentSlots: ProfileSlots;
   get slots() { return this.currentSlots; }
@@ -29,6 +32,11 @@ export class ProfileRepository implements StorageLike {
   private readonly pending = new Set<() => void>();
   private sync?: SyncCoordinator<Profile>;
   private generation = 0;
+  private readonly edits = new Set<(kind: SaveEvent) => void>();
+  onEdit(cb: (kind: SaveEvent) => void) {
+    this.edits.add(cb);
+    return () => this.edits.delete(cb);
+  }
   private readonly restored = new Set<() => void>();
   onRestore(cb: () => void) {
     this.restored.add(cb);
@@ -52,6 +60,29 @@ export class ProfileRepository implements StorageLike {
   snapshot(): Profile {
     return JSON.parse(JSON.stringify(this.state.profile));
   }
+  updatePreferences(patch: Partial<Portable>) {
+    if (this.draft) return false;
+    const profile = this.snapshot();
+    let changed = false;
+    for (const key of portableKeys) {
+      const value = patch[key], old = profile.prefs[key];
+      if (value === undefined || value === old?.value) continue;
+      Object.assign(profile.prefs, { [key]: { value, clock: (old?.clock ?? 0) + 1, writer: this.state.writer } });
+      changed = true;
+    }
+    return !changed || this.commit({ ...this.state, profile: normalizeProfile(profile) }, 'preferences');
+  }
+  favoriteRoutes() {
+    return Object.entries(this.state.profile.favorites).filter(([, r]) => r.value).map(([id]) => id);
+  }
+  setFavorite(id: string, value: boolean) {
+    if (this.draft || !validFavorite(id)) return false;
+    const profile = this.snapshot();
+    const old = profile.favorites[id];
+    if (old?.value === value) return true;
+    profile.favorites[id] = { value, clock: (old?.clock ?? 0) + 1, writer: this.state.writer };
+    return this.commit({ ...this.state, profile: normalizeProfile(profile) }, 'preferences');
+  }
   getItem(key: string) {
     return this.draft?.get(key) ?? this.projection.get(key) ?? null;
   }
@@ -66,7 +97,8 @@ export class ProfileRepository implements StorageLike {
     }
     if (!this.draft) {
       const profile = applyWrites(this.state.profile, changes, this.state.writer, Date.now());
-      check(this.commit({ ...this.state, profile }), 'storage');
+      const build = ALL_CAR_IDS.some(id => changes.has(buildKey(id)));
+      check(this.commit({ ...this.state, profile }, build ? 'build' : 'settlement'), 'storage');
     }
   }
   defer(cb: () => void) {
@@ -98,13 +130,16 @@ export class ProfileRepository implements StorageLike {
       for (const callback of this.restored) this.defer(callback);
     }
   }
-  private commit(next: LocalState, cloud = false) {
-    const projection = project(next.profile);
+  private commit(next: LocalState, kind: SaveEvent | 'cloud' = 'settlement') {
+    const projection = kind === 'preferences' ? this.projection : project(next.profile);
     if (!this.slots.save(next)) return false;
     this.state = next;
     this.projection = projection;
     this.generation++;
-    if (!cloud) this.sync?.markDirty();
+    if (kind !== 'cloud') {
+      for (const cb of this.edits) this.defer(() => cb(kind));
+      this.sync?.markDirty();
+    }
     return true;
   }
   /** Execute synchronous manager operations in isolation. Only flush callbacks after read-back. */
@@ -167,31 +202,35 @@ export class ProfileRepository implements StorageLike {
     this.refresh(true);
   }
 
-  createCloudSync(storage: RgcGameSdk['storage']) {
+  createCloudSync(storage: RgcGameSdk['storage'], nativeActive?: () => boolean) {
     const slots = this.slots;
     const options = {
       slot: 'main',
-      schemaVersion: 1,
+      schemaVersion: 2,
+      ...(nativeActive ? { autoUploadCooldownMs: 6000, manualUploadCooldownMs: 6000, pullBeforePush: true } : {}),
       isFreshEmpty,
       readLocal: () => {
-        check(this.slots === slots && this.healthy, 'storage');
+        check(this.slots === slots && this.healthy && (!nativeActive || nativeActive()), 'storage');
         const local = this.snapshot();
         check(new TextEncoder().encode(JSON.stringify(local)).length <= 131072, 'size');
         return local;
       },
-      scoreProgress: (p: Profile) => Object.values(p.mastery).reduce((sum, m) => sum + m[0], 0),
+      scoreProgress: (p: Profile) => ALL_CAR_IDS.reduce((sum, id) => sum + (totalMastery(p, id)?.[0] ?? 0), 0),
       localGeneration: () => this.generation,
       validateRemote: (env: CloudSaveEnvelope<Profile>) => {
-        check(env.gameId === 'neon-apex' && env.slot === 'main' && env.schemaVersion === 1);
+        check(env.gameId === 'neon-apex' && env.slot === 'main' && [1, 2].includes(env.schemaVersion));
+        check(env.schemaVersion === env.payload.schemaVersion);
         const json = JSON.stringify(env.payload);
         check(new TextEncoder().encode(json).length <= 131072 && env.checksum === computeSaveChecksum(json));
-        return { ...env, payload: this.checkClock(normalizeProfile(env.payload)) };
+        const payload = this.checkClock(normalizeProfile(env.payload));
+        check(new TextEncoder().encode(JSON.stringify(payload)).length <= 131072, 'size');
+        return { ...env, schemaVersion: 2, payload };
       },
       merge: mergeProfiles,
       writeLocal: (profile: Profile) => {
-        check(this.slots === slots, 'scope');
+        check(this.slots === slots && (!nativeActive || nativeActive()), 'scope');
         check(new TextEncoder().encode(JSON.stringify(profile)).length <= 131072, 'size');
-        check(!this.draft && this.commit({ ...this.state, profile: normalizeProfile(profile) }, true), 'storage');
+        check(!this.draft && this.commit({ ...this.state, profile: normalizeProfile(profile) }, 'cloud'), 'storage');
         this.refresh(true);
       },
     };
