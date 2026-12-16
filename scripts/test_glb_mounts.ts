@@ -10,6 +10,24 @@ import { CarModel } from '../src/vehicle/CarModel';
 import { sharedPartPool } from '../src/vehicle/SharedPartPool';
 import { supercarAssets } from '../src/vehicle/SupercarLoader';
 import { auditMounts } from '../src/dev/MountAudit';
+import { faces, hits } from './mesh_intersections';
+import { BODY_KIT_OPTIONS, RIM_STYLE_OPTIONS, SPOILER_OPTIONS } from '../src/progression/VehicleVisualLoadout';
+
+function meshes(node: THREE.Object3D, material?: THREE.Material) {
+  const list: THREE.Mesh[] = [];
+  node.traverseVisible(o => {
+    if (o instanceof THREE.Mesh && (!material || o.material === material)) list.push(o);
+  });
+  return list;
+}
+function bounds(list: THREE.Mesh[]) {
+  const box = new THREE.Box3();
+  for (const mesh of list) box.expandByObject(mesh, true);
+  return box;
+}
+const mm = (m: number) => Number((1000 * m).toFixed(2));
+let combinations = 0;
+const failures: string[] = [];
 
 // Bridge Three's actual generated Draco worker to Node. Only texture pixels are stubbed.
 class DecoderWorker {
@@ -56,27 +74,191 @@ try {
     assert.ok(gltf.parser.json.extensionsUsed.includes('KHR_draco_mesh_compression'));
     supercarAssets.getCachedSync = () => gltf.scene;
     const car = new CarModel(spec, undefined, undefined, true);
-    const result = auditMounts(car, gltf.scene);
-    results.push({ ...result, quadrants: result.quadrants.join(' ') });
-    const { wheels, wheelMounts, materials } = car.inspection;
-    car.updateVisuals({ dt: 0, speed: 0, steerVisual: 1, visualSlipAngle: 0, bodyRoll: 0, bodyPitch: 0,
-      suspensionY: 0, isBraking: false, isDrifting: false, boostIntensity: 0, isSuperNitro: false });
-    wheels.children.forEach((pivot, i) => {
-      assert.equal(pivot.rotation.y, wheelMounts[i].isFront ? -0.44 : 0);
-      const bound = new Set();
-      pivot.traverse(o => { if (o instanceof THREE.Mesh) bound.add(o.material); });
-      assert.ok(bound.has(materials.caliper));
-      const rolling = new Set();
-      pivot.children[0].traverse(o => { if (o instanceof THREE.Mesh) rolling.add(o.material); });
-      // KATANA's disc and rim are a single primitive.
-      for (const slot of spec.id === 'drift-k' ? ['rim', 'tire'] : ['rim', 'tire', 'disc']) {
-        assert.ok(rolling.has(materials[slot]), `${spec.id}: missing rotating ${slot}`);
+    const { wheels, wheelMounts, materials, solids, spoiler } = car.inspection;
+    const [body, fixed, kit] = solids;
+    const check = (ok: boolean, label: string) => { if (!ok) failures.push(`${spec.id}: ${label}`); };
+    const pose = (steerVisual: number, bodyPitch = 0, bodyRoll = 0, suspensionY = 0, overdriveStage: 0|1|2 = 0) => {
+      car.updateVisuals({ dt: 0.12, speed: 50, steerVisual, visualSlipAngle: 0, bodyRoll, bodyPitch,
+        suspensionY, isBraking: bodyPitch < 0, isDrifting: false, boostIntensity: 0, isSuperNitro: false, overdriveStage });
+      car.root.updateMatrixWorld(true);
+    };
+    pose(0);
+    for (const { fit } of car.wheelRigs) {
+      assert.ok(Number.isFinite(fit.bead) && fit.bead > fit.brakeRadius && fit.sidewallX > fit.brakeX + 0.008,
+        `${spec.id} invalid wheel envelope: ${JSON.stringify(fit)}`);
+    }
+    assert.ok(auditMounts(car, gltf.scene).pass, spec.id);
+    const originalFaces = wheels.children.map(p => meshes(p.getObjectByName('stock_wheel_face')!));
+    const stockDC = meshes(car.root).length;
+    const finite = () => {
+      for (const mesh of meshes(car.root)) {
+        const p = mesh.geometry.getAttribute('position');
+        check(p.array.every(Number.isFinite), `non-finite ${mesh.name} ${mesh.parent?.name} vertices=${p.count}`);
       }
-      assert.ok(!rolling.has(materials.caliper));
-    });
+    };
+    finite();
+    const head = bounds(meshes(body, car.headlightMat));
+    check(!head.isEmpty() && head.max.z < 0, `headlight bleeds to rear ${head.max.z}`);
+    if (spec.id === 'phantom-x') assert.ok(bounds(meshes(body, materials.brakeLight)).min.z > 0);
+    if (spec.id === 'valkyrie-gt') assert.ok(bounds(meshes(body, materials.glass)).max.z < 1.5);
+    if (spec.id === 'apex-v12' || spec.id === 'eclipse-evo') assert.ok(meshes(body, materials.turnSignal).length);
+
+    car.setPaintFinish('iridescent');
+    car.setWindowTint('cyber-blue');
+    car.setHeadlightTint('le-mans-yellow');
+    car.setTireStyle('neon-red');
+    car.setUnderglow(0x00ffff);
+    let tireError = 0;
+    for (const camber of [0, 2, 4] as const) {
+      car.setStance(camber === 0 ? 'stock' : camber === 2 ? 'sport' : 'slammed', camber);
+      const left = new THREE.Vector3(), right = new THREE.Vector3();
+      car.getRearWheelWorldPositions(left, right);
+      for (const steer of [-1, 1]) {
+        pose(steer);
+        wheels.children.forEach((pivot, i) => {
+          const mount = wheelMounts[i];
+          assert.equal(pivot.rotation.y, mount.isFront ? -steer * 0.44 : 0);
+          if (!mount.isFront) assert.equal((mount.side < 0 ? left : right).x, pivot.position.x);
+          const cam = pivot.children[0];
+          assert.ok(Math.abs(cam.rotation.z - mount.side * THREE.MathUtils.degToRad(camber)) < 1e-6);
+          const [spin, brakes] = cam.children;
+          assert.equal(meshes(spin, materials.caliper).length, 0);
+          assert.equal(meshes(brakes, materials.caliper).length, 1);
+          const gap = bounds(meshes(spin, materials.tire)).min.y;
+          tireError = Math.max(tireError, Math.abs(gap));
+          check(Math.abs(gap) < 0.003, `tire ${i} ${camber}° gap ${mm(gap)} mm`);
+        });
+      }
+    }
+    let delta = 0, lowDelta = 0, lip = Infinity, strip = Infinity;
+    const yawLights = ['headlightBeamL','headlightBeamR','rearBounce'].map(name => car.root.getObjectByName(name)!);
+    const led = car.root.getObjectByName('underglowStrip')!;
+    for (const light of yawLights) assert.equal(light.parent, car.driftYawPivot);
+    const bodyTriangles = faces(meshes(body), new THREE.Box3(new THREE.Vector3(-2, 0.65, 1.5), new THREE.Vector3(2, 2, 3)));
+    for (const { id: wing } of SPOILER_OPTIONS) {
+      car.setSpoiler(wing);
+      pose(0);
+      const factory = spec.id === 'phantom-x' && wing === 'stock';
+      if (factory) {
+        const factoryWing = meshes(body).filter(m => m.name.includes('WING_REAR'));
+        const deck = meshes(body).filter(m => !factoryWing.includes(m));
+        assert.ok(hits(faces(factoryWing), faces(deck)) > 0);
+      } else {
+        const contact = hits(faces(meshes(spoiler)), bodyTriangles);
+        check(contact > 0, `${wing} no body contact`);
+      }
+      if (wing === 'cyber-blade') {
+        const light = spoiler.getObjectByName('wingLightStrip')!;
+        const blade = light.parent!;
+        assert.equal(blade, car.rearWingBlade);
+        assert.notEqual(light, car.rearWingFlap);
+        const mount = light.matrix.clone();
+        for (const stage of [0, 1, 2] as const) {
+          pose(0, stage ? 0 : -0.055, 0, 0, stage);
+          const actual = blade.matrixWorld.clone().invert().multiply(light.matrixWorld);
+          actual.elements.forEach((x,i) => assert.ok(Math.abs(x - mount.elements[i]) < 1e-9));
+          assert.ok(hits(faces([light]), faces([blade as THREE.Mesh])) > 0);
+        }
+      }
+      for (const { id: kitId } of BODY_KIT_OPTIONS) {
+        car.setBodyKit(kitId);
+        assert.equal(meshes(kit).length === 0, kitId === 'stock');
+        assert.ok(meshes(kit).length <= 2);
+        if (kitId === 'stock') assert.ok(fixed.visible);
+        if (spec.id === 'apex-v12' && kitId !== 'stock' || spec.id === 'drift-k' && kitId === 'gt-wide') assert.ok(!fixed.visible);
+        for (const { id: rim } of RIM_STYLE_OPTIONS) {
+          car.setRimStyle(rim);
+          combinations++;
+          assert.ok(auditMounts(car, gltf.scene).pass, `${spec.id} ${wing} ${kitId} ${rim}`);
+          for (const steer of [-1, 1]) {
+            pose(steer, -0.055);
+            const kitFaces = faces(meshes(kit));
+            assert.equal(hits(kitFaces, faces(meshes(fixed))), 0);
+            for (const light of yawLights) assert.ok(bounds(meshes(light)).min.y >= 0.005);
+            const stripY = bounds(meshes(led)).min.y;
+            const kitY = bounds(meshes(kit)).min.y;
+            assert.ok(stripY >= 0.005 && kitY >= 0.005);
+            if (kitId === 'gt-wide') { lip = Math.min(lip, kitY); strip = Math.min(strip, stripY); }
+            wheels.children.forEach((pivot, i) => {
+              const [spin, brakes] = pivot.children[0].children;
+              const custom = meshes(spin.getObjectByName('custom_rim_slot')!);
+              assert.equal(custom.length, rim === 'stock' ? 0 : 1);
+              assert.ok(originalFaces[i].length && originalFaces[i].every(m => m.visible === (rim === 'stock')));
+              if (rim === 'stock') return;
+              const discs = meshes(spin, materials.disc);
+              assert.equal(discs.length, 1);
+              const rimFaces = faces(custom);
+              const n = hits(rimFaces, faces([...meshes(brakes), ...discs]));
+              check(!n, `${rim} wheel ${i} brake hits=${n}`);
+              if (wing === 'stock' && kitId === 'stock') {
+                const d = hits(faces(discs), faces(meshes(brakes)));
+                check(!d, `${rim} wheel ${i} rotor/caliper hits=${d}`);
+              }
+            });
+            // Body kit and tire do not change with rim style. Exercise extra poses once per kit/wing.
+            if (rim === 'stock') {
+              for (const [pitch, roll, compression] of [[0,0,0],[-0.055,0,0],[-0.055,steer*0.055,-0.04],[0.04,-steer*0.05,-0.035]]) {
+                pose(steer, pitch, roll, compression);
+                const n = hits(faces(meshes(kit)), faces(meshes(wheels, materials.tire)));
+                check(!n, `${kitId} steer=${steer} pitch=${pitch} tire hits=${n}`);
+                assert.ok(bounds([...meshes(kit), ...meshes(fixed), ...meshes(led)]).min.y >= 0.005);
+                if (wing === 'stock') assert.ok(bounds(meshes(body)).min.y >= 0.005, `${spec.id}: hull below ground`);
+              }
+            }
+          }
+          if (wing === 'time-attack' && kitId === 'gt-wide' && rim === 'forged-5') {
+            finite();
+            const decals = meshes(car.inspection.sidewalls)[0] as THREE.InstancedMesh;
+            assert.equal(decals.count, 4);
+            wheels.children.forEach((pivot, i) => {
+              const spin = pivot.children[0].children[0];
+              const inverse = spin.matrixWorld.clone().invert();
+              const side = wheelMounts[i].side;
+              let outer = 0, bead = Infinity, lip = 0;
+              for (const mat of [materials.tire, materials.rim]) for (const mesh of meshes(spin, mat)) {
+                const local = inverse.clone().multiply(mesh.matrixWorld);
+                const p = mesh.geometry.getAttribute('position');
+                const v = new THREE.Vector3();
+                for (let j = 0; j < p.count; j++) {
+                  v.fromBufferAttribute(p, j).applyMatrix4(local);
+                  if (side * v.x <= 0) continue;
+                  if (mat === materials.rim) lip = Math.max(lip, Math.hypot(v.y, v.z));
+                  else { bead = Math.min(bead, Math.hypot(v.y, v.z)); outer = Math.max(outer, side * v.x); }
+                }
+              }
+              const decal = new THREE.Matrix4();
+              decals.getMatrixAt(i, decal);
+              decal.premultiply(decals.matrixWorld).premultiply(inverse);
+              assert.ok(Math.abs(decal.elements[12] * side - outer - 0.004) < 1e-6, `${spec.id} ${i} sidewall ${decal.elements[12]} outer=${outer}`);
+              assert.ok(lip >= bead && lip - bead < 0.004, `${spec.id} ${i} lip ${lip} bead ${bead}`);
+            });
+            delta = meshes(car.root).length - stockDC;
+            car.setLowQualityMode(true);
+            lowDelta = meshes(car.root).length - stockDC;
+            car.setLowQualityMode(false);
+            assert.ok(delta <= 7 && lowDelta <= 7);
+          }
+        }
+      }
+    }
+    car.setRimStyle('stock');
+    car.setTireStyle('stock');
+    car.setBodyKit('stock');
+    car.setSpoiler('stock');
+    car.setUnderglow(null);
+    car.setStance('stock', 0);
+    pose(0);
+    assert.equal(meshes(car.root).length, stockDC);
+    assert.ok(originalFaces.flat().every(m => meshes(wheels).includes(m)));
+    const result = auditMounts(car, gltf.scene);
+    results.push({ carId: spec.id, pass: result.pass, delta, lowDelta, lipMm: mm(lip), stripMm: mm(strip), tireErrorMm: mm(tireError) });
+
     car.dispose();
   }
   console.table(results);
+  assert.equal(combinations, 375);
+  assert.deepEqual([...new Set(failures)], []);
+  console.log(`[PASS] ${combinations} real GLB combinations, 0 intersecting kit/tire, kit/fixed or custom rim/brake faces`);
   assert.equal(results.length, 5);
   for (const row of results) assert.ok(row.pass, row.carId);
 } finally {

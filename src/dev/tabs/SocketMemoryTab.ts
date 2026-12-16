@@ -7,6 +7,7 @@ import { lt } from '../LabI18n';
 import { DevHostContext } from '../LabTypes';
 
 interface GizmoBinding {
+  wheelMarkers?: THREE.Mesh[];
   car: CarModel;
   group: THREE.Group;
   disposables: (THREE.BufferGeometry | THREE.Material)[];
@@ -64,7 +65,7 @@ export class SocketMemoryTab {
     const car = this.host.getPreview();
     if (!car) return;
     if (this.wired && this.wired !== car) this.setWireframe(car, false);
-    if (this.gizmoEnabled && this.gizmo?.car !== car) this.rebuildGizmo(car);
+    if (this.gizmoEnabled && (this.gizmo?.car !== car || this.gizmo.wheelMarkers?.length !== car.inspection.wheels.children.length)) this.rebuildGizmo(car);
     if (this.bboxEnabled && this.bbox?.car !== car) this.rebuildBbox(car);
 
     if (this.flashTimer > 0 && this.flashedMat) {
@@ -119,8 +120,8 @@ export class SocketMemoryTab {
     const targets = car.inspection.solids;
 
     for (const root of targets) {
-      root.traverse((o) => {
-        if (!(o instanceof THREE.Mesh) || !o.visible || !o.geometry) return;
+      root.traverseVisible((o) => {
+        if (!(o instanceof THREE.Mesh) || !o.geometry || this.gizmo?.wheelMarkers?.includes(o)) return;
         meshes++;
         const geo = o.geometry;
         tris += geo.index ? geo.index.count / 3 : (geo.getAttribute('position')?.count ?? 0) / 3;
@@ -280,9 +281,10 @@ export class SocketMemoryTab {
     const statRow = `<div class="dlab-trow"><span>${lt('mesh')}: <b>${stats.meshes}</b></span><span>${lt('tris')}: <b>${(stats.tris / 1000).toFixed(1)}K</b></span><span>${stats.size.x.toFixed(2)}×${stats.size.y.toFixed(2)}×${stats.size.z.toFixed(2)}m</span></div>`;
     const wheelRows = car
       .inspection.wheelMounts
-      .map((m) => {
+      .map((m, i) => {
+        const center = car.inspection.wheels.children[i].position;
         const tag = `${m.isFront ? 'F' : 'R'}${m.side < 0 ? 'L' : 'R'}`;
-        return `<div class="dlab-trow"><span><b>${tag}</b></span><span>(${m.center[0].toFixed(2)}, ${m.center[1].toFixed(2)}, ${m.center[2].toFixed(2)})</span><span>R=${m.radius.toFixed(3)}m</span></div>`;
+        return `<div class="dlab-trow"><span><b>${tag}</b></span><span>(${center.x.toFixed(2)}, ${center.y.toFixed(2)}, ${center.z.toFixed(2)})</span><span>R=${m.radius.toFixed(3)}m</span></div>`;
       })
       .join('');
     table.innerHTML = statRow + wheelRows;
@@ -311,13 +313,14 @@ export class SocketMemoryTab {
     const disposables: (THREE.BufferGeometry | THREE.Material)[] = [];
     const prof = car.inspection.profile;
 
-    const addMarker = (pos: [number, number, number], colorHex: number, size = 0.08): void => {
+    const addMarker = (pos: [number, number, number], colorHex: number, size = 0.08) => {
       const geo = new THREE.OctahedronGeometry(size, 0);
       const mat = new THREE.MeshBasicMaterial({ color: colorHex, wireframe: true, toneMapped: false });
       const m = new THREE.Mesh(geo, mat);
       m.position.set(pos[0], pos[1], pos[2]);
       group.add(m);
       disposables.push(geo, mat);
+      return m;
     };
 
     addMarker([0, prof.wing.y, prof.wing.z], 0x00f2ff, 0.12);
@@ -325,10 +328,14 @@ export class SocketMemoryTab {
     addMarker([-prof.taillights.x, prof.taillights.y, prof.taillights.z], 0xff2244, 0.075);
     addMarker([prof.taillights.x, prof.taillights.y, prof.taillights.z], 0xff2244, 0.075);
     addMarker(prof.hoodCam, 0xfacc15, 0.085);
-    for (const wm of car.inspection.wheelMounts) addMarker(wm.center, 0x22c55e, 0.095);
+    const wheelMarkers = car.inspection.wheels.children.map(pivot => {
+      const marker = addMarker([0, 0, 0], 0x22c55e, 0.095);
+      pivot.add(marker);
+      return marker;
+    });
 
     car.chassis.add(group);
-    this.gizmo = { car, group, disposables };
+    this.gizmo = { car, group, disposables, wheelMarkers };
   }
 
   private rebuildBbox(car: CarModel): void {
@@ -368,6 +375,7 @@ export class SocketMemoryTab {
   private clearGizmo(): void {
     if (!this.gizmo) return;
     this.gizmo.group.removeFromParent();
+    this.gizmo.wheelMarkers?.forEach(marker => marker.removeFromParent());
     for (const d of this.gizmo.disposables) d.dispose();
     this.gizmo = null;
   }

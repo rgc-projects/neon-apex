@@ -35,13 +35,14 @@ export class WireframePreview {
 export function auditMounts(car: CarModel, template: THREE.Group) {
   const { materials, wheelMounts, wheels } = car.inspection;
   const quadrants = wheelMounts.map(m => (m.isFront ? 'F' : 'R') + (m.side < 0 ? 'L' : 'R')).sort();
-  let rim = 0, caliper = 0, outside = 0;
+  let rim = 0, caliper = 0, outside = 0, invalid = 0;
   const inWheel = new Set<THREE.Object3D>();
   wheels.traverse(o => inWheel.add(o));
   const all = (o: THREE.Mesh): THREE.Material[] => Array.isArray(o.material) ? o.material : [o.material];
-  car.root.traverse(o => {
-    if (!(o instanceof THREE.Mesh)) return;
+  car.root.traverseVisible(o => {
+    if (!(o instanceof THREE.Mesh) || !o.visible) return;
     const mats = all(o);
+    if (mats.includes(materials.rim) && !o.geometry.getAttribute('position').array.every(Number.isFinite)) invalid++;
     if (mats.includes(materials.rim)) rim++;
     if (mats.includes(materials.caliper)) caliper++;
     if (!inWheel.has(o) && (mats.includes(materials.rim) || mats.includes(materials.caliper))) outside++;
@@ -56,6 +57,14 @@ export function auditMounts(car: CarModel, template: THREE.Group) {
   try { wire.show(car); isolated = clean(); } finally { wire.clear(); }
   const templateClean = isolated && clean();
   const count = wheels.children.length;
-  const pass = count === 4 && quadrants.join() === 'FL,FR,RL,RR' && rim > 0 && caliper === 4 && !outside && templateClean;
-  return { carId: car.spec.id, count, quadrants, rim, caliper, outside, templateClean, pass };
+  const eachWheel = wheels.children.every(pivot => {
+    const [spin, brakes] = pivot.children[0].children;
+    const rolling = new Set<THREE.Material>(), stationary = new Set<THREE.Material>();
+    spin.traverseVisible(o => { if (o instanceof THREE.Mesh) all(o).forEach(m => rolling.add(m)); });
+    brakes.traverseVisible(o => { if (o instanceof THREE.Mesh) all(o).forEach(m => stationary.add(m)); });
+    return rolling.has(materials.rim) && rolling.has(materials.tire) && rolling.has(materials.disc) &&
+      !rolling.has(materials.caliper) && stationary.has(materials.caliper);
+  });
+  const pass = count === 4 && quadrants.join() === 'FL,FR,RL,RR' && eachWheel && caliper === 4 && !outside && !invalid && templateClean;
+  return { carId: car.spec.id, count, quadrants, rim, caliper, outside, invalid, templateClean, pass };
 }

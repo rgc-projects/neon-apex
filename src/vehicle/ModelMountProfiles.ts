@@ -7,6 +7,15 @@ export interface WheelMountDescriptor {
   radius: number;
 }
 
+/** Measured in the unsteered hub frame. X is positive outboard on either side. */
+export interface WheelFit {
+  bead: number;
+  sidewallX: number;
+  brakeX: number;
+  brakeRadius: number;
+  supportY: [number, number, number]; // rolling support envelope at 0, 2, 4 degrees
+}
+
 export interface ModelMountProfile {
   /** Y-axis rotation (radians) to orient the GLB nose toward -Z */
   rotY: number;
@@ -22,6 +31,8 @@ export interface ModelMountProfile {
   caliperSource: 'builtin' | 'procedural';
   /** Whether brake rotors come from the GLB or procedural discs */
   discSource: 'builtin' | 'procedural';
+  /** Lower hull support points [Y, Z] for GLBs whose floor extends below the aero envelope. */
+  floorSupports?: readonly (readonly [number, number])[];
   /** Node name substrings protected from static mesh batching (for future swap/inspection) */
   preservedNodeNames?: readonly string[];
   /** Rear wing dimensions (used for replace / active-dual / augment anchors) */
@@ -78,7 +89,7 @@ export const MODEL_PROFILES: Record<string, ModelMountProfile> = {
     caliperSource: 'procedural',
     discSource: 'builtin',
     wing: { width: 1.98, y: 1.21, z: 2.12, strutBaseY: 0.88, strutX: 0.5, endH: 0.25, baseAngle: 0.07 },
-    aero: { skirtX: 1.04, skirtLen: 2.34, splitterW: 2.04, splitterZ: -2.32, diffuserZ: 2.34, addAeroSkirts: true },
+    aero: { skirtX: 1.04, skirtLen: 1.81, splitterW: 2.04, splitterZ: -2.32, diffuserZ: 2.34, addAeroSkirts: true },
     underglow: { glowW: 3.3, glowL: 5.7, stripHalfX: 0.96, stripHalfZ: 1.95, stripY: 0.14 },
     exhaust: { y: 0.34, z: 2.46, offsets: [-0.32, 0.32] },
     taillights: { x: 0.76, y: 0.9, z: 2.44 },
@@ -91,11 +102,12 @@ export const MODEL_PROFILES: Record<string, ModelMountProfile> = {
     centerZOffset: 0.0,
     hasBuiltInWing: true,
     wingStrategy: 'augment',
+    floorSupports: [[0.106, -2.5], [0.099, -2.25], [0.094, -1.25], [0.068, 0], [0.068, 2], [0.079, 2.5]],
     caliperSource: 'procedural',
     discSource: 'builtin',
     preservedNodeNames: ['lod_a_wing_rear_mm_badges'],
     wing: { width: 2.06, y: 1.18, z: 2.26, strutBaseY: 0.88, strutX: 0.48, endH: 0.28, baseAngle: 0.08 },
-    aero: { skirtX: 1.02, skirtLen: 2.26, splitterW: 2.0, splitterZ: -2.36, diffuserZ: 2.38, addAeroSkirts: false },
+    aero: { skirtX: 1.02, skirtLen: 1.89, splitterW: 2.0, splitterZ: -2.36, diffuserZ: 2.38, addAeroSkirts: false },
     underglow: { glowW: 3.05, glowL: 5.65, stripHalfX: 0.92, stripHalfZ: 1.92, stripY: 0.13 },
     exhaust: { y: 0.52, z: 2.42, offsets: [-0.24, 0.24] },
     taillights: { x: 0.66, y: 0.64, z: 2.36 },
@@ -111,7 +123,7 @@ export const MODEL_PROFILES: Record<string, ModelMountProfile> = {
     caliperSource: 'builtin',
     discSource: 'builtin',
     wing: { width: 2.04, y: 1.4, z: 2.08, strutBaseY: 1.05, strutX: 0.5, endH: 0.3, baseAngle: 0.12 },
-    aero: { skirtX: 1.04, skirtLen: 2.24, splitterW: 2.0, splitterZ: -2.32, diffuserZ: 2.34, addAeroSkirts: false },
+    aero: { skirtX: 1.04, skirtLen: 1.76, splitterW: 2.0, splitterZ: -2.32, diffuserZ: 2.34, addAeroSkirts: false },
     underglow: { glowW: 3.1, glowL: 5.6, stripHalfX: 0.94, stripHalfZ: 1.88, stripY: 0.15 },
     exhaust: { y: 0.32, z: 2.48, offsets: [-0.46, -0.3, 0.3, 0.46] },
     taillights: { x: 0.74, y: 0.84, z: 2.44 },
@@ -127,7 +139,7 @@ export const MODEL_PROFILES: Record<string, ModelMountProfile> = {
     caliperSource: 'builtin',
     discSource: 'builtin',
     wing: { width: 2.18, y: 1.18, z: 2.22, strutBaseY: 0.86, strutX: 0.52, endH: 0.26, baseAngle: 0.08 },
-    aero: { skirtX: 1.12, skirtLen: 2.36, splitterW: 2.16, splitterZ: -2.4, diffuserZ: 2.4, addAeroSkirts: false },
+    aero: { skirtX: 1.12, skirtLen: 1.92, splitterW: 2.16, splitterZ: -2.4, diffuserZ: 2.4, addAeroSkirts: false },
     underglow: { glowW: 3.25, glowL: 5.72, stripHalfX: 1.02, stripHalfZ: 1.98, stripY: 0.13 },
     exhaust: { y: 0.42, z: 2.48, offsets: [-0.26, -0.09, 0.09, 0.26] },
     taillights: { x: 0.78, y: 0.72, z: 2.46 },
@@ -135,6 +147,7 @@ export const MODEL_PROFILES: Record<string, ModelMountProfile> = {
   },
   // Khronos Concept EV Hypercar (ECLIPSE-EVO) — 2.43 x 1.20 x 4.53m
   'eclipse-concept.glb': {
+    floorSupports: [[0.13, -2.25], [0.125, -1.75], [0.092, -1.5], [0.092, 1.5], [0.125, 1.75]],
     rotY: Math.PI,
     scale: 1.04,
     centerZOffset: 0.0,
@@ -143,7 +156,7 @@ export const MODEL_PROFILES: Record<string, ModelMountProfile> = {
     caliperSource: 'builtin',
     discSource: 'builtin',
     wing: { width: 2.12, y: 1.16, z: 2.04, strutBaseY: 0.84, strutX: 0.5, endH: 0.24, baseAngle: 0.07 },
-    aero: { skirtX: 1.14, skirtLen: 2.15, splitterW: 2.18, splitterZ: -2.2, diffuserZ: 2.14, addAeroSkirts: false },
+    aero: { skirtX: 1.14, skirtLen: 1.82, splitterW: 2.18, splitterZ: -2.2, diffuserZ: 2.14, addAeroSkirts: false },
     underglow: { glowW: 3.22, glowL: 5.2, stripHalfX: 1.02, stripHalfZ: 1.7, stripY: 0.13 },
     exhaust: { y: 0.38, z: 2.22, offsets: [-0.46, -0.18, 0.18, 0.46] },
     taillights: { x: 0.74, y: 0.86, z: 2.12 },

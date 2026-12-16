@@ -19,6 +19,7 @@ export interface LabMemorySnapshot {
 }
 
 export interface FreePracticeOptions {
+  loadout: VehicleVisualLoadout;
   customTrack?: TrackConfig;
   trackIndex?: number;
   startT?: number;
@@ -68,7 +69,7 @@ export interface DevHostContext {
   applyTempGraphics: (override: GraphicsSettings) => void;
   restoreGraphics: () => void;
   getBaseExposure: () => number;
-  launchLiveTestDrive: (multipliers: TuningMulState) => void;
+  launchLiveTestDrive: (multipliers: TuningMulState, loadout: VehicleVisualLoadout) => void;
   launchFreePractice: (options: FreePracticeOptions) => void;
   teleportPlayerToT: (tNorm: number, initialSpeedKmh?: number) => void;
   hotSwapPracticeCar: (carIndex: number, multipliers: TuningMulState, loadout: VehicleVisualLoadout) => void;

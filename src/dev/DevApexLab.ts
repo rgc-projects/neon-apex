@@ -436,7 +436,18 @@ body.devlab-driving #dev-apex-lab-pill {
 /* ── Grids & Restrained Automotive HMI Buttons ── */
 .dlab-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
 .dlab-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
-.dlab-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.dlab-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.dlab-save-bar {
+  position: sticky;
+  top: -8px;
+  flex-shrink: 0;
+  z-index: 3;
+  background: #090f1b;
+  padding: 5px 0;
+}
+.dlab-save-bar .dlab-info { grid-column: 1 / -1; }
+.dlab-body .dlab-sec { scroll-margin-top: 56px; }
+.dlab-sec .dlab-btn, .dlab-save-bar .dlab-btn { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 
 .dlab-btn {
   border: 1px solid var(--l3-border);
@@ -573,7 +584,8 @@ body.devlab-driving #dev-apex-lab-pill {
   font-weight: 600;
   cursor: pointer;
   text-align: left;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   overflow: hidden;
   text-overflow: ellipsis;
   transition: all 0.12s ease;
@@ -1201,9 +1213,11 @@ body.devlab-driving #dev-apex-lab-pill {
   .dlab-pg-actions { flex-wrap: wrap; justify-content: center; }
   .dlab-pg-badge-wrap { display: none; }
 }
-@media (max-width: 900px) {
+@media (max-width: 980px) {
   .dlab-brand, .dlab-cmd-trigger .dlab-kbd { display: none; }
   .dlab-cmd-trigger { min-width: 0; }
+}
+@media (max-width: 900px) {
   .dlab-sidebar { width: 300px; }
   .dlab-rail-toggle { left: 306px; }
   .dlab-pg-zones { display: none; }
@@ -1387,11 +1401,13 @@ export function mountDevApexLab(host: DevHostContext): () => void {
                               trackIndex = host.getSelectedTrackIndex()): void => {
     if (host.getState() !== 'MENU' || !isOpen || socketTab.busy) return;
     driving = session.capture();
+    const loadout = structuredClone(driving.pose.loadout);
     setOpen(false);
     isLiveDriving = true;
     document.body.classList.add('devlab-driving');
     if (useArena) {
       host.launchFreePractice({
+        loadout,
         customTrack: PROVING_GROUND_TRACK,
         startT: startT ?? PROVING_GROUND_ZONES[0].t,
         multipliers,
@@ -1400,12 +1416,13 @@ export function mountDevApexLab(host: DevHostContext): () => void {
         freePractice: true,
         provingGround: true,
         label: i18n.isZh ? PROVING_GROUND_TRACK.nameZh : PROVING_GROUND_TRACK.name,
-        multipliers, startT,
+        multipliers, startT, loadout,
       });
     } else {
       const idx = trackIndex;
       const cfg = TRACK_CONFIGS[idx] ?? TRACK_CONFIGS[0];
       host.launchFreePractice({
+        loadout,
         trackIndex: idx,
         startT: startT ?? 0.02,
         multipliers,
@@ -1414,7 +1431,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
         freePractice: true,
         provingGround: false,
         label: i18n.isZh ? cfg.nameZh : cfg.name,
-        multipliers, startT,
+        multipliers, startT, loadout,
       });
     }
   };
@@ -1425,8 +1442,10 @@ export function mountDevApexLab(host: DevHostContext): () => void {
     setOpen(false);
     isLiveDriving = true;
     document.body.classList.add('devlab-driving');
-    host.launchLiveTestDrive(multipliers);
+    const loadout = structuredClone(driving.pose.loadout);
+    host.launchLiveTestDrive(multipliers, loadout);
     practiceHud.show({
+      loadout,
       freePractice: false,
       provingGround: false,
       label,
@@ -1443,29 +1462,26 @@ export function mountDevApexLab(host: DevHostContext): () => void {
       sidebarCollapsed = false;
       syncStageCenterOffset();
     }
+    const id = target === 'wing' ? 'aero' : target;
+    collapsedSections.set(`${target === 'exhaust' ? 'vfx-audio' : 'vehicle'}:${id}`, false);
     if (target === 'paint') {
       selectTab('vehicle');
-      collapsedSections.set('vehicle:2', false);
       host.cameraController.setMenuCameraPreset('front34');
     } else if (target === 'wing') {
       selectTab('vehicle');
-      collapsedSections.set('vehicle:1', false);
       host.cameraController.setMenuCameraPreset('rear34');
     } else if (target === 'wheels') {
       selectTab('vehicle');
-      collapsedSections.set('vehicle:3', false);
       host.cameraController.setMenuCameraPreset('side');
     } else if (target === 'exhaust') {
       selectTab('vfx-audio');
-      collapsedSections.set('vfx-audio:0', false);
       host.cameraController.setMenuCameraPreset('rear34');
       host.getPreview()?.triggerBackfire(0.3);
       host.audio.playOverrunPop();
     }
     renderShell();
-    const index = { paint: 2, wing: 1, wheels: 3, exhaust: 0 }[target];
-    const section = bodyEl?.querySelectorAll<HTMLElement>(':scope > .dlab-sec')[index];
-    section?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    const section = bodyEl?.querySelector<HTMLElement>(`[data-section="${id}"]`);
+    section?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     section?.animate([{ outline: '2px solid #22d3ee' }, { outline: '2px solid transparent' }], 1300);
   };
 

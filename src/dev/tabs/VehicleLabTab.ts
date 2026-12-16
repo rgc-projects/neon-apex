@@ -2,15 +2,29 @@ import { CAR_SPECS } from '../../config/cars';
 import { i18n, t } from '../../i18n/i18n';
 import { COSMETIC_PACKS, cosmeticManager } from '../../progression/CosmeticManager';
 import {
+  BODY_KIT_OPTIONS,
+  BodyKitId,
   CALIPER_COLOR_OPTIONS,
+  CAMBER_OPTIONS,
+  CamberPreset,
   FLAME_COLOR_OPTIONS,
+  HEADLIGHT_TINT_OPTIONS,
+  HeadlightTintId,
   PAINT_FINISH_OPTIONS,
   PaintFinish,
   RIM_COLOR_OPTIONS,
+  RIM_STYLE_OPTIONS,
+  RimStyleId,
   SPOILER_OPTIONS,
   SpoilerId,
+  STANCE_OPTIONS,
+  StancePresetId,
+  TIRE_STYLE_OPTIONS,
+  TireStyleId,
   UNDERGLOW_COLOR_OPTIONS,
   VehicleVisualLoadout,
+  WINDOW_TINT_OPTIONS,
+  WindowTintId,
 } from '../../progression/VehicleVisualLoadout';
 import { lt } from '../LabI18n';
 import { DevHostContext } from '../LabTypes';
@@ -96,7 +110,7 @@ export class VehicleLabTab {
       this.steerNorm = 0;
       this.slipDeg = 0;
       this.bodyRollDeg = 0;
-      this.bodyPitchDeg = 2.6;
+      this.bodyPitchDeg = -0.055 * 180 / Math.PI;
       this.suspY = -0.025;
     } else if (preset === 'drift') {
       this.wheelSpeedKmh = 260;
@@ -164,7 +178,7 @@ export class VehicleLabTab {
     container.innerHTML = '';
 
     // 1. 5-Car Chassis Cards
-    const secCar = this.makeSection(lt('secChassis'));
+    const secCar = this.makeSection('chassis', lt('secChassis'));
     const carGrid = document.createElement('div');
     carGrid.className = 'dlab-grid-2';
     CAR_SPECS.forEach((c, idx) => {
@@ -190,8 +204,8 @@ export class VehicleLabTab {
     secCar.appendChild(carGrid);
     container.appendChild(secCar);
 
-    // 2. 3D Spoiler Hot-Swap
-    const secSpoiler = this.makeSection(`${lt('secSpoiler')} · ${lt(strategy)}`);
+    // 2. 3D Spoiler & Aero Body Kit Hot-Swap
+    const secSpoiler = this.makeSection('aero', `${lt('secSpoiler')} · ${lt(strategy)}`);
     const spRow = document.createElement('div');
     spRow.className = 'dlab-grid-3';
     for (const sp of SPOILER_OPTIONS) {
@@ -208,10 +222,116 @@ export class VehicleLabTab {
       spRow.appendChild(btn);
     }
     secSpoiler.appendChild(spRow);
+
+    const kitLabel = document.createElement('div');
+    kitLabel.className = 'dlab-strip-lbl';
+    kitLabel.style.marginTop = '6px';
+    kitLabel.textContent = lt('secBodyKit');
+    secSpoiler.appendChild(kitLabel);
+    const kitRow = document.createElement('div');
+    kitRow.className = 'dlab-grid-3';
+    for (const kit of BODY_KIT_OPTIONS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `dlab-btn ${draft.bodyKit === kit.id ? 'active' : ''}`;
+      btn.textContent = i18n.isZh ? kit.nameZh : kit.nameEn;
+      btn.addEventListener('click', () => {
+        draft.bodyKit = kit.id as BodyKitId;
+        this.applyDraftToCar();
+        this.host.cameraController.setMenuCameraPreset('front34');
+        this.redraw();
+      });
+      kitRow.appendChild(btn);
+    }
+    secSpoiler.appendChild(kitRow);
     container.appendChild(secSpoiler);
 
+    // 2b. Swappable Forged Wheels, Tire Sidewall, Stance & Negative Camber
+    const secWheels = this.makeSection('wheels', lt('secWheelsStance'));
+    const rimLbl = document.createElement('div');
+    rimLbl.className = 'dlab-strip-lbl';
+    rimLbl.textContent = lt('lblRimStyle');
+    secWheels.appendChild(rimLbl);
+    const rimRow = document.createElement('div');
+    rimRow.className = 'dlab-grid-3';
+    for (const rim of RIM_STYLE_OPTIONS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `dlab-btn ${draft.rimStyle === rim.id ? 'active' : ''}`;
+      btn.textContent = i18n.isZh ? rim.nameZh : rim.nameEn;
+      btn.addEventListener('click', () => {
+        draft.rimStyle = rim.id as RimStyleId;
+        this.applyDraftToCar();
+        this.host.cameraController.setMenuCameraPreset('side');
+        this.redraw();
+      });
+      rimRow.appendChild(btn);
+    }
+    secWheels.appendChild(rimRow);
+
+    const tireLbl = document.createElement('div');
+    tireLbl.className = 'dlab-strip-lbl';
+    tireLbl.style.marginTop = '6px';
+    tireLbl.textContent = lt('lblTireStyle');
+    secWheels.appendChild(tireLbl);
+    const tireRow = document.createElement('div');
+    tireRow.className = 'dlab-grid-3';
+    for (const tire of TIRE_STYLE_OPTIONS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `dlab-btn ${draft.tireStyle === tire.id ? 'active' : ''}`;
+      btn.textContent = i18n.isZh ? tire.nameZh : tire.nameEn;
+      btn.addEventListener('click', () => {
+        draft.tireStyle = tire.id as TireStyleId;
+        this.applyDraftToCar();
+        this.host.cameraController.setMenuCameraPreset('side');
+        this.redraw();
+      });
+      tireRow.appendChild(btn);
+    }
+    secWheels.appendChild(tireRow);
+
+    const stanceLbl = document.createElement('div');
+    stanceLbl.className = 'dlab-strip-lbl';
+    stanceLbl.style.marginTop = '6px';
+    stanceLbl.textContent = `${lt('lblStance')} / ${lt('lblCamber')}`;
+    secWheels.appendChild(stanceLbl);
+    const stanceRow = document.createElement('div');
+    stanceRow.className = 'dlab-grid-3';
+    for (const st of STANCE_OPTIONS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `dlab-btn ${draft.stance === st.id ? 'active' : ''}`;
+      btn.textContent = i18n.isZh ? st.nameZh : st.nameEn;
+      btn.addEventListener('click', () => {
+        draft.stance = st.id as StancePresetId;
+        this.applyDraftToCar();
+        this.host.cameraController.setMenuCameraPreset('low');
+        this.redraw();
+      });
+      stanceRow.appendChild(btn);
+    }
+    secWheels.appendChild(stanceRow);
+    const camRow = document.createElement('div');
+    camRow.className = 'dlab-grid-3';
+    for (const cm of CAMBER_OPTIONS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `dlab-btn ${draft.camberDeg === cm.id ? 'active' : ''}`;
+      btn.textContent = i18n.isZh ? cm.nameZh : cm.nameEn;
+      btn.addEventListener('click', () => {
+        draft.camberDeg = cm.id as CamberPreset;
+        this.applyDraftToCar();
+        this.host.cameraController.setMenuCameraPreset('rear34');
+        this.redraw();
+      });
+      camRow.appendChild(btn);
+    }
+    secWheels.appendChild(camRow);
+    container.appendChild(secWheels);
+
     // 3. Paint Packs & Finish
-    const secPaint = this.makeSection(lt('secFinish'));
+    const secPaint = this.makeSection('paint', lt('secFinish'));
     const packGrid = document.createElement('div');
     packGrid.className = 'dlab-grid-3';
     for (const pack of COSMETIC_PACKS) {
@@ -232,7 +352,7 @@ export class VehicleLabTab {
     secPaint.appendChild(packGrid);
 
     const finGrid = document.createElement('div');
-    finGrid.className = 'dlab-grid-4';
+    finGrid.className = 'dlab-grid-3';
     for (const fin of PAINT_FINISH_OPTIONS) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -246,10 +366,47 @@ export class VehicleLabTab {
       finGrid.appendChild(btn);
     }
     secPaint.appendChild(finGrid);
+
+    const tintLbl = document.createElement('div');
+    tintLbl.className = 'dlab-strip-lbl';
+    tintLbl.style.marginTop = '6px';
+    tintLbl.textContent = `${lt('lblWindowTint')} / ${lt('lblHeadlightTint')}`;
+    secPaint.appendChild(tintLbl);
+    const winGrid = document.createElement('div');
+    winGrid.className = 'dlab-grid-4';
+    for (const wt of WINDOW_TINT_OPTIONS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `dlab-btn ${draft.windowTint === wt.id ? 'active' : ''}`;
+      btn.textContent = i18n.isZh ? wt.nameZh : wt.nameEn;
+      btn.addEventListener('click', () => {
+        draft.windowTint = wt.id as WindowTintId;
+        this.applyDraftToCar();
+        this.redraw();
+      });
+      winGrid.appendChild(btn);
+    }
+    secPaint.appendChild(winGrid);
+    const hlGrid = document.createElement('div');
+    hlGrid.className = 'dlab-grid-4';
+    for (const hl of HEADLIGHT_TINT_OPTIONS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `dlab-btn ${draft.headlightTint === hl.id ? 'active' : ''}`;
+      btn.textContent = i18n.isZh ? hl.nameZh : hl.nameEn;
+      btn.addEventListener('click', () => {
+        draft.headlightTint = hl.id as HeadlightTintId;
+        this.applyDraftToCar();
+        this.host.cameraController.setMenuCameraPreset('front34');
+        this.redraw();
+      });
+      hlGrid.appendChild(btn);
+    }
+    secPaint.appendChild(hlGrid);
     container.appendChild(secPaint);
 
     // 4. Underglow / Rims / Calipers / Flame Swatch Strips
-    const secCol = this.makeSection(lt('secColors'));
+    const secCol = this.makeSection('colors', lt('secColors'));
     secCol.appendChild(
       this.makeSwatchStrip(lt('glow'), UNDERGLOW_COLOR_OPTIONS, draft.underglowRgb, (rgb) => {
         draft.underglowRgb = rgb;
@@ -285,7 +442,7 @@ export class VehicleLabTab {
     );
 
     const saveRow = document.createElement('div');
-    saveRow.className = 'dlab-grid-2';
+    saveRow.className = 'dlab-grid-2 dlab-save-bar';
     const saveBtn = document.createElement('button');
     saveBtn.type = 'button';
     saveBtn.className = 'dlab-btn accent';
@@ -309,17 +466,17 @@ export class VehicleLabTab {
       this.redraw();
     });
     saveRow.append(saveBtn, resetBtn);
-    secCol.appendChild(saveRow);
+    container.prepend(saveRow);
     if (this.statusToast) {
       const msg = document.createElement('div');
       msg.className = 'dlab-info';
       msg.textContent = this.statusToast === 'error' ? t('garageSaveFailed') : lt(this.statusToast);
-      secCol.appendChild(msg);
+      saveRow.appendChild(msg);
     }
     container.appendChild(secCol);
 
     // 5. Live Vehicle Dynamics & Pose Simulator
-    const secPose = this.makeSection(lt('secActionPose'));
+    const secPose = this.makeSection('pose', lt('secActionPose'));
     const actGrid = document.createElement('div');
     actGrid.className = 'dlab-grid-3';
     const presets: [ActionPreset, string][] = [
@@ -352,8 +509,9 @@ export class VehicleLabTab {
     container.appendChild(secPose);
   }
 
-  private makeSection(title: string): HTMLElement {
+  private makeSection(id: 'chassis' | 'aero' | 'wheels' | 'paint' | 'colors' | 'pose', title: string): HTMLElement {
     const sec = document.createElement('section');
+    sec.dataset.section = id;
     sec.className = 'dlab-sec';
     const h = document.createElement('div');
     h.className = 'dlab-sec-title';

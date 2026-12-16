@@ -1,6 +1,13 @@
 export type CarId = 'apex-v12' | 'phantom-x' | 'drift-k' | 'valkyrie-gt' | 'eclipse-evo';
-export type SpoilerId = 'stock' | 'gt-carbon' | 'aero-fin';
-export type PaintFinish = 'stock' | 'metallic' | 'matte' | 'satin';
+export type SpoilerId = 'stock' | 'gt-carbon' | 'aero-fin' | 'time-attack' | 'cyber-blade';
+export type PaintFinish = 'stock' | 'metallic' | 'matte' | 'satin' | 'iridescent';
+export type RimStyleId = 'stock' | 'forged-5' | 'mesh-bbs' | 'turbofan' | 'cyber-blade';
+export type TireStyleId = 'stock' | 'racing-white' | 'neon-red' | 'neon-cyan' | 'gold-stripe';
+export type BodyKitId = 'stock' | 'carbon-street' | 'gt-wide';
+export type StancePresetId = 'stock' | 'sport' | 'slammed';
+export type CamberPreset = 0 | 2 | 4;
+export type WindowTintId = 'stock' | 'dark-smoke' | 'limo-black' | 'cyber-blue';
+export type HeadlightTintId = 'stock' | 'le-mans-yellow' | 'ice-cyan' | 'crimson-devil';
 export type WingStrategy = 'replace' | 'active-dual' | 'augment';
 
 export const ALL_CAR_IDS: readonly CarId[] = [
@@ -25,6 +32,14 @@ export interface VehicleVisualLoadout {
   /** null = inherit car signature tire smoke */
   smokeRgb: number | null;
   spoiler: SpoilerId;
+  // v2.5.0 Phase-1 deep visual slots (backward-compatible defaults on v2 saves)
+  rimStyle: RimStyleId;
+  tireStyle: TireStyleId;
+  bodyKit: BodyKitId;
+  stance: StancePresetId;
+  camberDeg: CamberPreset;
+  windowTint: WindowTintId;
+  headlightTint: HeadlightTintId;
 }
 
 export interface CosmeticStoreV2 {
@@ -41,25 +56,31 @@ export interface ColorSwatchOption {
   nameEn: string;
 }
 
-export interface FinishOption {
-  id: PaintFinish;
+export interface LabeledOption<T extends string | number = string> {
+  id: T;
   nameZh: string;
   nameEn: string;
+  descZh?: string;
+  descEn?: string;
+  swatchHex?: string;
 }
 
-export interface SpoilerOption {
-  id: SpoilerId;
-  nameZh: string;
-  nameEn: string;
-  descZh: string;
-  descEn: string;
-}
+export type FinishOption = LabeledOption<PaintFinish>;
+export type SpoilerOption = LabeledOption<SpoilerId> & { descZh: string; descEn: string };
+export type RimStyleOption = LabeledOption<RimStyleId> & { descZh: string; descEn: string };
+export type TireStyleOption = LabeledOption<TireStyleId>;
+export type BodyKitOption = LabeledOption<BodyKitId> & { descZh: string; descEn: string };
+export type StanceOption = LabeledOption<StancePresetId>;
+export type CamberOption = LabeledOption<CamberPreset>;
+export type WindowTintOption = LabeledOption<WindowTintId>;
+export type HeadlightTintOption = LabeledOption<HeadlightTintId>;
 
 export const PAINT_FINISH_OPTIONS: readonly FinishOption[] = [
   { id: 'stock', nameZh: '原厂清漆', nameEn: 'Factory Clear' },
   { id: 'metallic', nameZh: '深邃金属', nameEn: 'Deep Metallic' },
   { id: 'satin', nameZh: '丝缎半哑', nameEn: 'Satin Silk' },
   { id: 'matte', nameZh: '战损哑光', nameEn: 'Stealth Matte' },
+  { id: 'iridescent', nameZh: '变色龙珠光', nameEn: 'Iridescent Pearl' },
 ];
 
 export const SPOILER_OPTIONS: readonly SpoilerOption[] = [
@@ -84,6 +105,116 @@ export const SPOILER_OPTIONS: readonly SpoilerOption[] = [
     descZh: '流畅鸭尾 / 分体尾鳍 / 紧凑襟翼风格',
     descEn: 'Streamlined ducktail / split aero fin styling',
   },
+  {
+    id: 'time-attack',
+    nameZh: '双层竞速大翼',
+    nameEn: 'Time Attack Dual',
+    descZh: '双层高下压力碳纤主副翼 + 赛车高端板',
+    descEn: 'Twin-element high-downforce carbon wing with tall endplates',
+  },
+  {
+    id: 'cyber-blade',
+    nameZh: '赛博光刃尾翼',
+    nameEn: 'Cyber Blade LED',
+    descZh: '前掠碳纤翼刀 + 一体式流光灯带',
+    descEn: 'Swept carbon blade with integrated neon light bar',
+  },
+];
+
+export const BODY_KIT_OPTIONS: readonly BodyKitOption[] = [
+  {
+    id: 'stock',
+    nameZh: '原厂包围',
+    nameEn: 'Factory Body',
+    descZh: '保持原厂车身空力线条',
+    descEn: 'Original factory aero bodywork',
+  },
+  {
+    id: 'carbon-street',
+    nameZh: '碳纤街道套件',
+    nameEn: 'Carbon Street',
+    descZh: '碳纤维前唇下铲 + 侧裙导流板 + 尾部扩散器',
+    descEn: 'Carbon front splitter, side skirt blades & rear diffuser',
+  },
+  {
+    id: 'gt-wide',
+    nameZh: 'GT 竞赛宽体',
+    nameEn: 'GT Competition',
+    descZh: '双拉杆竞速前铲 + 前杠风刀 + 6 鳍赛车扩散器',
+    descEn: 'Twin-rod race splitter, dive-plane canards & 6-fin diffuser',
+  },
+];
+
+export const RIM_STYLE_OPTIONS: readonly RimStyleOption[] = [
+  {
+    id: 'stock',
+    nameZh: '原厂轮毂',
+    nameEn: 'Factory Rims',
+    descZh: '保留原车精模锻造轮毂',
+    descEn: 'Original factory GLB wheel rims',
+  },
+  {
+    id: 'forged-5',
+    nameZh: '星芒 5 辐锻造',
+    nameEn: 'Forged 5-Spoke',
+    descZh: '轻量化深凹双叉 5 辐赛道锻造',
+    descEn: 'Deep-dish split 5-spoke track forged alloy',
+  },
+  {
+    id: 'mesh-bbs',
+    nameZh: '多辐竞赛网状',
+    nameEn: 'Motorsport Mesh',
+    descZh: '经典 10 辐交叉网状中心锁止轮毂',
+    descEn: 'Classic 10-spoke cross-mesh center-lock wheel',
+  },
+  {
+    id: 'turbofan',
+    nameZh: '气动涡轮盘',
+    nameEn: 'Aero Turbofan',
+    descZh: '勒芒复古低风阻全覆散热涡轮盘',
+    descEn: 'Le Mans low-drag aero cooling turbofan disc',
+  },
+  {
+    id: 'cyber-blade',
+    nameZh: '赛博旋刃轮',
+    nameEn: 'Cyber Turbine',
+    descZh: '定向旋风 5 刃未来风几何轮毂',
+    descEn: 'Directional 5-blade futuristic turbine rim',
+  },
+];
+
+export const TIRE_STYLE_OPTIONS: readonly TireStyleOption[] = [
+  { id: 'stock', nameZh: '纯黑光胎', nameEn: 'Clean Slick', swatchHex: '#1f2937' },
+  { id: 'racing-white', nameZh: '白字赛道胎', nameEn: 'White Lettering', swatchHex: '#f8fafc' },
+  { id: 'neon-red', nameZh: 'FIA 红圈软胎', nameEn: 'FIA Red Ring', swatchHex: '#ef4444' },
+  { id: 'neon-cyan', nameZh: '赛博霓青环', nameEn: 'Cyber Cyan Ring', swatchHex: '#06b6d4' },
+  { id: 'gold-stripe', nameZh: '冠军金环胎', nameEn: 'Gold Stripe', swatchHex: '#f59e0b' },
+];
+
+export const STANCE_OPTIONS: readonly StanceOption[] = [
+  { id: 'stock', nameZh: '原厂高度', nameEn: 'Stock Height' },
+  { id: 'sport', nameZh: '运动微降', nameEn: 'Sport Drop' },
+  { id: 'slammed', nameZh: '低趴齐边', nameEn: 'Slammed Flush' },
+];
+
+export const CAMBER_OPTIONS: readonly CamberOption[] = [
+  { id: 0, nameZh: '0° 标准', nameEn: '0° Stock' },
+  { id: 2, nameZh: '-2° 赛道', nameEn: '-2° Track' },
+  { id: 4, nameZh: '-4° 竞技外八', nameEn: '-4° Drift' },
+];
+
+export const WINDOW_TINT_OPTIONS: readonly WindowTintOption[] = [
+  { id: 'stock', nameZh: '原厂透亮', nameEn: 'Factory Clear', swatchHex: '#334155' },
+  { id: 'dark-smoke', nameZh: '深灰隐私膜', nameEn: 'Dark Smoke', swatchHex: '#1e293b' },
+  { id: 'limo-black', nameZh: '极致黑武士', nameEn: 'Limo Black', swatchHex: '#05070c' },
+  { id: 'cyber-blue', nameZh: '冰蓝反射膜', nameEn: 'Cyber Mirror', swatchHex: '#0284c7' },
+];
+
+export const HEADLIGHT_TINT_OPTIONS: readonly HeadlightTintOption[] = [
+  { id: 'stock', nameZh: '氙气冷白', nameEn: 'Xenon White', swatchHex: '#f1f5f9' },
+  { id: 'le-mans-yellow', nameZh: '勒芒 GT 黄', nameEn: 'Le Mans Yellow', swatchHex: '#facc15' },
+  { id: 'ice-cyan', nameZh: '极光冰青', nameEn: 'Ice Laser Cyan', swatchHex: '#22d3ee' },
+  { id: 'crimson-devil', nameZh: '赤焰恶魔眼', nameEn: 'Crimson Eye', swatchHex: '#f43f5e' },
 ];
 
 export const RIM_COLOR_OPTIONS: readonly ColorSwatchOption[] = [
@@ -140,11 +271,68 @@ export function isValidCarId(id: string): id is CarId {
 }
 
 export function isValidSpoilerId(id: unknown): id is SpoilerId {
-  return id === 'stock' || id === 'gt-carbon' || id === 'aero-fin';
+  return (
+    id === 'stock' ||
+    id === 'gt-carbon' ||
+    id === 'aero-fin' ||
+    id === 'time-attack' ||
+    id === 'cyber-blade'
+  );
 }
 
 export function isValidPaintFinish(id: unknown): id is PaintFinish {
-  return id === 'stock' || id === 'metallic' || id === 'matte' || id === 'satin';
+  return (
+    id === 'stock' ||
+    id === 'metallic' ||
+    id === 'matte' ||
+    id === 'satin' ||
+    id === 'iridescent'
+  );
+}
+
+export function isValidRimStyleId(id: unknown): id is RimStyleId {
+  return (
+    id === 'stock' ||
+    id === 'forged-5' ||
+    id === 'mesh-bbs' ||
+    id === 'turbofan' ||
+    id === 'cyber-blade'
+  );
+}
+
+export function isValidTireStyleId(id: unknown): id is TireStyleId {
+  return (
+    id === 'stock' ||
+    id === 'racing-white' ||
+    id === 'neon-red' ||
+    id === 'neon-cyan' ||
+    id === 'gold-stripe'
+  );
+}
+
+export function isValidBodyKitId(id: unknown): id is BodyKitId {
+  return id === 'stock' || id === 'carbon-street' || id === 'gt-wide';
+}
+
+export function isValidStancePresetId(id: unknown): id is StancePresetId {
+  return id === 'stock' || id === 'sport' || id === 'slammed';
+}
+
+export function isValidCamberPreset(val: unknown): val is CamberPreset {
+  return val === 0 || val === 2 || val === 4;
+}
+
+export function isValidWindowTintId(id: unknown): id is WindowTintId {
+  return id === 'stock' || id === 'dark-smoke' || id === 'limo-black' || id === 'cyber-blue';
+}
+
+export function isValidHeadlightTintId(id: unknown): id is HeadlightTintId {
+  return (
+    id === 'stock' ||
+    id === 'le-mans-yellow' ||
+    id === 'ice-cyan' ||
+    id === 'crimson-devil'
+  );
 }
 
 function parseOptionalRgb(val: unknown): number | null {
@@ -164,6 +352,13 @@ export function createDefaultLoadout(packId = 'stock'): VehicleVisualLoadout {
     flameRgb: null,
     smokeRgb: null,
     spoiler: 'stock',
+    rimStyle: 'stock',
+    tireStyle: 'stock',
+    bodyKit: 'stock',
+    stance: 'stock',
+    camberDeg: 0,
+    windowTint: 'stock',
+    headlightTint: 'stock',
   };
 }
 
@@ -184,5 +379,12 @@ export function sanitizeLoadout(
     flameRgb: parseOptionalRgb(raw.flameRgb),
     smokeRgb: parseOptionalRgb(raw.smokeRgb),
     spoiler: isValidSpoilerId(raw.spoiler) ? raw.spoiler : 'stock',
+    rimStyle: isValidRimStyleId(raw.rimStyle) ? raw.rimStyle : 'stock',
+    tireStyle: isValidTireStyleId(raw.tireStyle) ? raw.tireStyle : 'stock',
+    bodyKit: isValidBodyKitId(raw.bodyKit) ? raw.bodyKit : 'stock',
+    stance: isValidStancePresetId(raw.stance) ? raw.stance : 'stock',
+    camberDeg: isValidCamberPreset(raw.camberDeg) ? raw.camberDeg : 0,
+    windowTint: isValidWindowTintId(raw.windowTint) ? raw.windowTint : 'stock',
+    headlightTint: isValidHeadlightTintId(raw.headlightTint) ? raw.headlightTint : 'stock',
   };
 }

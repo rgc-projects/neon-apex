@@ -316,6 +316,7 @@ export class VfxAudioStudioTab {
 
     // 2. Individual 3D Particle Toggles
     const secVfx = this.makeSection(lt('secVfxLive'));
+    secVfx.dataset.section = 'exhaust';
     const vfxGrid = document.createElement('div');
     vfxGrid.className = 'dlab-grid-2';
     const mkToggle = (label: string, active: boolean, onClick: () => void) => {

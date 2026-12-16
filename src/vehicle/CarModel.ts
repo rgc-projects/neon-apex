@@ -3,20 +3,48 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { getCarSignature } from '../config/carSignatures';
 import { CosmeticPack } from '../progression/CosmeticManager';
 import {
+  BodyKitId,
+  CamberPreset,
+  HeadlightTintId,
   PaintFinish,
+  RimStyleId,
   SpoilerId,
+  StancePresetId,
+  TireStyleId,
   VehicleVisualLoadout,
+  WindowTintId,
 } from '../progression/VehicleVisualLoadout';
 import { isMobileDevice, settingsManager } from '../settings/SettingsManager';
 import { CarSpec } from '../types';
+import { BodyKitHandle, buildBodyKitPart } from './AeroKitBuilder';
 import {
   getModelMountProfile,
   ModelMountProfile,
+  WheelFit,
   WheelMountDescriptor,
 } from './ModelMountProfiles';
 import { sharedPartPool } from './SharedPartPool';
 import { buildSpoilerPart, PartHandle } from './SpoilerBuilder';
 import { supercarAssets } from './SupercarLoader';
+import {
+  buildCustomRimPart,
+  buildTireSidewallPart,
+  measureWheelFit,
+  WheelPartHandle,
+} from './WheelBuilder';
+
+interface WheelRigRuntime {
+  isFront: boolean;
+  side: -1 | 1;
+  baseCenter: THREE.Vector3;
+  fit: WheelFit;
+  steerPivot: THREE.Group;
+  camberPivot: THREE.Group;
+  spinPivot: THREE.Group;
+  stockWheelFaceParts: THREE.Mesh[];
+  customRimSlot: THREE.Group;
+  customRimHandle: WheelPartHandle | null;
+}
 
 /**
  * Multi-chassis photorealistic GT3 / Hypercar 3D Vehicle Model.
@@ -33,11 +61,16 @@ export class CarModel {
   private readonly wheelContainer = new THREE.Group();
   private readonly bodySlot = new THREE.Group();
   private readonly fixedAeroSlot = new THREE.Group();
+  private readonly bodyKitSlot = new THREE.Group();
   private readonly spoilerSlot = new THREE.Group();
 
   private frontLeftPivot: THREE.Object3D | null = null;
   private frontRightPivot: THREE.Object3D | null = null;
   private wheelSpinNodes: THREE.Object3D[] = [];
+  private wheelRigs: WheelRigRuntime[] = [];
+  private sidewalls: ReturnType<typeof buildTireSidewallPart> | null = null;
+  private readonly sidewallSlot = new THREE.Group();
+  private readonly pearl = { value: 0 };
   declare private readonly wheelMounts: WheelMountDescriptor[];
   private steeringWheelNode: THREE.Object3D | null = null;
   private rearWingBlade: THREE.Object3D | null = null;
@@ -45,6 +78,13 @@ export class CarModel {
   private wingBaseAngle = 0.07;
   private activeSpoilerHandle: PartHandle | null = null;
   private activeSpoilerId: SpoilerId = 'stock';
+  private activeBodyKitHandle: BodyKitHandle | null = null;
+  private activeBodyKitId: BodyKitId = 'stock';
+  private activeRimStyle: RimStyleId = 'stock';
+  private activeTireStyle: TireStyleId = 'stock';
+  private activeStance: StancePresetId = 'stock';
+  private activeCamberDeg: CamberPreset = 0;
+  private stanceDropY = 0;
 
   private readonly profile: ModelMountProfile;
   private readonly paintMat: THREE.MeshStandardMaterial;
@@ -56,6 +96,8 @@ export class CarModel {
   private readonly turnSignalMat: THREE.MeshStandardMaterial;
   private readonly brakeDiscMat: THREE.MeshStandardMaterial;
   private readonly headlightMat: THREE.MeshBasicMaterial;
+  private headlightBeamMat: THREE.MeshBasicMaterial | null = null;
+  private readonly wingGlowMat: THREE.MeshBasicMaterial;
   private readonly brakeLightMat: THREE.MeshStandardMaterial;
   private readonly rearBounceMat: THREE.MeshBasicMaterial;
   private readonly tailHaloMat: THREE.SpriteMaterial;
@@ -110,7 +152,7 @@ export class CarModel {
     this.customFlameHex = flameColor;
   }
 
-  /** Applies a full per-car Visual Loadout cleanly with zero GLB reload and strict spoiler disposal */
+  /** Applies a full per-car Visual Loadout cleanly with zero GLB reload and strict part disposal */
   public applyVisualLoadout(loadout: VehicleVisualLoadout, pack: CosmeticPack): void {
     if (this.disposed) return;
     this.paintMat.color.setHex(pack.primaryColor ?? this.spec.primaryColor);
@@ -119,15 +161,27 @@ export class CarModel {
     this.setRimColor(loadout.rimRgb);
     this.setCaliperColor(loadout.caliperRgb);
     this.setUnderglow(loadout.underglowRgb);
+    this.wingGlowMat.color.setHex(loadout.underglowRgb ?? pack.neonColor ?? this.spec.neonColor).multiplyScalar(1.55);
     this.customFlameHex = loadout.flameRgb ?? pack.neonColor ?? null;
     this.customSmokeHex = loadout.smokeRgb;
     this.setSpoiler(loadout.spoiler);
+    this.setBodyKit(loadout.bodyKit ?? 'stock');
+    this.setRimStyle(loadout.rimStyle ?? 'stock');
+    this.setTireStyle(loadout.tireStyle ?? 'stock');
+    this.setStance(loadout.stance ?? 'stock', loadout.camberDeg ?? 0);
+    this.setWindowTint(loadout.windowTint ?? 'stock');
+    this.setHeadlightTint(loadout.headlightTint ?? 'stock');
   }
 
   public setPaintFinish(finish: PaintFinish): void {
+    this.pearl.value = finish === 'iridescent' ? 1 : 0;
     const apply = (mat: THREE.MeshStandardMaterial, isSecondary: boolean): void => {
       const phys = mat as THREE.MeshPhysicalMaterial;
       const hasClearcoat = 'clearcoat' in phys;
+      const hasIridescence = 'iridescence' in phys;
+      if (hasIridescence) {
+        phys.iridescence = 0.0;
+      }
       if (finish === 'matte') {
         mat.metalness = isSecondary ? 0.24 : 0.28;
         mat.roughness = isSecondary ? 0.68 : 0.64;
@@ -152,6 +206,19 @@ export class CarModel {
           phys.clearcoat = 1.0;
           phys.clearcoatRoughness = 0.03;
         }
+      } else if (finish === 'iridescent') {
+        mat.metalness = isSecondary ? 0.84 : 0.9;
+        mat.roughness = isSecondary ? 0.16 : 0.12;
+        mat.envMapIntensity = 2.25;
+        if (hasClearcoat) {
+          phys.clearcoat = 1.0;
+          phys.clearcoatRoughness = 0.03;
+        }
+        if (hasIridescence) {
+          phys.iridescence = isSecondary ? 0.65 : 1.0;
+          phys.iridescenceIOR = 1.38;
+          phys.iridescenceThicknessRange = [180, 520];
+        }
       } else {
         // Factory stock clearcoat
         mat.metalness = isSecondary ? 0.78 : 0.84;
@@ -162,7 +229,7 @@ export class CarModel {
           phys.clearcoatRoughness = isSecondary ? 0.08 : 0.04;
         }
       }
-      mat.needsUpdate = true;
+      if (hasClearcoat) mat.needsUpdate = true;
     };
     apply(this.paintMat, false);
     apply(this.secondaryPaintMat, true);
@@ -181,6 +248,7 @@ export class CarModel {
 
   public setUnderglow(rgb: number | null): void {
     this.underglowRgb = rgb;
+    this.wingGlowMat.color.setHex(rgb ?? this.spec.neonColor).multiplyScalar(1.55);
     if (!this.underglowGroundMesh || !this.underglowStripMesh) return;
     if (rgb === null) {
       this.underglowGroundMesh.visible = false;
@@ -194,7 +262,10 @@ export class CarModel {
   }
 
   public setLowQualityMode(low: boolean): void {
+    if (this.lowQualityMode === low) return;
     this.lowQualityMode = low;
+    if (this.activeBodyKitId === 'gt-wide') this.setBodyKit(this.activeBodyKitId, true);
+    if (this.activeTireStyle !== 'stock') this.setTireStyle(this.activeTireStyle, true);
     if (this.underglowGroundMesh) {
       this.underglowGroundMesh.visible = this.underglowRgb !== null && !low;
     }
@@ -214,6 +285,7 @@ export class CarModel {
       paintMat: this.paintMat,
       secondaryPaintMat: this.secondaryPaintMat,
       carbonMat: this.carbonMat,
+      glowMat: this.wingGlowMat,
     });
     this.activeSpoilerHandle = handle;
     this.activeSpoilerId = spoilerId;
@@ -223,9 +295,158 @@ export class CarModel {
     this.spoilerSlot.add(handle.group);
   }
 
+  /** Swaps procedural front splitter / side skirts / diffuser / canards kit cleanly */
+  public setBodyKit(kitId: BodyKitId, force = false): void {
+    if (this.disposed) return;
+    if (!force && this.activeBodyKitHandle && this.activeBodyKitId === kitId) return;
+    this.fixedAeroSlot.visible = kitId === 'stock' ||
+      (!this.profile.aero.addAeroSkirts && !(this.spec.bodyStyle === 'katana' && kitId === 'gt-wide'));
+
+    if (this.activeBodyKitHandle) {
+      this.activeBodyKitHandle.dispose();
+      this.activeBodyKitHandle = null;
+    }
+
+    const handle = buildBodyKitPart(this.spec, this.profile, kitId, {
+      carbonMat: this.carbonMat,
+      secondaryPaintMat: this.secondaryPaintMat,
+      darkAlloyMat: this.darkAlloyMat,
+    }, this.lowQualityMode);
+    this.activeBodyKitHandle = handle;
+    this.activeBodyKitId = kitId;
+    this.bodyKitSlot.add(handle.group);
+  }
+
+  /** Swaps procedural forged wheel rim geometry across all 4 wheels with zero GLB reload */
+  public setRimStyle(style: RimStyleId, force = false): void {
+    if (this.disposed) return;
+    if (!force && this.activeRimStyle === style) return;
+    this.activeRimStyle = style;
+    if (this.rimMat.vertexColors !== (style !== 'stock')) {
+      this.rimMat.vertexColors = style !== 'stock';
+      this.rimMat.needsUpdate = true;
+    }
+
+    for (const rig of this.wheelRigs) {
+      if (rig.customRimHandle) {
+        rig.customRimHandle.dispose();
+        rig.customRimHandle = null;
+      }
+      const showStock = style === 'stock';
+      for (const m of rig.stockWheelFaceParts) {
+        m.visible = showStock;
+      }
+      if (!showStock) {
+        const handle = buildCustomRimPart({
+          style,
+          fit: rig.fit,
+          side: rig.side,
+          mats: { rimMat: this.rimMat },
+        });
+        rig.customRimHandle = handle;
+        rig.customRimSlot.add(handle.group);
+      }
+    }
+  }
+
+  /** Swaps procedural tire sidewall lettering / FIA stripe rings across all 4 wheels */
+  public setTireStyle(style: TireStyleId, force = false): void {
+    if (this.disposed) return;
+    if (!force && this.activeTireStyle === style) return;
+    this.activeTireStyle = style;
+
+    this.sidewalls?.dispose();
+    this.sidewalls = null;
+    if (style !== 'stock' && this.wheelRigs.length) {
+      this.sidewalls = buildTireSidewallPart(style, this.wheelRigs, this.lowQualityMode);
+      this.sidewallSlot.add(this.sidewalls.group);
+    }
+  }
+
+  /** Applies safe clamped ride-height drop, subtle flush track offset & negative wheel camber */
+  public setStance(stance: StancePresetId, camberDeg: CamberPreset): void {
+    if (this.disposed) return;
+    this.activeStance = stance;
+    this.activeCamberDeg = camberDeg;
+
+    this.stanceDropY = stance === 'slammed' ? -0.038 : stance === 'sport' ? -0.022 : 0;
+    const trackOut = stance === 'slammed' ? 0.026 : stance === 'sport' ? 0.014 : 0;
+    const camberRad = (camberDeg * Math.PI) / 180;
+
+    for (const rig of this.wheelRigs) {
+      rig.steerPivot.position.set(
+        rig.baseCenter.x + rig.side * trackOut,
+        rig.fit.supportY[camberDeg / 2],
+        rig.baseCenter.z
+      );
+      rig.camberPivot.rotation.z = rig.side * camberRad;
+      if (!rig.isFront) {
+        const contact = rig.side < 0 ? this.rearLeftContact : this.rearRightContact;
+        contact.x = rig.steerPivot.position.x;
+      }
+    }
+    this.sidewalls?.sync();
+    this.chassis.position.y = this.stanceDropY;
+  }
+
+  public setWindowTint(tint: WindowTintId): void {
+    if (this.disposed) return;
+    const mobileGpu = isMobileDevice();
+    if (tint === 'dark-smoke') {
+      this.glassMat.color.setHex(0x070b12);
+      this.glassMat.opacity = 0.92;
+      this.glassMat.metalness = 0.24;
+      this.glassMat.roughness = 0.05;
+    } else if (tint === 'limo-black') {
+      this.glassMat.color.setHex(0x030508);
+      this.glassMat.opacity = 0.98;
+      this.glassMat.metalness = 0.2;
+      this.glassMat.roughness = 0.04;
+    } else if (tint === 'cyber-blue') {
+      this.glassMat.color.setHex(0x0b3954);
+      this.glassMat.opacity = 0.9;
+      this.glassMat.metalness = 0.65;
+      this.glassMat.roughness = 0.06;
+    } else {
+      this.glassMat.color.setHex(0x0a1320);
+      this.glassMat.opacity = 0.82;
+      this.glassMat.metalness = mobileGpu ? 0.28 : 0.15;
+      this.glassMat.roughness = mobileGpu ? 0.08 : 0.05;
+    }
+    this.glassMat.needsUpdate = true;
+  }
+
+  public setHeadlightTint(tint: HeadlightTintId): void {
+    if (this.disposed) return;
+    const projHex =
+      tint === 'le-mans-yellow'
+        ? 0xffa800
+        : tint === 'ice-cyan'
+          ? 0x00e5ff
+          : tint === 'crimson-devil'
+            ? 0xff1744
+            : 0xf4f8ff;
+    const beamHex =
+      tint === 'le-mans-yellow'
+        ? 0xffcc29
+        : tint === 'ice-cyan'
+          ? 0x22d3ee
+          : tint === 'crimson-devil'
+            ? 0xff2a54
+            : 0xeef5ff;
+    // Keep tinted projectors richly saturated (avoid >1.5x clipping to white under ACES + Bloom)
+    const mult = tint === 'stock' ? 1.55 : 1.28;
+    this.headlightMat.color.setHex(projHex).multiplyScalar(mult);
+    if (this.headlightBeamMat) {
+      this.headlightBeamMat.color.setHex(beamHex);
+      this.headlightBeamMat.opacity = tint === 'stock' ? 0.16 : 0.28;
+    }
+  }
+
   declare readonly inspection: Readonly<{
     wheelMounts: readonly WheelMountDescriptor[];
     wheels: THREE.Group;
+    sidewalls: THREE.Group;
     spoiler: THREE.Group;
     solids: readonly THREE.Group[];
     profile: ModelMountProfile;
@@ -264,8 +485,8 @@ export class CarModel {
 
     this.root.add(this.driftYawPivot);
     this.driftYawPivot.add(this.chassis);
-    this.driftYawPivot.add(this.wheelContainer);
-    this.chassis.add(this.bodySlot, this.fixedAeroSlot, this.spoilerSlot);
+    this.driftYawPivot.add(this.wheelContainer, this.sidewallSlot);
+    this.chassis.add(this.bodySlot, this.fixedAeroSlot, this.bodyKitSlot, this.spoilerSlot);
 
     const shadowTex = sharedPartPool.getContactShadowTexture();
     const glowTex = sharedPartPool.getGlowTexture();
@@ -308,6 +529,20 @@ export class CarModel {
           clearcoatRoughness: 0.08,
           envMapIntensity: 1.6,
         });
+
+    if (mobileGpu) {
+      // Compile once for every finish; changing pearl is a uniform write on StandardMaterial.
+      for (const mat of [this.paintMat, this.secondaryPaintMat]) {
+        mat.onBeforeCompile = shader => {
+          shader.uniforms.apexPearl = this.pearl;
+          shader.fragmentShader = 'uniform float apexPearl;\n' + shader.fragmentShader.replace(
+            '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+            float grazing = 1.0 - abs(dot(normal, normalize(vViewPosition)));
+            vec3 pearl = mix(vec3(0.02, 0.46, 0.68), vec3(0.7, 0.08, 0.9), grazing);
+            diffuseColor.rgb = mix(diffuseColor.rgb, pearl, apexPearl * grazing * grazing * 0.78);`);
+        };
+      }
+    }
 
     // Dry-Weave Satin Motorsport Carbon Fiber
     this.carbonMat = new THREE.MeshStandardMaterial({
@@ -374,6 +609,12 @@ export class CarModel {
     // Crisp Xenon / Laser Headlight Projectors
     this.headlightMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(0xf4f8ff).multiplyScalar(1.6),
+      toneMapped: false,
+    });
+
+    // Cyber Blade Wing Neon Light Strip Material
+    this.wingGlowMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(accentHex).multiplyScalar(1.55),
       toneMapped: false,
     });
 
@@ -463,6 +704,7 @@ export class CarModel {
       this.turnSignalMat,
       this.brakeDiscMat,
       this.headlightMat,
+      this.wingGlowMat,
       this.brakeLightMat,
       this.rearBounceMat,
       this.tailHaloMat,
@@ -484,7 +726,8 @@ export class CarModel {
     bounceGeo.rotateX(-Math.PI / 2);
     const rearBounce = new THREE.Mesh(bounceGeo, this.rearBounceMat);
     rearBounce.position.set(0, 0.07, this.profile.exhaust.z + 0.65);
-    this.chassis.add(rearBounce);
+    rearBounce.name = 'rearBounce';
+    this.driftYawPivot.add(rearBounce);
     this.disposables.push(bounceGeo);
 
     // Player-only Headlight Beams + Lightweight Mobile Bloom-OFF Underglow
@@ -499,18 +742,22 @@ export class CarModel {
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
+      this.headlightBeamMat = beamMat;
       const beamL = new THREE.Mesh(beamGeo, beamMat);
       beamL.position.set(-0.82, 0.09, -11.2);
       const beamR = new THREE.Mesh(beamGeo, beamMat);
       beamR.position.set(0.82, 0.09, -11.2);
-      this.chassis.add(beamL, beamR);
+      beamL.name = 'headlightBeamL';
+      beamR.name = 'headlightBeamR';
+      this.driftYawPivot.add(beamL, beamR);
       this.disposables.push(beamGeo, beamMat);
 
       this.buildUnderglow();
     }
 
-    // Build Fixed Carbon Aero + Initial Swappable Spoiler + Afterburner Exhaust Thrusters
+    // Build Fixed Carbon Aero + Initial Swappable BodyKit/Spoiler + Afterburner Exhaust Thrusters
     this.buildFixedAeroKit();
+    this.setBodyKit('stock');
     this.setSpoiler('stock');
     this.nitroPointLight = new THREE.PointLight(0xff9a3c, 0, 15, 1.6);
     this.buildNitroThrusters();
@@ -518,8 +765,8 @@ export class CarModel {
     if (import.meta.env.DEV) {
       this.wheelMounts = [];
       this.inspection = {
-        wheelMounts: this.wheelMounts, wheels: this.wheelContainer, spoiler: this.spoilerSlot,
-        solids: [this.bodySlot, this.fixedAeroSlot, this.spoilerSlot, this.wheelContainer],
+        wheelMounts: this.wheelMounts, wheels: this.wheelContainer, spoiler: this.spoilerSlot, sidewalls: this.sidewallSlot,
+        solids: [this.bodySlot, this.fixedAeroSlot, this.bodyKitSlot, this.spoilerSlot, this.wheelContainer],
         profile: this.profile, spoilerId: () => this.activeSpoilerId,
         materials: { paint: this.paintMat, rim: this.rimMat, caliper: this.caliperMat,
           carbon: this.carbonMat, glass: this.glassMat, brakeLight: this.brakeLightMat,
@@ -532,6 +779,7 @@ export class CarModel {
           if (this.rearWingBlade) this.rearWingBlade.rotation.x = values[4];
           if (this.rearWingFlap) this.rearWingFlap.rotation.x = values[5];
           this.wheelSpinNodes.forEach((w, i) => { w.rotation.x = values[6 + i] ?? 0; });
+          this.sidewalls?.sync();
         },
       };
     }
@@ -604,6 +852,8 @@ export class CarModel {
     });
     if (mergedStrip) {
       this.underglowStripMesh = new THREE.Mesh(mergedStrip, this.underglowStripMat);
+      this.underglowStripMesh.name = 'underglowStrip';
+      this.underglowStripMesh.position.y = Math.max(0, 0.148 - ug.stripY);
       this.underglowStripMesh.visible = false;
       this.chassis.add(this.underglowStripMesh);
       this.disposables.push(mergedStrip);
@@ -620,6 +870,12 @@ export class CarModel {
       this.fallbackShellGeo.dispose();
       this.fallbackShellGeo = null;
     }
+    for (const rig of this.wheelRigs) {
+      rig.customRimHandle?.dispose();
+    }
+    this.sidewalls?.dispose();
+    this.sidewalls = null;
+    this.wheelRigs = [];
     this.wheelContainer.clear();
     this.wheelSpinNodes = [];
     if (import.meta.env.DEV) this.wheelMounts.length = 0;
@@ -684,9 +940,6 @@ export class CarModel {
         }
       }
 
-      if (obj instanceof THREE.Mesh) {
-        this.applyMeshMaterial(obj, modelFile);
-      }
     });
 
     localRoot.updateMatrixWorld(true);
@@ -698,6 +951,17 @@ export class CarModel {
       localRoot.updateMatrixWorld(true);
     }
 
+    // Resolve mixed front/rear lamp primitives only after normalizing the model to -Z forward.
+    const mixedLights: THREE.Mesh[] = [];
+    clone.traverse(o => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const mat = o.material.name?.toLowerCase() ?? '';
+      if (mat.includes('mm_lights') || mat === 'meshesheadlight51mtl') mixedLights.push(o);
+      else this.applyMeshMaterial(o, modelFile);
+    });
+    for (const mesh of mixedLights) {
+      this.partitionMesh(mesh, this.headlightMat, this.brakeLightMat, center => center.z < 0);
+    }
     const localWheelsGroup = new THREE.Group();
     localRoot.add(localWheelsGroup);
     localRoot.updateMatrixWorld(true);
@@ -717,6 +981,39 @@ export class CarModel {
     for (const p of pivots) {
       this.wheelContainer.add(p);
     }
+
+    // Re-apply active rim/tire/stance customization if loadout arrived before async GLB finished
+    if (this.activeRimStyle !== 'stock') this.setRimStyle(this.activeRimStyle, true);
+    if (this.activeTireStyle !== 'stock') this.setTireStyle(this.activeTireStyle, true);
+    this.setStance(this.activeStance, this.activeCamberDeg);
+  }
+
+  /** Split by triangle centroid in normalized model space. Never edit shared GLB buffers. */
+  private partitionMesh(mesh: THREE.Mesh, first: THREE.Material, second: THREE.Material,
+    predicate: (center: THREE.Vector3) => boolean): void {
+    const src = mesh.geometry;
+    const positions = src.getAttribute('position');
+    const center = new THREE.Vector3(), v = new THREE.Vector3();
+    const buckets: number[][] = [[], []];
+    const count = src.index?.count ?? positions.count;
+    for (let i = 0; i < count; i += 3) {
+      const a = src.index?.getX(i) ?? i, b = src.index?.getX(i+1) ?? i+1, c = src.index?.getX(i+2) ?? i+2;
+      center.fromBufferAttribute(positions, a).add(v.fromBufferAttribute(positions, b))
+        .add(v.fromBufferAttribute(positions, c)).multiplyScalar(1/3).applyMatrix4(mesh.matrixWorld);
+      buckets[predicate(center) ? 0 : 1].push(a, b, c);
+    }
+    mesh.material = buckets[0].length ? first : second;
+    if (!buckets[0].length || !buckets[1].length) return;
+    const other = mesh.clone(false);
+    other.material = second;
+    mesh.parent!.add(other);
+    [mesh, other].forEach((part, i) => {
+      const indexed = new THREE.BufferGeometry();
+      for (const key of ['position', 'normal']) indexed.setAttribute(key, src.getAttribute(key));
+      indexed.setIndex(buckets[i]);
+      part.geometry = indexed.toNonIndexed();
+      this.disposables.push(part.geometry);
+    });
   }
 
   private batchStaticBodyMeshes(wrapper: THREE.Group, extraProtected?: (THREE.Object3D | null)[]): void {
@@ -828,6 +1125,8 @@ export class CarModel {
       this.disposables.push(merged);
 
       for (const m of entry.meshes) {
+        // ECLIPSE parents independent lamp primitives to body meshes that are batched away.
+        for (const child of [...m.children]) wrapper.attach(child);
         m.removeFromParent();
       }
     }
@@ -849,7 +1148,8 @@ export class CarModel {
         if (matName.includes('glass_gray') || name === 'glass') return this.glassMat;
         if (matName.includes('taillight') || name === 'lights_red' || name === 'brakes') return this.brakeLightMat;
         if (/^brake(?:_\d+)?$/.test(name)) return this.brakeDiscMat;
-        if (matName.includes('turn_signal') || matName.includes('projector') || name === 'leds') return this.headlightMat;
+        if (matName.includes('turn_signal')) return this.turnSignalMat;
+        if (matName.includes('projector') || name === 'leds') return this.headlightMat;
         if (matName.includes('carbon_fiber') || name.includes('carbon')) return this.carbonMat;
         if (matName.includes('metal_chrome') || matName.includes('metal_gray')) {
           return name.includes('rim') ? this.rimMat : this.darkAlloyMat;
@@ -865,7 +1165,6 @@ export class CarModel {
         if (name.includes('taillight') || name.includes('brakes')) return this.brakeLightMat;
         if (matName.includes('mm_ext')) return this.paintMat;
         if (matName.includes('mm_windows')) return this.glassMat;
-        if (matName.includes('mm_lights')) return name.includes('chassis') ? this.headlightMat : this.brakeLightMat;
         if (matName.includes('mm_wheel')) return this.rimMat;
         if (matName.includes('mm_tyre')) return this.tireMat;
         if (matName.includes('mm_rotor')) return this.brakeDiscMat;
@@ -899,7 +1198,7 @@ export class CarModel {
       if (modelFile === 'valkyrie-aventador.glb') {
         if (name.includes('discrotor')) return this.brakeDiscMat;
         if (matName.includes('mt_body') || matName.includes('mt_mirrorcover')) return this.paintMat;
-        if (matName.includes('mt_windscreens') || matName.includes('mt_glass')) return this.glassMat;
+        if (matName.includes('mt_windscreens') || (matName.includes('mt_glass') && name.includes('interrior'))) return this.glassMat;
         if (
           matName.includes('mt_tail_light') ||
           matName.includes('reflector_bl') ||
@@ -930,7 +1229,8 @@ export class CarModel {
         if (matName.startsWith('paint 2')) return this.secondaryPaintMat;
         if (matName === 'glass') return this.glassMat;
         if (matName === 'brakelight' || name.includes('taillight')) return this.brakeLightMat;
-        if (matName === 'headlight' || matName === 'signallight' || name.includes('headlight')) return this.headlightMat;
+        if (matName === 'signallight' || name.includes('turnsignals')) return this.turnSignalMat;
+        if (matName === 'headlight' || name.includes('headlight')) return this.headlightMat;
         if (matName === 'brake' || name.includes('brakepad')) return this.caliperMat;
         if (matName === 'disc' || name.includes('brakedisc')) return this.brakeDiscMat;
         // Both Rim1 & Rim2 map to rimMat (never caliperMat!)
@@ -973,7 +1273,7 @@ export class CarModel {
       this.disposables.push(discGeo);
     }
     if (this.profile.caliperSource === 'procedural') {
-      caliperGeo = new THREE.BoxGeometry(0.08, 0.16, 0.12);
+      caliperGeo = new THREE.BoxGeometry(0.058, 0.16, 0.12);
       this.disposables.push(caliperGeo);
     }
 
@@ -998,9 +1298,9 @@ export class CarModel {
 
       const isFront = localCenter.z < 0;
       const side: -1 | 1 = localCenter.x < 0 ? -1 : 1;
+      const size = box.getSize(new THREE.Vector3());
+      const radius = Math.max(0.28, (size.y + size.z) * 0.25);
       if (import.meta.env.DEV) {
-        const size = box.getSize(new THREE.Vector3());
-        const radius = Math.max(0.28, (size.y + size.z) * 0.25);
         this.wheelMounts.push({
           isFront, side,
           center: [
@@ -1024,8 +1324,12 @@ export class CarModel {
       steerPivot.position.copy(localCenter);
       localWheelsGroup.add(steerPivot);
 
+      const camberPivot = new THREE.Group();
+      steerPivot.add(camberPivot);
+
       const spinPivot = new THREE.Group();
-      steerPivot.add(spinPivot);
+      const caliperGroup = new THREE.Group();
+      camberPivot.add(spinPivot, caliperGroup);
       steerPivot.updateMatrixWorld(true);
 
       if (hasSeparatedCalipers) {
@@ -1033,7 +1337,7 @@ export class CarModel {
         for (const ch of children) {
           const cname = ch.name.toLowerCase();
           if (cname.includes('caliper') || cname.includes('brakepad')) {
-            steerPivot.attach(ch);
+            caliperGroup.attach(ch);
           } else {
             spinPivot.attach(ch);
           }
@@ -1044,16 +1348,72 @@ export class CarModel {
         if (discGeo) {
           const disc = new THREE.Mesh(discGeo, this.brakeDiscMat);
           disc.position.set(side * 0.04, 0, 0);
-          steerPivot.add(disc);
+          spinPivot.add(disc);
         }
         if (caliperGeo) {
           const caliper = new THREE.Mesh(caliperGeo, this.caliperMat);
-          caliper.position.set(side * 0.06, 0.03, isFront ? 0.14 : -0.14);
-          steerPivot.add(caliper);
+          caliper.position.set(side * 0.071, 0.03, isFront ? 0.14 : -0.14);
+          caliperGroup.add(caliper);
         }
       }
 
-      this.batchStaticBodyMeshes(spinPivot);
+      // KATANA packages its rotor and wheel face in a single primitive. Keep the actual
+      // inboard disc on both stock and custom wheels, including its brake-heat material.
+      steerPivot.updateMatrixWorld(true);
+      if (modelFile === 'katana-m4.glb') {
+        const combined = spinPivot.getObjectByProperty('material', this.rimMat) as THREE.Mesh;
+        this.partitionMesh(combined, this.brakeDiscMat, this.rimMat, v =>
+          side * (v.x - localCenter.x) < 0.04 && Math.hypot(v.y - localCenter.y, v.z - localCenter.z) < 0.24);
+        combined.name = 'rim_rotor_backing';
+      }
+      if (hasSeparatedCalipers) {
+        // These GLBs have solid calipers. Recess the disc behind the inboard face in
+        // hub space, without changing its diameter, winding or shared GLB buffers.
+        const rotor = spinPivot.getObjectByProperty('material', this.brakeDiscMat)!;
+        // VALKYRIE exports both rim variants and the tire as children of the rotor.
+        for (const child of [...rotor.children]) spinPivot.attach(child);
+        const carrier = new THREE.Group();
+        spinPivot.add(carrier);
+        carrier.attach(rotor);
+        const brakeBox = new THREE.Box3().setFromObject(caliperGroup, true);
+        const discBox = new THREE.Box3().setFromObject(carrier, true);
+        const innerX = (side < 0 ? brakeBox.max.x : brakeBox.min.x) - localCenter.x;
+        const outerX = (side < 0 ? discBox.min.x : discBox.max.x) - localCenter.x;
+        carrier.scale.x = Math.min(1, 0.016 / (discBox.max.x - discBox.min.x));
+        carrier.position.x = innerX - side * 0.004 - outerX * carrier.scale.x;
+      }
+      // Collect original node semantics before batching can erase names or fold badges into trim.
+      const stockWheelFaceParts: THREE.Mesh[] = [];
+      spinPivot.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        if (o.material === this.rimMat || /^(wheel|centre|nuts)(?:_\d+)?$|^mesh_rim_/i.test(o.name)) {
+          stockWheelFaceParts.push(o);
+        }
+      });
+      const stockFace = new THREE.Group();
+      stockFace.name = 'stock_wheel_face';
+      spinPivot.add(stockFace);
+      for (const part of stockWheelFaceParts) stockFace.attach(part);
+      this.batchStaticBodyMeshes(stockFace);
+      this.batchStaticBodyMeshes(spinPivot, [stockFace]);
+      const fit = measureWheelFit(camberPivot, side, this.tireMat, this.brakeDiscMat, caliperGroup);
+
+      const customRimSlot = new THREE.Group();
+      customRimSlot.name = 'custom_rim_slot';
+      spinPivot.add(customRimSlot);
+
+      this.wheelRigs.push({
+        isFront,
+        side,
+        baseCenter: localCenter.clone(),
+        fit,
+        steerPivot,
+        camberPivot,
+        spinPivot,
+        stockWheelFaceParts: stockFace.children as THREE.Mesh[],
+        customRimSlot,
+        customRimHandle: null,
+      });
 
       this.wheelSpinNodes.push(spinPivot);
       if (isFront) {
@@ -1206,6 +1566,7 @@ export class CarModel {
     const wheelSteerRad = -steerVisual * 0.44 + visualSlipAngle * 0.64;
     if (this.frontLeftPivot) this.frontLeftPivot.rotation.y = wheelSteerRad;
     if (this.frontRightPivot) this.frontRightPivot.rotation.y = wheelSteerRad;
+    this.sidewalls?.sync();
 
     if (this.steeringWheelNode) {
       this.steeringWheelNode.rotation.y = wheelSteerRad * 1.6;
@@ -1214,7 +1575,21 @@ export class CarModel {
     this.driftYawPivot.rotation.y = -visualSlipAngle;
     this.chassis.rotation.z = bodyRoll;
     this.chassis.rotation.x = bodyPitch;
-    this.chassis.position.y = suspensionY;
+    // Lower support of a conservative sill box after XYZ roll then pitch, in road space.
+    // Guard the rear strakes separately: their bottom is lower than the front splitter.
+    const aero = this.profile.aero;
+    const front = bodyPitch < 0;
+    const reach = front ? -aero.splitterZ + 0.19 : aero.diffuserZ + 0.18;
+    const floor = this.fixedAeroSlot.visible && aero.addAeroSkirts ? (front ? 0.13 : 0.115) : 0.134;
+    const sinPitch = Math.sin(bodyPitch), cosPitch = Math.cos(bodyPitch);
+    const yScale = Math.cos(bodyRoll) * cosPitch;
+    const rollDrop = 1.24 * Math.abs(Math.sin(bodyRoll)) * cosPitch;
+    let lowY = floor * yScale - rollDrop - reach * Math.abs(sinPitch);
+    const hull = this.profile.floorSupports;
+    if (hull) for (let i = 0; i < hull.length; i++) {
+      lowY = Math.min(lowY, hull[i][0] * yScale - rollDrop - hull[i][1] * sinPitch);
+    }
+    this.chassis.position.y = Math.max(suspensionY + this.stanceDropY, 0.006 - lowY);
 
     // Subtle breathing pulse on underglow & automatic airborne fade-out for ground halo
     if (this.underglowRgb !== null && this.underglowGroundMat && this.underglowGroundMesh) {
@@ -1321,6 +1696,16 @@ export class CarModel {
       this.activeSpoilerHandle.dispose();
       this.activeSpoilerHandle = null;
     }
+    if (this.activeBodyKitHandle) {
+      this.activeBodyKitHandle.dispose();
+      this.activeBodyKitHandle = null;
+    }
+    for (const rig of this.wheelRigs) {
+      rig.customRimHandle?.dispose();
+    }
+    this.sidewalls?.dispose();
+    this.sidewalls = null;
+    this.wheelRigs = [];
     if (this.fallbackShellGeo) {
       this.fallbackShellGeo.dispose();
       this.fallbackShellGeo = null;

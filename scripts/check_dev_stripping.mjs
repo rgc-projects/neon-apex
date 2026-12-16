@@ -36,7 +36,7 @@ const FORBIDDEN_PATTERNS = [
   'LivePracticeHUD', 'freePracticeActive', 'customPracticeCfg', 'practiceTimeScale',
   'launchFreePractice', 'hotSwapPracticeCar', 'teleportPlayerToT',
   'PracticeTimers', 'PracticeTuning', 'tunedSpec', 'driftChargeMul', 'nitroCapMul',
-  'applyLivePracticeLoadout', 'applyLivePracticeSpec', 'practiceLastInput', 'practiceStartT',
+  'applyLivePracticeLoadout', 'applyLivePracticeSpec', 'practiceLastInput', 'practiceStartT', 'practiceDraft',
 ];
 
 let totalBytes = 0;

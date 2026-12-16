@@ -23,6 +23,7 @@ export interface SpoilerMaterials {
   paintMat: THREE.Material;
   secondaryPaintMat: THREE.Material;
   carbonMat: THREE.Material;
+  glowMat?: THREE.Material;
 }
 
 function addBoxPart(
@@ -48,7 +49,7 @@ function addBoxPart(
 }
 
 /**
- * Merges static spoiler sub-parts per material so each spoiler option costs only 1-2 Draw Calls!
+ * Merge fixed components by material, keeping animated elements independent.
  */
 function finalizeStaticBatches(
   group: THREE.Group,
@@ -73,7 +74,7 @@ function finalizeStaticBatches(
 }
 
 /**
- * Builds one of 3 distinct visual spoilers per car following each chassis's verified `wingStrategy`:
+ * Builds one of 5 visual spoilers per car following the chassis's `wingStrategy`:
  * - `replace` (APEX-V12, KATANA-RS, ECLIPSE-EVO): distinct full silhouette swap
  * - `active-dual` (VALKYRIE-GT): preserves active biplane DRS + air-brake animation
  * - `augment` (PHANTOM-X): keeps factory built-in GLB wing and attaches clean motorsport extensions
@@ -90,6 +91,7 @@ export function buildSpoilerPart(
   const carbonBucket = { geos: [] as THREE.BufferGeometry[], mat: mats.carbonMat };
   const paintBucket = { geos: [] as THREE.BufferGeometry[], mat: mats.paintMat };
   const accentBucket = { geos: [] as THREE.BufferGeometry[], mat: mats.secondaryPaintMat };
+  const glowBucket = { geos: [] as THREE.BufferGeometry[], mat: mats.glowMat ?? mats.secondaryPaintMat };
 
   let wingBlade: THREE.Object3D | null = null;
   let wingFlap: THREE.Object3D | null = null;
@@ -114,7 +116,16 @@ export function buildSpoilerPart(
     return mesh;
   };
 
-  // Strategy 1: PHANTOM-X (built-in GLB wing at X +-1.029, Y 0.895..1.213, Z 1.936..2.531)
+  const attachStrip = (blade: THREE.Object3D, width: number, depth: number) => {
+    const geo = new THREE.BoxGeometry(width, 0.024, 0.042);
+    ownedGeos.push(geo);
+    const strip = new THREE.Mesh(geo, mats.glowMat ?? mats.secondaryPaintMat);
+    strip.name = 'wingLightStrip';
+    strip.position.z = depth / 2 + 0.012;
+    blade.add(strip);
+  };
+
+  // Strategy 1: PHANTOM-X (built-in GLB wing)
   if (profile.wingStrategy === 'augment') {
     if (spoilerId === 'gt-carbon') {
       // Oversized motorsport carbon endplates + under-wing vortex strakes hugging factory wing tips
@@ -130,8 +141,25 @@ export function buildSpoilerPart(
       for (const side of [-1, 1] as const) {
         addBoxPart(carbonBucket, 0.036, 0.16, 0.36, side * 0.99, 1.24, 2.34, 0.14, 0, 0);
       }
+    } else if (spoilerId === 'time-attack') {
+      // Twin-tier overhead Time-Attack carbon secondary flap + towering chassis endplates
+      wingBaseAngle = 0.12;
+      wingFlap = makeAnimatedBlade(2.14, 0.04, 0.22, 1.38, 2.38, 0.2);
+      for (const side of [-1, 1] as const) {
+        addBoxPart(carbonBucket, 0.048, 0.56, 0.68, side * 1.024, 1.19, 2.31, 0.04, 0, 0);
+        addBoxPart(carbonBucket, 0.042, 0.4, 0.22, side * 0.52, 1.2, 2.32, -0.1, 0, 0);
+      }
+    } else if (spoilerId === 'cyber-blade') {
+      // Glowing cyber light-bar trailing strip + swept neon-tipped outer winglets
+      wingBaseAngle = -0.16;
+      wingBlade = makeAnimatedBlade(2.08, 0.042, 0.12, 1.21, 2.47, wingBaseAngle);
+      attachStrip(wingBlade, 2, 0.12);
+      for (const side of [-1, 1] as const) {
+        addBoxPart(carbonBucket, 0.042, 0.3, 0.54, side * 1.025, 1.15, 2.32, 0.12, 0, side * -0.12);
+        addBoxPart(glowBucket, 0.046, 0.03, 0.48, side * 1.04, 1.28, 2.34, 0.12, 0, side * -0.12);
+      }
     }
-    finalizeStaticBatches(group, [carbonBucket, paintBucket, accentBucket], ownedGeos);
+    finalizeStaticBatches(group, [carbonBucket, paintBucket, accentBucket, glowBucket], ownedGeos);
   }
   // Strategy 2: VALKYRIE-GT (active dual-plane wedge hypercar wing)
   else if (profile.wingStrategy === 'active-dual') {
@@ -159,7 +187,7 @@ export function buildSpoilerPart(
       }
       // Central aero shark-fin spine
       addBoxPart(carbonBucket, 0.036, strutH + 0.08, 0.52, 0, wing.strutBaseY + strutH * 0.5, wing.z - 0.08, 0.1, 0, 0);
-    } else {
+    } else if (spoilerId === 'aero-fin') {
       // aero-fin: low-drag compact dual active blade + sleek tucked endplates
       const w = wing.width - 0.16;
       const y = wing.y - 0.07;
@@ -171,8 +199,35 @@ export function buildSpoilerPart(
         addBoxPart(carbonBucket, 0.044, strutH, 0.22, side * (wing.strutX - 0.04), wing.strutBaseY + strutH * 0.5, wing.z);
         addBoxPart(paintBucket, 0.036, 0.16, 0.36, side * w * 0.5, y + 0.01, wing.z + 0.03, 0.08, 0, 0);
       }
+    } else if (spoilerId === 'time-attack') {
+      // Towering dual-element Time-Attack wing with aggressive chassis-mount pylons & center spine
+      const w = wing.width + 0.24;
+      const y = wing.y + 0.2;
+      wingBaseAngle = wing.baseAngle + 0.06;
+      wingBlade = makeAnimatedBlade(w, 0.056, 0.42, y, wing.z + 0.06, wingBaseAngle);
+      wingFlap = makeAnimatedBlade(w - 0.08, 0.044, 0.24, y + 0.16, wing.z + 0.19, 0.24);
+      const strutH = y - wing.strutBaseY + 0.08;
+      for (const side of [-1, 1] as const) {
+        addBoxPart(carbonBucket, 0.055, strutH, 0.28, side * (wing.strutX + 0.04), wing.strutBaseY + strutH * 0.5, wing.z, -0.16, 0, 0);
+        addBoxPart(carbonBucket, 0.048, 0.54, 0.68, side * w * 0.5, y + 0.05, wing.z + 0.1, 0.05, 0, 0);
+        addBoxPart(paintBucket, 0.054, 0.09, 0.6, side * (w * 0.5 + 0.004), y + 0.28, wing.z + 0.11, 0.05, 0, 0);
+      }
+      addBoxPart(carbonBucket, 0.038, strutH + 0.1, 0.58, 0, wing.strutBaseY + strutH * 0.52, wing.z - 0.06, 0.12, 0, 0);
+    } else if (spoilerId === 'cyber-blade') {
+      // Sleek swept cyber active wing with glowing neon rear edge & slanted blade endplates
+      const w = wing.width + 0.12;
+      const y = wing.y + 0.06;
+      wingBaseAngle = 0.06;
+      wingBlade = makeAnimatedBlade(w, 0.044, 0.34, y, wing.z + 0.04, wingBaseAngle);
+      attachStrip(wingBlade, w - 0.14, 0.34);
+      const strutH = Math.max(0.18, y - wing.strutBaseY);
+      for (const side of [-1, 1] as const) {
+        addBoxPart(carbonBucket, 0.046, strutH + 0.08, 0.3, side * wing.strutX, wing.strutBaseY + strutH * 0.5, wing.z + 0.02, -0.2, 0, side * 0.16);
+        addBoxPart(glowBucket, 0.048, 0.03, 0.42, side * (w * 0.5), y + 0.08, wing.z + 0.05, 0.08, 0, 0);
+        addBoxPart(carbonBucket, 0.042, 0.26, 0.48, side * (w * 0.5), y + 0.01, wing.z + 0.05, 0.08, 0, 0);
+      }
     }
-    finalizeStaticBatches(group, [carbonBucket, paintBucket, accentBucket], ownedGeos);
+    finalizeStaticBatches(group, [carbonBucket, paintBucket, accentBucket, glowBucket], ownedGeos);
   }
   // Strategy 3: Full procedural replacement (`APEX-V12`, `KATANA-RS`, `ECLIPSE-EVO`)
   else {
@@ -229,7 +284,7 @@ export function buildSpoilerPart(
         // Subtle secondary upper aero bridge
         addBoxPart(carbonBucket, w * 0.72, 0.03, 0.14, 0, y + 0.095, wing.z + 0.12, 0.16, 0, 0);
       }
-    } else {
+    } else if (spoilerId === 'aero-fin') {
       // aero-fin variants (markedly lower / sleeker low-drag profile!)
       if (spec.id === 'apex-v12') {
         // APEX-V12: Swept Low-Drag Carbon Ducktail Lip + twin trunk strakes
@@ -262,8 +317,36 @@ export function buildSpoilerPart(
           addBoxPart(carbonBucket, 0.36, 0.026, 0.2, side * 0.52, baseY + 0.04, wing.z + 0.06, 0.12, 0, side * 0.08);
         }
       }
+    } else if (spoilerId === 'time-attack') {
+      // High-downforce twin-element Time Attack carbon wing + tall sculpted endplates + center DRS fin
+      const w = wing.width + 0.24;
+      const y = wing.y + 0.2;
+      wingBaseAngle = wing.baseAngle + 0.05;
+      wingBlade = makeAnimatedBlade(w, 0.056, 0.42, y, wing.z + 0.06, wingBaseAngle);
+      wingFlap = makeAnimatedBlade(w - 0.08, 0.042, 0.22, y + 0.15, wing.z + 0.18, 0.24);
+      const strutH = y - wing.strutBaseY + 0.06;
+      for (const side of [-1, 1] as const) {
+        addBoxPart(carbonBucket, 0.052, strutH, 0.26, side * (wing.strutX - 0.02), wing.strutBaseY + strutH * 0.48, wing.z - 0.04, -0.16, 0, 0);
+        addBoxPart(carbonBucket, 0.054, 0.06, 0.32, side * (wing.strutX - 0.02), y + 0.06, wing.z + 0.05);
+        addBoxPart(carbonBucket, 0.046, 0.54, 0.66, side * w * 0.5, y + 0.05, wing.z + 0.1, 0.06, 0, 0);
+        addBoxPart(paintBucket, 0.052, 0.09, 0.58, side * (w * 0.5 + 0.004), y + 0.27, wing.z + 0.11, 0.06, 0, 0);
+      }
+      addBoxPart(carbonBucket, 0.036, strutH * 0.86, 0.46, 0, wing.strutBaseY + strutH * 0.44, wing.z - 0.08, 0.12, 0, 0);
+    } else if (spoilerId === 'cyber-blade') {
+      // Sleek forward-swept carbon blade with integrated glowing cyber light strip
+      const w = wing.width + 0.12;
+      const y = wing.y + 0.08;
+      wingBaseAngle = 0.07;
+      wingBlade = makeAnimatedBlade(w, 0.046, 0.34, y, wing.z + 0.04, wingBaseAngle);
+      attachStrip(wingBlade, w - 0.12, 0.34);
+      const strutH = Math.max(0.18, y - wing.strutBaseY);
+      for (const side of [-1, 1] as const) {
+        addBoxPart(carbonBucket, 0.05, strutH + 0.08, 0.3, side * wing.strutX, wing.strutBaseY + strutH * 0.5, wing.z + 0.02, -0.2, 0, side * 0.15);
+        addBoxPart(carbonBucket, 0.042, 0.28, 0.48, side * w * 0.5, y + 0.01, wing.z + 0.05, 0.08, 0, 0);
+        addBoxPart(glowBucket, 0.048, 0.03, 0.44, side * (w * 0.5 + 0.004), y + 0.1, wing.z + 0.06, 0.08, 0, 0);
+      }
     }
-    finalizeStaticBatches(group, [carbonBucket, paintBucket, accentBucket], ownedGeos);
+    finalizeStaticBatches(group, [carbonBucket, paintBucket, accentBucket, glowBucket], ownedGeos);
   }
 
   let disposed = false;

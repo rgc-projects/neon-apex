@@ -147,7 +147,7 @@ export function enhanceCollapsibleSections(
     if (!titleEl || sec.dataset.accordionReady === '1') return;
     sec.dataset.accordionReady = '1';
 
-    const key = `${tabKey}:${index}`;
+    const key = `${tabKey}:${sec.dataset.section ?? index}`;
     const isCollapsed = collapsedState.has(key)
       ? Boolean(collapsedState.get(key))
       : index >= defaultExpandedCount;

@@ -139,20 +139,20 @@ try {
       await swap(nextCar);
       assert.equal(await hud.locator('[data-pg-car].active').getAttribute('data-pg-car'), nextCar);
       assert.equal(await hud.locator('[data-pg-mul=cruiseMul]').inputValue(), '0.975');
-      await hud.locator('[data-pg-spoiler=gt-carbon]').click();
+      await hud.locator('[data-pg-look=spoiler][value=gt-carbon]').click();
       await hud.locator('[data-pg-ug]:not([data-pg-ug=off])').first().click();
       assert.equal(await store(), baseline);
       await swap(initialCar);
-      assert.equal(await hud.locator('[data-pg-spoiler=stock].active').count(), 1);
+      assert.equal(await hud.locator('[data-pg-look=spoiler][value=stock].active').count(), 1);
       await swap(nextCar);
-      assert.equal(await hud.locator('[data-pg-spoiler=gt-carbon].active').count(), 1);
+      assert.equal(await hud.locator('[data-pg-look=spoiler][value=gt-carbon].active').count(), 1);
       assert.ok(await pixels());
       await shot('practice');
       await page.keyboard.press('F9');
       await page.waitForSelector('#dev-apex-lab-panel');
       assert.equal(await store(), baseline);
       console.log('[PASS] palette input, zone selection, solo practice, hot swap, isolated cosmetics');
-      const wings = page.locator('#dlab-body > section').nth(1);
+      const wings = page.locator('#dlab-body [data-section=aero]');
       await wings.locator('.dlab-sec-toggle').click();
       await page.click('#dlab-dock-hotspots');
       await page.click('[data-hotspot=wing]');
@@ -215,7 +215,7 @@ try {
       console.log(await report.innerText());
       assert.equal((await report.innerText()).match(/· 通过 FL FR RL RR/g)?.length, 5);
       await shot('audit');
-      for (const label of ['100× 换翼压测', '25× 换车压测', '15组合巡检']) {
+      for (const label of ['100× 换件压测', '25× 换车压测', '25× 组合巡检']) {
         await report.getByText(label).click();
         await page.locator('#dev-apex-lab-panel:not([inert])').waitFor({ timeout: 120000 });
         const status = await report.getByText('释放事件').innerText();

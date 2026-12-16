@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { TireStyleId } from '../progression/VehicleVisualLoadout';
 import {
   createContactShadowTexture,
   createHeadlightBeamTexture,
@@ -14,6 +15,15 @@ class SharedPartPoolImpl {
   private glowTex: THREE.CanvasTexture | null = null;
   private beamTex: THREE.CanvasTexture | null = null;
   private underglowTex: THREE.CanvasTexture | null = null;
+  private readonly sidewallTexCache = new Map<string, THREE.Texture>();
+
+  /** Only at global teardown, after all cars have released their handles. */
+  public dispose(): void {
+    for (const texture of this.sidewallTexCache.values()) texture.dispose();
+    this.sidewallTexCache.clear();
+    for (const tex of [this.shadowTex, this.glowTex, this.beamTex, this.underglowTex]) tex?.dispose();
+    this.shadowTex = this.glowTex = this.beamTex = this.underglowTex = null;
+  }
 
   public getContactShadowTexture(): THREE.CanvasTexture {
     if (!this.shadowTex) {
@@ -88,6 +98,93 @@ class SharedPartPoolImpl {
     const tex = new THREE.CanvasTexture(canvas);
     tex.needsUpdate = true;
     this.underglowTex = tex;
+    return tex;
+  }
+
+  /**
+   * Procedural high-contrast Tire Sidewall Decal Ring texture (cached globally per TireStyleId).
+   * Renders crisp curved motorsport lettering or FIA colored sidewall rings with zero external PNGs.
+   */
+  public getTireSidewallTexture(style: TireStyleId, low = false): THREE.Texture | null {
+    if (style === 'stock') return null;
+    const key = `${style}:${low}`;
+    const cached = this.sidewallTexCache.get(key);
+    if (cached) return cached;
+
+    if (typeof document === 'undefined') {
+      const data = new Uint8Array([255, 255, 255, 255]);
+      const fallback = new THREE.DataTexture(data, 1, 1);
+      fallback.needsUpdate = true;
+      this.sidewallTexCache.set(key, fallback);
+      return fallback;
+    }
+
+    const size = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = low ? 256 : size;
+    const ctx = canvas.getContext('2d')!;
+    if (low) ctx.scale(0.5, 0.5);
+    const cx = size * 0.5;
+    const cy = size * 0.5;
+    ctx.clearRect(0, 0, size, size);
+
+    const ringRadius = size * 0.425;
+    const drawArcText = (text: string, startAngle: number, color: string, fontSize = 26) => {
+      ctx.save();
+      ctx.font = `900 ${fontSize}px "Segoe UI", Arial, sans-serif`;
+      ctx.fillStyle = color;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const step = 0.088;
+      const offset = -((text.length - 1) * step) * 0.5;
+      for (let i = 0; i < text.length; i++) {
+        const ang = startAngle + offset + i * step;
+        ctx.save();
+        ctx.translate(cx + Math.cos(ang) * ringRadius, cy + Math.sin(ang) * ringRadius);
+        ctx.rotate(ang + Math.PI / 2);
+        ctx.fillText(text[i], 0, 0);
+        ctx.restore();
+      }
+      ctx.restore();
+    };
+
+    const drawRing = (r: number, width: number, color: string, dash: number[] = []) => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.setLineDash(dash);
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    if (style === 'racing-white') {
+      drawArcText('NEON APEX', -Math.PI * 0.5, '#f8fafc', 29);
+      drawArcText('PRO SLICK R20', Math.PI * 0.5, '#f8fafc', 26);
+      drawRing(size * 0.425, 3, 'rgba(248,250,252,0.5)', [18, 22]);
+    } else if (style === 'neon-red') {
+      drawRing(size * 0.435, 11, '#ef4444');
+      drawRing(size * 0.402, 3, 'rgba(255,255,255,0.65)', [28, 34]);
+      drawArcText('APEX SOFT', -Math.PI * 0.5, '#ffffff', 24);
+      drawArcText('P-ZERO GT', Math.PI * 0.5, '#fecaca', 22);
+    } else if (style === 'neon-cyan') {
+      drawRing(size * 0.435, 10, '#22d3ee');
+      drawRing(size * 0.402, 3, 'rgba(165,243,252,0.75)', [24, 20]);
+      drawArcText('CYBER GRIP', -Math.PI * 0.5, '#cffafe', 24);
+      drawArcText('HYPER SPEC', Math.PI * 0.5, '#67e8f9', 22);
+    } else if (style === 'gold-stripe') {
+      drawRing(size * 0.435, 10, '#f59e0b');
+      drawRing(size * 0.398, 2.5, 'rgba(253,230,138,0.72)');
+      drawArcText('APEX GT3', -Math.PI * 0.5, '#fef3c7', 24);
+      drawArcText('TROFEO R', Math.PI * 0.5, '#fde68a', 22);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.sidewallTexCache.set(key, tex);
     return tex;
   }
 }

@@ -3,7 +3,7 @@ import { CAR_SPECS } from '../config/cars';
 import { TRACK_CONFIGS } from '../config/tracks';
 import { i18n } from '../i18n/i18n';
 import { cosmeticManager } from '../progression/CosmeticManager';
-import { SPOILER_OPTIONS, UNDERGLOW_COLOR_OPTIONS, VehicleVisualLoadout } from '../progression/VehicleVisualLoadout';
+import { BODY_KIT_OPTIONS, RIM_STYLE_OPTIONS, SPOILER_OPTIONS, UNDERGLOW_COLOR_OPTIONS, VehicleVisualLoadout } from '../progression/VehicleVisualLoadout';
 import { SteeringAssistMode } from '../settings/SettingsManager';
 import { KIT_PRESETS, KitPresetId, TUNING_SLIDERS, TuningMulState } from './PracticeTuning';
 import { PracticeTimers } from './PracticeTimers';
@@ -62,6 +62,7 @@ export class LivePracticeHUD {
   }
 
   public show(opts: {
+    loadout: VehicleVisualLoadout;
     freePractice: boolean;
     provingGround: boolean;
     label: string;
@@ -73,7 +74,7 @@ export class LivePracticeHUD {
     this.venueLabel = opts.label;
     this.activeZoneId = PROVING_GROUND_ZONES.find(z => z.t === opts.startT)?.id ?? 'drag';
     this.drawerOpen = false;
-    this.drafts = {};
+    this.drafts = { [CAR_SPECS[this.host.getSelectedCarIndex()].id]: structuredClone(opts.loadout) };
     this.muls = { ...opts.multipliers };
     this.activePreset = (Object.keys(KIT_PRESETS) as KitPresetId[]).find(id =>
       TUNING_SLIDERS.every(([, key]) => this.muls[key] === KIT_PRESETS[id][key])) ?? 'custom';
@@ -304,10 +305,16 @@ export class LivePracticeHUD {
   }
 
   private render(): void {
+    const scrollTop = this.root.querySelector('.dlab-pg-drawer-body')?.scrollTop ?? 0;
     const ts = this.host.getPracticeTimeScale();
     const curCarIdx = this.host.getSelectedCarIndex();
     const curSpec = CAR_SPECS[curCarIdx] ?? CAR_SPECS[0];
     const loadout = this.draft(curSpec.id);
+    const look = [
+      ['spoiler', lt('secSpoiler'), SPOILER_OPTIONS],
+      ['bodyKit', lt('secBodyKit'), BODY_KIT_OPTIONS],
+      ['rimStyle', lt('lblRimStyle'), RIM_STYLE_OPTIONS],
+    ] as const;
     this.root.dataset.racers = String(this.host.getRacerCount());
     const assist = this.host.getPracticeSteeringAssist();
 
@@ -386,14 +393,12 @@ export class LivePracticeHUD {
 
           <div class="dlab-sec">
             <div class="dlab-sec-t">${lt('pgQuickLook')}</div>
-            <div class="dlab-grid-3">
-              ${SPOILER_OPTIONS.map(
-                (sp) => `
-                <button class="dlab-btn ${loadout.spoiler === sp.id ? 'active' : ''}" data-pg-spoiler="${sp.id}" type="button">
-                  ${i18n.isZh ? sp.nameZh : sp.nameEn}
-                </button>`
-              ).join('')}
-            </div>
+            ${look.map(([slot, label, options]) => `
+              <div class="dlab-info">${label}</div>
+              <div class="dlab-grid-3">${options.map(option => `
+                <button class="dlab-btn ${loadout[slot] === option.id ? 'active' : ''}" data-pg-look="${slot}" value="${option.id}" type="button">
+                  ${i18n.isZh ? option.nameZh : option.nameEn}
+                </button>`).join('')}</div>`).join('')}
             <div class="dlab-swatch-row" style="margin-top:6px;">
               ${UNDERGLOW_COLOR_OPTIONS.slice(0, 7)
                 .map(
@@ -462,6 +467,8 @@ export class LivePracticeHUD {
     `;
 
     this.ggCanvas = this.root.querySelector('#dlab-live-gg');
+    const drawer = this.root.querySelector('.dlab-pg-drawer-body');
+    if (drawer) drawer.scrollTop = scrollTop;
     this.numsEl = this.root.querySelector('#dlab-live-nums');
     this.timersEl = this.root.querySelector('#dlab-pg-timers');
     this.inputEl = this.root.querySelector('#dlab-pg-inputs');
@@ -509,11 +516,11 @@ export class LivePracticeHUD {
       this.activeZoneId = 'drag';
       this.venueLabel = i18n.isZh ? PROVING_GROUND_TRACK.nameZh : PROVING_GROUND_TRACK.name;
       this.host.launchFreePractice({
+        loadout,
         customTrack: PROVING_GROUND_TRACK,
         startT: PROVING_GROUND_ZONES[0].t,
         multipliers: this.muls,
       });
-      this.host.applyLivePracticeLoadout(loadout);
       this.resetKinematics();
       this.render();
     });
@@ -526,11 +533,11 @@ export class LivePracticeHUD {
         this.isProvingGround = false;
         this.venueLabel = i18n.isZh ? cfg.nameZh : cfg.name;
         this.host.launchFreePractice({
+          loadout,
           trackIndex: idx,
           startT: 0.02,
           multipliers: this.muls,
         });
-        this.host.applyLivePracticeLoadout(loadout);
         this.resetKinematics();
         this.render();
       });
@@ -581,10 +588,11 @@ export class LivePracticeHUD {
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>('[data-pg-spoiler]').forEach((b) => {
+    this.root.querySelectorAll<HTMLButtonElement>('[data-pg-look]').forEach((b) => {
       b.addEventListener('click', () => {
-        const id = b.dataset.pgSpoiler as 'stock' | 'gt-carbon' | 'aero-fin';
-        loadout.spoiler = id;
+        const row = look.find(([key]) => key === b.dataset.pgLook);
+        if (!row || !row[2].some(option => option.id === b.value)) return;
+        Object.assign(loadout, { [row[0]]: b.value });
         this.host.applyLivePracticeLoadout(loadout);
         this.render();
       });

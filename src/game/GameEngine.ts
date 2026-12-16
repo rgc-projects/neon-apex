@@ -9,6 +9,7 @@ import { AI_PROFILES, CAR_SPECS } from '../config/cars';
 import { getCarSignature } from '../config/carSignatures';
 import { TRACK_CONFIGS } from '../config/tracks';
 import { cosmeticManager } from '../progression/CosmeticManager';
+import type { VehicleVisualLoadout } from '../progression/VehicleVisualLoadout';
 import { masteryManager } from '../progression/MasteryManager';
 import {
   GhostCarVisual,
@@ -67,6 +68,7 @@ export class GameEngine {
   declare private labFrame?: (dt: number, now: number) => void;
   declare private previewGraphics?: GraphicsSettings;
   declare private testSpec?: (typeof CAR_SPECS)[number];
+  declare private practiceDraft?: VehicleVisualLoadout;
   declare private freePracticeActive?: boolean;
   declare private customPracticeCfg?: TrackConfig;
   declare private practiceStartT?: number;
@@ -741,12 +743,13 @@ export class GameEngine {
             this.applyGraphicsSettings(settingsManager.settings.graphics, false);
           },
           getBaseExposure: () => this.baseExposure,
-          launchLiveTestDrive: (mul) => {
+          launchLiveTestDrive: (mul, loadout) => {
             if (this.state !== 'MENU') return;
             this.audio.unlock();
             this.freePracticeActive = false;
             this.practiceTimeScale = 1;
             this.testSpec = tunedSpec(CAR_SPECS[this.selectedCarIndex], mul);
+            this.practiceDraft = { ...loadout };
             this.startRace({ mode: 'lab-test', recordEligible: false, progressionEligible: false, ghostWriteEligible: false });
             // Instant 0-countdown launch with non-persistent experimental physics multipliers
             this.countdownTimer = 0.05;
@@ -770,6 +773,7 @@ export class GameEngine {
             }
             const baseSpec = CAR_SPECS[this.selectedCarIndex];
             this.testSpec = tunedSpec(baseSpec, options.multipliers);
+            this.practiceDraft = { ...options.loadout };
             this.startRace({ mode: 'lab-test', recordEligible: false, progressionEligible: false, ghostWriteEligible: false });
           },
           teleportPlayerToT: (tNorm, initialSpeedKmh = 0) => {
@@ -801,6 +805,7 @@ export class GameEngine {
             Object.assign(racer, { spec: nextSpec, model: nextModel, colorHex: nextSpec.neonHex });
             this.selectedCarIndex = carIndex;
             this.testSpec = nextSpec;
+            this.practiceDraft = { ...loadout };
             racer.poseRevision = (racer.poseRevision ?? 0) + 1;
             racer.syncWorldTransform(this.spline, 0, false);
             this.scene.remove(oldModel.root);
@@ -817,6 +822,7 @@ export class GameEngine {
           },
           applyLivePracticeLoadout: (loadout) => {
             if (!this.freePracticeActive || !this.playerRacer) return;
+            this.practiceDraft = { ...loadout };
             const pack = cosmeticManager.getPackById(loadout.packId);
             this.playerRacer.model.applyVisualLoadout(loadout, pack);
             this.playerRacer.model.setLowQualityMode(settingsManager.settings.graphics.qualityPreset === 'low');
@@ -1391,6 +1397,7 @@ export class GameEngine {
     this.session = OFFICIAL;
     if (import.meta.env.DEV) {
       this.testSpec = undefined;
+      this.practiceDraft = undefined;
       this.freePracticeActive = false;
       this.practiceTimeScale = 1;
       this.practiceStartT = undefined;
@@ -1436,7 +1443,8 @@ export class GameEngine {
     const raceLaps = isDevFreePractice ? 99 : isSoloSector ? 1 : this.selectedLaps || route.defaultLaps;
     const playerSpec = (import.meta.env.DEV ? this.testSpec : undefined) ?? CAR_SPECS[this.selectedCarIndex];
     cosmeticManager.setActiveCarId(playerSpec.id);
-    const playerLoadout = cosmeticManager.getLoadout(playerSpec.id);
+    const playerLoadout = (import.meta.env.DEV && policy.mode === 'lab-test' ? this.practiceDraft : undefined)
+      ?? cosmeticManager.getLoadout(playerSpec.id);
     const cosmetic = cosmeticManager.getPackById(playerLoadout.packId);
     const isLowPreset = settingsManager.settings.graphics.qualityPreset === 'low';
     this.audio.setCarAudioProfile(getCarSignature(playerSpec).audio);

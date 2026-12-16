@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CAR_SPECS } from '../config/cars';
 import { cosmeticManager } from '../progression/CosmeticManager';
-import { createDefaultLoadout, SpoilerId } from '../progression/VehicleVisualLoadout';
+import { createDefaultLoadout, RIM_STYLE_OPTIONS, SPOILER_OPTIONS, VehicleVisualLoadout } from '../progression/VehicleVisualLoadout';
 import { supercarAssets } from '../vehicle/SupercarLoader';
 import { auditMounts } from './MountAudit';
 import { downloadJson } from './LabSession';
@@ -11,7 +11,13 @@ import type { DevHostContext } from './LabTypes';
 const metrics = ['calls', 'triangles', 'geometries', 'textures'] as const;
 type Budget = Record<typeof metrics[number], number>;
 type Row = ReturnType<typeof auditMounts> & { stock: Budget; full: Budget; delta: Budget };
-type Job = 'single' | 'fleet' | 'btnStress100' | 'btnStressCar25' | 'btnAuditAll15';
+type Job = 'single' | 'fleet' | 'btnStress100' | 'btnStressCar25' | 'btnAuditAll25';
+const fullBuild: VehicleVisualLoadout = {
+  ...createDefaultLoadout(), spoiler: 'time-attack', bodyKit: 'gt-wide', rimStyle: 'forged-5',
+  tireStyle: 'neon-red', underglowRgb: 0x00f2ff, stance: 'slammed', camberDeg: 4,
+  headlightTint: 'le-mans-yellow', windowTint: 'cyber-blue', finish: 'iridescent',
+};
+const budget = 7;
 
 export class RenderInspection {
   private generation = 0;
@@ -60,9 +66,7 @@ export class RenderInspection {
     const orbit = h.cameraController.captureOrbit();
     const world = Object.values(h.getTrackWorldGroups());
     const visible = world.map(g => g?.visible);
-    const orig = h.getPreview()!;
-    const baseline = orig.inspection.spoilerId();
-    const pool = ['gt-carbon', 'aero-fin', 'stock'] as const;
+    const pack = cosmeticManager.getPackById('stock');
     this.busy = true;
     this.panel = container.closest<HTMLElement>('#dev-apex-lab-panel')!;
     this.panel.inert = true;
@@ -76,59 +80,69 @@ export class RenderInspection {
         this.rows = [];
         for (const i of job === 'single' ? [index] : CAR_SPECS.map((_, i) => i)) {
           const { car, template } = await select(i);
-          const mounts = auditMounts(car, template);
-          car.applyVisualLoadout(createDefaultLoadout(), cosmeticManager.getPackById('stock'));
+          car.applyVisualLoadout(createDefaultLoadout(), pack);
+          const stockMounts = auditMounts(car, template);
           const stock = await frame();
-          car.setSpoiler('gt-carbon');
-          car.setUnderglow(0x00f2ff);
+          car.applyVisualLoadout(fullBuild, pack);
+          const mounts = auditMounts(car, template);
           const full = await frame();
           const delta = { ...full };
           for (const k of metrics) delta[k] -= stock[k];
-          this.rows.push({ ...mounts, stock, full, delta, pass: mounts.pass && delta.calls <= 4 });
+          this.rows.push({ ...mounts, stock, full, delta, pass: stockMounts.pass && mounts.pass && delta.calls <= budget });
         }
         this.status = () => '';
       } else {
-        let releases = 0, expected = 0, checked = 0;
-        const watch = (node: THREE.Object3D) => {
-          const seen = new Set<THREE.BufferGeometry>();
-          node.traverse(o => {
-            if (!(o instanceof THREE.Mesh) || seen.has(o.geometry)) return;
-            seen.add(o.geometry);
-            expected++;
-            o.geometry.addEventListener('dispose', () => releases++);
+        let releases = 0, expected = 0, checked = 0, duplicates = 0;
+        const observe = (resource: { addEventListener(type: 'dispose', callback: () => void): void }) => {
+          let disposed = false;
+          expected++;
+          resource.addEventListener('dispose', () => {
+            if (disposed) duplicates++;
+            else releases++;
+            disposed = true;
           });
         };
-        const swap = async (id: SpoilerId) => {
-          const car = h.getPreview()!;
-          if (car.inspection.spoilerId() !== id) watch(car.inspection.spoiler);
-          car.setSpoiler(id);
-          await frame();
-          if (car.inspection.spoilerId() !== id) throw new Error('Swap failed');
+        const watch = (node: THREE.Object3D, sidewall = false) => {
+          node.traverse(o => {
+            if (!(o instanceof THREE.Mesh)) return;
+            observe(o.geometry);
+            if (sidewall) {
+              observe(o.material);
+              if (o instanceof THREE.InstancedMesh) observe(o);
+            }
+          });
         };
+        const reset = () => h.getPreview()!.applyVisualLoadout(createDefaultLoadout(), pack);
+        // Warm the shared texture and GLB caches before comparing identical stock baselines.
         if (job !== 'btnStress100') for (const i of CAR_SPECS.keys()) await select(i);
-        await select(index);
-        await swap(baseline);
+        const { car } = await select(index);
+        car.applyVisualLoadout(fullBuild, pack);
+        await frame();
+        reset();
         const before = await frame();
-        if (job === 'btnStress100') {
-          for (let i = 0; i < 100; i++) {
-            const next = (pool.indexOf(h.getPreview()!.inspection.spoilerId()) + 1) % pool.length;
-            await swap(pool[next]);
-            checked++;
-          }
-        } else {
-          const count = job === 'btnStressCar25' ? 25 : 5;
-          for (let i = 0; i < count; i++) {
-            watch(h.getPreview()!.inspection.spoiler);
-            await select(i % CAR_SPECS.length);
-            if (job === 'btnAuditAll15') for (const sp of pool) { await swap(sp); checked++; }
-            else checked++;
-          }
-          await select(index);
+        const count = job === 'btnStress100' ? 100 : CAR_SPECS.length * SPOILER_OPTIONS.length;
+        for (let i = 0; i < count; i++) {
+          if (job === 'btnStressCar25') await select(i % CAR_SPECS.length);
+          if (job === 'btnAuditAll25' && i % SPOILER_OPTIONS.length === 0) await select(Math.floor(i / SPOILER_OPTIONS.length));
+          const current = h.getPreview()!;
+          const spoiler = SPOILER_OPTIONS[i % SPOILER_OPTIONS.length].id;
+          current.applyVisualLoadout({ ...fullBuild, spoiler, bodyKit: i % 2 ? 'gt-wide' : 'carbon-street',
+            rimStyle: RIM_STYLE_OPTIONS[1 + i % (RIM_STYLE_OPTIONS.length - 1)].id }, pack);
+          await frame();
+          const view = current.inspection;
+          if (view.spoilerId() !== spoiler) throw new Error('Swap failed');
+          if (spoiler !== 'stock') watch(view.spoiler);
+          watch(view.solids[2]);
+          watch(view.sidewalls, true);
+          for (const pivot of view.wheels.children) watch(pivot.getObjectByName('custom_rim_slot')!);
+          reset();
+          checked++;
         }
-        await swap(baseline);
+        if (job !== 'btnStress100') await select(index);
+        reset();
         const after = await frame();
         const dg = after.geometries - before.geometries, dt = after.textures - before.textures;
-        const ok = expected > 0 && releases === expected && dg <= 0 && dt <= 0;
+        const ok = expected > 0 && !duplicates && releases === expected && dg <= 0 && dt <= 0;
         this.status = () => `${lt(ok ? 'pass' : 'fail')} · ${checked}× · ${lt('released')} ${releases}/${expected} · Δ${lt('geo')} ${dg} · Δ${lt('tex')} ${dt}`;
       }
     } catch (error) {
@@ -151,7 +165,7 @@ export class RenderInspection {
   render(container: HTMLElement, prepare: () => void, refresh: () => void) {
     const section = document.createElement('section');
     section.className = 'dlab-sec';
-    section.innerHTML = `<div class='dlab-sec-title'>${lt('audit')} · Δ${lt('calls')} ≤ +4</div>`;
+    section.innerHTML = `<div class='dlab-sec-title'>${lt('audit')} · Δ${lt('calls')} ≤ +${budget}</div>`;
     const row = document.createElement('div');
     row.className = 'dlab-grid-2';
     const button = (title: string, fn: () => void) => {
@@ -162,7 +176,7 @@ export class RenderInspection {
       b.disabled = this.busy;
       row.append(b);
     };
-    for (const id of ['single', 'fleet', 'btnStress100', 'btnStressCar25', 'btnAuditAll15'] as const) {
+    for (const id of ['single', 'fleet', 'btnStress100', 'btnStressCar25', 'btnAuditAll25'] as const) {
       button(lt(id), () => { prepare(); void this.run(id, container, refresh); });
     }
     if (this.rows.length) {

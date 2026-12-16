@@ -2,14 +2,22 @@ import { CAR_SPECS } from '../config/cars';
 import { i18n, t } from '../i18n/i18n';
 import { COSMETIC_PACKS, cosmeticManager } from '../progression/CosmeticManager';
 import {
+  BODY_KIT_OPTIONS,
   CALIPER_COLOR_OPTIONS,
+  CAMBER_OPTIONS,
   ColorSwatchOption,
   FLAME_COLOR_OPTIONS,
+  HEADLIGHT_TINT_OPTIONS,
+  LabeledOption,
   PAINT_FINISH_OPTIONS,
   RIM_COLOR_OPTIONS,
+  RIM_STYLE_OPTIONS,
   SMOKE_COLOR_OPTIONS,
   SPOILER_OPTIONS,
+  STANCE_OPTIONS,
+  TIRE_STYLE_OPTIONS,
   UNDERGLOW_COLOR_OPTIONS,
+  WINDOW_TINT_OPTIONS,
 } from '../progression/VehicleVisualLoadout';
 import { ShowroomBackdropMode } from '../vfx/ShowroomStage';
 
@@ -263,6 +271,23 @@ export class GarageUI {
       }
       sec2.appendChild(grid2);
       this.bodyEl.appendChild(sec2);
+
+      // 3. Window Tint
+      this.bodyEl.appendChild(
+        this.makeLabeledPillSection(t('garageSectionWindowTint'), WINDOW_TINT_OPTIONS, loadout.windowTint, (id) => {
+          if (!cosmeticManager.updateLoadout(spec.id, { windowTint: id })) return this.notify(t('garageSaveFailed'));
+          this.callbacks.onLoadoutChanged(false);
+        })
+      );
+
+      // 4. Headlight Tint
+      this.bodyEl.appendChild(
+        this.makeLabeledPillSection(t('garageSectionHeadlight'), HEADLIGHT_TINT_OPTIONS, loadout.headlightTint, (id) => {
+          if (!cosmeticManager.updateLoadout(spec.id, { headlightTint: id })) return this.notify(t('garageSaveFailed'));
+          this.callbacks.onLoadoutChanged(false);
+          this.callbacks.onCameraPreset('front34');
+        })
+      );
     } else if (this.activeTab === 'spoiler') {
       const sec = this.makeSection(t('garageSectionSpoiler'));
       const list = document.createElement('div');
@@ -289,21 +314,101 @@ export class GarageUI {
       sec.appendChild(list);
       this.bodyEl.appendChild(sec);
 
+      // Aero Body Kit (Front Splitter / Side Skirts / Rear Diffuser / Canards)
+      const secKit = this.makeSection(t('garageSectionBodyKit'));
+      const kitList = document.createElement('div');
+      kitList.className = 'garage-spoiler-list';
+      for (const kit of BODY_KIT_OPTIONS) {
+        const active = loadout.bodyKit === kit.id;
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = `garage-spoiler-card ${active ? 'active' : ''}`;
+        card.innerHTML = `
+          <div class="garage-spoiler-head">
+            <span class="garage-spoiler-name">${i18n.isZh ? kit.nameZh : kit.nameEn}</span>
+            <span class="garage-spoiler-badge">${active ? t('garageEquipped') : t('garageSelect')}</span>
+          </div>
+          <div class="garage-spoiler-desc">${i18n.isZh ? kit.descZh : kit.descEn}</div>
+        `;
+        card.addEventListener('click', () => {
+          if (!cosmeticManager.updateLoadout(spec.id, { bodyKit: kit.id })) return this.notify(t('garageSaveFailed'));
+          this.callbacks.onLoadoutChanged(false);
+          this.callbacks.onCameraPreset('front34');
+        });
+        kitList.appendChild(card);
+      }
+      secKit.appendChild(kitList);
+      this.bodyEl.appendChild(secKit);
+
       const note = document.createElement('p');
       note.className = 'garage-note';
       note.textContent = t('garagePureVisualNote');
       this.bodyEl.appendChild(note);
     } else if (this.activeTab === 'wheels') {
+      // 1. Swappable Forged Rim Geometry Styles
+      const secRimStyle = this.makeSection(t('garageSectionRimStyle'));
+      const rimList = document.createElement('div');
+      rimList.className = 'garage-spoiler-list';
+      for (const opt of RIM_STYLE_OPTIONS) {
+        const active = loadout.rimStyle === opt.id;
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = `garage-spoiler-card ${active ? 'active' : ''}`;
+        card.innerHTML = `
+          <div class="garage-spoiler-head">
+            <span class="garage-spoiler-name">${i18n.isZh ? opt.nameZh : opt.nameEn}</span>
+            <span class="garage-spoiler-badge">${active ? t('garageEquipped') : t('garageSelect')}</span>
+          </div>
+          <div class="garage-spoiler-desc">${i18n.isZh ? opt.descZh : opt.descEn}</div>
+        `;
+        card.addEventListener('click', () => {
+          if (!cosmeticManager.updateLoadout(spec.id, { rimStyle: opt.id })) return this.notify(t('garageSaveFailed'));
+          this.callbacks.onLoadoutChanged(false);
+          this.callbacks.onCameraPreset('side');
+        });
+        rimList.appendChild(card);
+      }
+      secRimStyle.appendChild(rimList);
+      this.bodyEl.appendChild(secRimStyle);
+
+      // 2. Rim Color
       this.bodyEl.appendChild(
         this.makeColorSwatchSection(t('garageSectionRims'), RIM_COLOR_OPTIONS, loadout.rimRgb, (rgb) => {
           if (!cosmeticManager.updateLoadout(spec.id, { rimRgb: rgb })) return this.notify(t('garageSaveFailed'));
           this.callbacks.onLoadoutChanged(false);
         })
       );
+
+      // 3. Tire Sidewall Decal / Ring
+      this.bodyEl.appendChild(
+        this.makeLabeledPillSection(t('garageSectionTireStyle'), TIRE_STYLE_OPTIONS, loadout.tireStyle, (id) => {
+          if (!cosmeticManager.updateLoadout(spec.id, { tireStyle: id })) return this.notify(t('garageSaveFailed'));
+          this.callbacks.onLoadoutChanged(false);
+          this.callbacks.onCameraPreset('side');
+        })
+      );
+
+      // 4. Caliper Color
       this.bodyEl.appendChild(
         this.makeColorSwatchSection(t('garageSectionCalipers'), CALIPER_COLOR_OPTIONS, loadout.caliperRgb, (rgb) => {
           if (!cosmeticManager.updateLoadout(spec.id, { caliperRgb: rgb })) return this.notify(t('garageSaveFailed'));
           this.callbacks.onLoadoutChanged(false);
+        })
+      );
+
+      // 5. Ride Height Stance + Negative Camber
+      this.bodyEl.appendChild(
+        this.makeLabeledPillSection(t('garageSectionStance'), STANCE_OPTIONS, loadout.stance, (id) => {
+          if (!cosmeticManager.updateLoadout(spec.id, { stance: id })) return this.notify(t('garageSaveFailed'));
+          this.callbacks.onLoadoutChanged(false);
+          this.callbacks.onCameraPreset('low');
+        })
+      );
+      this.bodyEl.appendChild(
+        this.makeLabeledPillSection(t('garageSectionCamber'), CAMBER_OPTIONS, loadout.camberDeg, (deg) => {
+          if (!cosmeticManager.updateLoadout(spec.id, { camberDeg: deg })) return this.notify(t('garageSaveFailed'));
+          this.callbacks.onLoadoutChanged(false);
+          this.callbacks.onCameraPreset('rear34');
         })
       );
     } else {
@@ -395,6 +500,31 @@ export class GarageUI {
     h.textContent = title;
     el.appendChild(h);
     return el;
+  }
+
+  private makeLabeledPillSection<T extends string | number>(
+    title: string,
+    options: readonly LabeledOption<T>[],
+    current: T,
+    onPick: (id: T) => void
+  ): HTMLElement {
+    const sec = this.makeSection(title);
+    const grid = document.createElement('div');
+    grid.className = 'garage-pill-grid';
+    for (const opt of options) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `garage-choice-pill ${current === opt.id ? 'active' : ''}`;
+      if (opt.swatchHex) {
+        btn.innerHTML = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${opt.swatchHex};margin-right:6px;vertical-align:middle;box-shadow:0 0 6px ${opt.swatchHex}88"></span>${i18n.isZh ? opt.nameZh : opt.nameEn}`;
+      } else {
+        btn.textContent = i18n.isZh ? opt.nameZh : opt.nameEn;
+      }
+      btn.addEventListener('click', () => onPick(opt.id));
+      grid.appendChild(btn);
+    }
+    sec.appendChild(grid);
+    return sec;
   }
 
   private makeColorSwatchSection(
