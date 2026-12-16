@@ -4,6 +4,7 @@ import { TRACK_CONFIGS } from '../../config/tracks';
 import { liveProfile } from '../../progression/ProfileRepository';
 import { tapSession } from '../../progression/TapCloudSession';
 import { nativeBridge } from '../../platform/NativeBridge';
+import { mountDailySupply } from './RewardedVideo';
 import {
   decodeProfileBackupCode,
   encodeProfileBackupCode,
@@ -112,7 +113,6 @@ export function renderSaveTab(root: HTMLElement, previous?: string) {
         <textarea id="save-out" readonly spellcheck="false" placeholder="NAP2:…"></textarea>
         <button type="button" id="save-copy" disabled>${t('saveCopy')}</button>
         <p id="save-message" role="status"></p>
-        <p>${t('savePrivacy')}</p>
       </section>
       <section>
         <div class="save-line"><label for="save-in">${t('saveImport')}</label>
@@ -122,7 +122,8 @@ export function renderSaveTab(root: HTMLElement, previous?: string) {
         <div id="save-preview" aria-live="polite"></div>
         <button type="button" id="save-confirm" disabled>${t('saveConfirm')}</button>
       </section>
-    </div></section>`;
+    </div>
+    <p class="save-privacy">${t('savePrivacy')}</p></section>`;
   const out = root.querySelector<HTMLTextAreaElement>('#save-out')!;
   const input = root.querySelector<HTMLTextAreaElement>('#save-in')!;
   const copy = root.querySelector<HTMLButtonElement>('#save-copy')!;
@@ -136,10 +137,12 @@ export function renderSaveTab(root: HTMLElement, previous?: string) {
   const cloud = root.querySelector<HTMLElement>('#save-cloud')!;
   const startVersion = repo.version;
   accountSection(cloud);
-  unsubscribe = tapSession?.subscribe(() => {
+  const offSupply = mountDailySupply(cloud, () => renderSaveTab(root));
+  const offCloud = tapSession?.subscribe(() => {
     if (repo.version !== startVersion) renderSaveTab(root);
     else accountSection(cloud);
   });
+  unsubscribe = () => { offCloud?.(); offSupply(); };
   function ready(code: string) {
     out.value = code;
     copy.disabled = fileOut.disabled = false;

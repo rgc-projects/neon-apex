@@ -1,0 +1,82 @@
+.daily-supply {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px;
+  margin: 6px 0 12px;
+  background: linear-gradient(105deg, #292437, #141d34);
+  border-left: 3px solid #ffc56b;
+  border-radius: 5px;
+}
+.daily-supply b { white-space: nowrap; }
+.daily-supply strong { color: #ffcf7c; }
+.daily-supply span { margin-left: 12px; font-size: 12px; color: #c5d3e5; white-space: nowrap; }
+.daily-supply button, .race-bonus {
+  color: #ffe0a2;
+  background: #302a32;
+  border: 1px solid #9b7540;
+  min-height: 34px;
+  min-width: 108px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.daily-supply button:disabled, .race-bonus:disabled {
+  color: #bbc7d7;
+  border-color: #465067;
+  background: #1d2638;
+  cursor: default;
+}
+.daily-supply button[aria-busy=true]::before, .race-bonus[aria-busy=true]::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: middle;
+  margin-right: 6px;
+  animation: tap-spin .8s linear infinite;
+}
+.race-bonus { flex: none; background: #251f28; padding: 6px; }
+.race-bonus:enabled:hover { background: #39303a; }
+.with-bonus .results-header, .with-bonus .results-actions { flex: none; }
+.with-bonus .results-body { min-height: 0; overflow-y: auto; }
+.reward-toast {
+  position: fixed;
+  z-index: 99999;
+  left: 50%;
+  transform: translateX(-50%);
+  top: max(12px, env(safe-area-inset-top));
+  background: #07192b;
+  color: #76ffda;
+  border: 1px solid #318583;
+  border-radius: 6px;
+  padding: 9px 18px;
+  font-size: 14px;
+  font-weight: 800;
+  pointer-events: none;
+  text-align: center;
+}
+@media (max-height: 540px) {
+  .daily-supply { margin: 5px 0; padding: 4px 10px; }
+  .daily-supply button, .race-bonus { min-height: 30px; }
+  .results-card.with-bonus { gap: 6px; }
+}
+@media (max-height: 540px) and (min-width: 621px) {
+  .daily-supply ~ .save-stats { padding: 2px 0; }
+  .daily-supply ~ .save-stats div { display: flex; align-items: baseline; gap: 8px; }
+  .daily-supply ~ .save-tools textarea { height: 40px; padding-block: 2px; }
+  .daily-supply ~ .save-tools button { padding-block: 4px; }
+  .daily-supply ~ .save-tools section { gap: 3px; }
+  .daily-supply ~ .save-privacy { margin-top: 3px; }
+}
+@media (max-width: 620px) {
+  .daily-supply { padding: 8px; }
+  .daily-supply span { display: block; margin-left: 0; }
+  .daily-supply button { flex: 1 0 auto; }
+}

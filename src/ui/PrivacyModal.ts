@@ -1,14 +1,15 @@
 import { nativeBridge } from '../platform/NativeBridge';
 import { i18n, t } from '../i18n/i18n';
 
-const PRIVACY_CONSENT_KEY = 'neon_apex_privacy_consent_v1';
+const PRIVACY_CONSENT_KEY = nativeBridge.isNative && nativeBridge.platform === 'android'
+  ? 'neon_apex_privacy_consent_v2' : 'neon_apex_privacy_consent_v1';
 export const PRIVACY_POLICY_URL = 'https://neon-apex.gcrdev.top/privacy.html';
 
 function hasPrivacyConsent(): boolean {
   try {
     return window.localStorage.getItem(PRIVACY_CONSENT_KEY) === 'accepted';
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -27,6 +28,7 @@ function buildFullPolicyHtml(): string {
       <p><strong>一、信息收集与使用：</strong>${t('saveNotice')}</p>
       <p><strong>二、系统权限说明：</strong>仅使用基础震动触觉反馈（可在设置中关闭）、横屏显示及您主动开启重力感应转向时的本地传感器倾角计算，不申请相机、麦克风、定位、通讯录或相册等敏感权限。</p>
       <p><strong>三、第三方服务说明：</strong>登录后，游戏使用 TapTap 提供的账号标识区分存档，并可显示昵称和头像。TapTap 账号与云存档服务由 TapTap 提供，受其隐私政策约束。退出登录会停止同步，不会删除云存档。</p>
+      <p>${t('adDisclosure')}</p>
       <p><strong>四、数据删除与未成年人保护：</strong>您可在游戏「设置」中恢复默认设置，或清除应用数据 / 卸载应用以彻底删除全部本地记录。本游戏适龄提示为 8+，高度重视未成年人个人信息保护。</p>
       <p><strong>五、联系我们：</strong>如有任何隐私相关疑问，请联系 <strong>rgc20000318@163.com</strong>（15 个工作日内回复）。</p>
       <p>独立网页版：<a href="${PRIVACY_POLICY_URL}" target="_blank" rel="noopener noreferrer">${PRIVACY_POLICY_URL}</a></p>
@@ -55,6 +57,7 @@ function mountPrivacyModal(mode: 'consent' | 'viewer', onAccepted?: () => void):
         <div class="privacy-modal-body">
           <p class="privacy-lead">
             ${t('saveNotice')}
+            ${nativeBridge.platform === 'android' ? t('adDisclosure') : ''}
           </p>
           <p class="privacy-sub">
             ${

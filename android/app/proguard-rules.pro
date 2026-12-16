@@ -1,5 +1,8 @@
 -keep class com.taptap.sdk.** { *; }
 -keep class top.gcrdev.neonapex.TapSdkPlugin { *; }
+-keep class com.tapsdk.tapad.** { *; }
+-keep class com.dirichlet.** { *; }
+-keep class top.gcrdev.neonapex.RgcAdsPlugin { *; }
 
 # Add project specific ProGuard rules here.
 # You can control the set of applied configuration files using the

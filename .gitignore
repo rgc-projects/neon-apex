@@ -13,6 +13,7 @@ desktop/obj/
 android/.gradle/
 android/local.properties
 android/app/build/
+android/app/libs/*.aar
 android/build/
 android/capacitor-cordova-android-plugins/
 android/app/src/main/assets/public/

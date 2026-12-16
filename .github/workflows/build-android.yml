@@ -55,11 +55,23 @@ jobs:
             echo "No release keystore secret configured; Gradle will fall back to debug signing."
           fi
 
+      - name: Download and verify TapADN 5.3.5.6
+        run: |
+          mkdir -p android/app/libs
+          curl --fail --location --retry 3 --proto '=https' \
+            https://tapad-platform.tapimg.com/sdk/dirichlet_ad/dirichlet_ad_5.3.5.6.aar \
+            -o android/app/libs/dirichlet_ad_5.3.5.6.aar
+          echo "cf23ee1552e9eaf0e61737261afda8ee  android/app/libs/dirichlet_ad_5.3.5.6.aar" | md5sum -c -
+
       - name: Compile Android Release APK & Play Store AAB
         working-directory: android
         env:
           TAPSDK_CLIENT_ID: ${{ secrets.TAPSDK_CLIENT_ID }}
           TAPSDK_CLIENT_TOKEN: ${{ secrets.TAPSDK_CLIENT_TOKEN }}
+          TAPADN_MEDIA_ID: ${{ secrets.TAPADN_MEDIA_ID }}
+          TAPADN_MEDIA_NAME: ${{ secrets.TAPADN_MEDIA_NAME }}
+          TAPADN_MEDIA_KEY: ${{ secrets.TAPADN_MEDIA_KEY }}
+          TAPADN_REWARDED_SPACE_ID: ${{ secrets.TAPADN_REWARDED_SPACE_ID }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}

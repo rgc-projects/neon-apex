@@ -3,6 +3,8 @@ import { cosmeticManager } from '../progression/CosmeticManager';
 import { RaceResults } from '../types';
 import { formatTime, ordinalSuffix } from '../utils/math';
 import { TapGuestPrompt } from './components/TapGuestPrompt';
+import { mountRaceBonus } from './components/RewardedVideo';
+import { currencyManager } from '../progression/CurrencyManager';
 
 export class ResultsUI {
   private readonly prompt = new TapGuestPrompt();
@@ -25,6 +27,7 @@ export class ResultsUI {
   private readonly cosmeticBannerEl = document.getElementById('results-cosmetic-banner');
   private readonly crBannerEl = document.getElementById('results-cr-banner');
   private lastResults: RaceResults | null = null;
+  private offBonus?: () => void;
 
   constructor(callbacks: { onRaceAgain: () => void; onNextTrack?: () => void; onBackToMenu: () => void }) {
     this.raceAgainBtn.addEventListener('click', callbacks.onRaceAgain);
@@ -39,7 +42,11 @@ export class ResultsUI {
   }
 
   public setVisible(visible: boolean): void {
-    if (!visible) this.prompt.hide();
+    if (!visible) {
+      this.prompt.hide();
+      this.offBonus?.();
+      this.offBonus = undefined;
+    }
     this.root.classList.toggle('active', visible);
   }
 
@@ -48,6 +55,21 @@ export class ResultsUI {
     this.render(res);
     this.setVisible(true);
     this.prompt.show(res);
+    this.offBonus?.();
+    if (res.runId && !res.unofficial && !res.saveFailed) {
+      this.offBonus = mountRaceBonus(this.raceAgainBtn.parentElement!, res.runId, () => {
+        const current = this.lastResults;
+        if (!current || current.runId !== res.runId || !this.root.classList.contains('active')) return;
+        const balance = currencyManager.getBalance();
+        if (current.crPayout) {
+          current.crPayout.newBalance = balance;
+          this.render(current);
+        } else if (this.crBannerEl) {
+          this.crBannerEl.textContent = t('adBalance', { cr: balance.toLocaleString() });
+          this.crBannerEl.classList.remove('hidden');
+        }
+      });
+    }
   }
 
   public markGhostSaved(runId: string): void {

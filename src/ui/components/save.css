@@ -16,6 +16,7 @@
 .save-pane h3 {
   font-size: 17px;
 }
+.save-pane .save-privacy { margin-top: 6px; }
 .save-pane p,
 .save-stats {
   color: #aec2db;

@@ -29,7 +29,7 @@ export default defineRgcConfig({
       cloud: 'taptap-cloud',
       appId: 'top.gcrdev.neonapex',
       orientation: 'landscape',
-      defaultRemoteConfig: { adsEnabled: false },
+      defaultRemoteConfig: { adsEnabled: true },
       gate: { maxBundleMB: 25, requireRelativeBase: true },
     },
   },

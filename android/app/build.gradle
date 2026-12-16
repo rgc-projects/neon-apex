@@ -1,18 +1,20 @@
 apply plugin: 'com.android.application'
 
-def tapId = System.getenv("TAPSDK_CLIENT_ID")?.trim()
-def tapToken = System.getenv("TAPSDK_CLIENT_TOKEN")?.trim()
+def tapSettings = [
+    'TAPSDK_CLIENT_ID', 'TAPSDK_CLIENT_TOKEN', 'TAPADN_MEDIA_ID',
+    'TAPADN_MEDIA_NAME', 'TAPADN_MEDIA_KEY', 'TAPADN_REWARDED_SPACE_ID'
+].collectEntries { key -> [(key): System.getenv(key)?.trim()] }
 def localEnv = file("../../.env.local")
-if ((!tapId || !tapToken) && localEnv.isFile()) {
+if (tapSettings.values().any { !it } && localEnv.isFile()) {
     localEnv.eachLine('UTF-8') { line ->
-        def match = line =~ /^\s*(TAPSDK_CLIENT_ID|TAPSDK_CLIENT_TOKEN)\s*=\s*(.*)$/
-        if (match.matches()) {
+        def match = line =~ /^\s*([A-Z_]+)\s*=\s*(.*)$/
+        if (match.matches() && tapSettings.containsKey(match[0][1])) {
             def value = match[0][2].trim().replaceFirst(/\s+#.*$/, '').trim()
             if (value.size() >= 2 && value[0] in ['"', "'"] && value[-1] == value[0]) {
                 value = value.substring(1, value.size() - 1)
             }
-            if (match[0][1] == 'TAPSDK_CLIENT_ID') tapId = tapId ?: value
-            else tapToken = tapToken ?: value
+            def key = match[0][1]
+            tapSettings[key] = tapSettings[key] ?: value
         }
     }
 }
@@ -22,8 +24,9 @@ android {
     namespace "top.gcrdev.neonapex"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        buildConfigField "String", "TAPSDK_CLIENT_ID", groovy.json.JsonOutput.toJson(tapId ?: '')
-        buildConfigField "String", "TAPSDK_CLIENT_TOKEN", groovy.json.JsonOutput.toJson(tapToken ?: '')
+        tapSettings.each { key, value ->
+            buildConfigField "String", key, groovy.json.JsonOutput.toJson(value ?: '')
+        }
         applicationId "top.gcrdev.neonapex"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
@@ -71,6 +74,8 @@ dependencies {
     implementation 'com.taptap.sdk:tap-core:4.11.3'
     implementation 'com.taptap.sdk:tap-login:4.11.3'
     implementation 'com.taptap.sdk:tap-cloudsave:4.11.3'
+    implementation(name: 'dirichlet_ad_5.3.5.6', ext: 'aar')
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"

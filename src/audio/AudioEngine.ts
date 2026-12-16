@@ -119,8 +119,16 @@ export class AudioEngine {
   }
 
   declare monitorBus?: GainNode;
+  private adActive = false;
+
+  public setAdActive(active: boolean): void {
+    this.adActive = active;
+    if (active) this.suspend();
+    else if (!document.hidden) this.resumeIfAllowed();
+  }
 
   public unlock(): void {
+    if (this.adActive) return;
     if (this.initialized) {
       if (this.ctx && this.ctx.state === 'suspended') {
         void this.ctx.resume();
@@ -398,13 +406,17 @@ export class AudioEngine {
     this.nitroGain?.gain.setTargetAtTime(0, now, 0.03);
     this.nitroHumGain?.gain.setTargetAtTime(0, now, 0.03);
     if (this.ctx.state === 'running') {
-      void this.ctx.suspend().catch(() => {});
+      const forAd = this.adActive;
+      void this.ctx.suspend().then(() => {
+        // A fast no-fill may have already closed the ad while suspension was pending.
+        if (forAd && !this.adActive && !document.hidden) this.resumeIfAllowed();
+      }).catch(() => {});
     }
   }
 
   /** Resume AudioContext when returning to foreground */
   public resumeIfAllowed(): void {
-    if (!this.initialized || !this.ctx) return;
+    if (this.adActive || !this.initialized || !this.ctx) return;
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
     }

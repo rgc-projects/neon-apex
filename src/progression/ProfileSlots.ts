@@ -14,6 +14,7 @@ export type LocalState = {
   profile: NeonApexProfileV2;
   writer: string;
   runs: string[];
+  rewardedRuns?: string[];
   claimedBy?: string;
 };
 export function newWriter() {
@@ -29,7 +30,10 @@ function validate(raw: unknown): LocalState {
       s.runs.every((id) => typeof id === 'string' && id.length <= 256)
   );
   if (s.claimedBy !== undefined) check(/^tap_[a-f0-9]{56}$/.test(s.claimedBy));
+  if (s.rewardedRuns) check(Array.isArray(s.rewardedRuns) && s.rewardedRuns.length <= 64 &&
+    s.rewardedRuns.every(id => s.runs.includes(id)));
   return { schemaVersion: 1, profile: normalizeProfile(s.profile), writer: writerId(s.writer), runs: s.runs,
+    ...(s.rewardedRuns ? { rewardedRuns: s.rewardedRuns } : {}),
     ...(s.claimedBy ? { claimedBy: s.claimedBy } : {}) };
 }
 const empty = { getItem: () => null };

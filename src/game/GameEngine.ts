@@ -2820,6 +2820,10 @@ export class GameEngine {
     this.resultsUI.show(results);
   }
 
+  public setAdActive(active: boolean) {
+    this.audio.setAdActive(active);
+  }
+
   public openSaveSettings() {
     this.audio.unlock();
     this.settingsUI.open('save');

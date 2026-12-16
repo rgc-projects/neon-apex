@@ -95,6 +95,7 @@ body.devlab-pg-drawer-open #hud-overlay .hud-bottom-left {
   font: 700 9.5px/1 ui-monospace, Consolas, monospace;
 }
 body.in-race #dev-apex-lab-pill,
+body:has(#settings-modal:not(.hidden)) #dev-apex-lab-pill,
 body.garage-open #dev-apex-lab-pill,
 #dev-apex-lab-pill:disabled,
 body.devlab-open #dev-apex-lab-pill,

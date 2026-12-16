@@ -5,12 +5,23 @@ import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { ScreenOrientation } from '@capacitor/screen-orientation';
 import { StatusBar, Style } from '@capacitor/status-bar';
 
+export type RewardedPlugin = {
+  isConfigured(): Promise<{ configured: boolean; spaceId: string }>;
+  preloadRewarded(options: { adUnitId: string }): Promise<{ cached: boolean }>;
+  showRewarded(options: { adUnitId: string }): Promise<{ rewarded: boolean; code?: number; message?: string }>;
+};
+
 /**
  * Platform-safe Native Bridge for Capacitor 7 (Android / iOS) + Zero-impact Web fallback.
  * Guarantees 100% Web & Cloudflare Workers compatibility while unlocking native Android
  * edge-to-edge immersive fullscreen, landscape lock, hardware Back button handling, and Haptics.
  */
 class NativeBridgeImpl {
+  get rewardedAds() {
+    if (!this.isNative || this.platform !== 'android') return undefined;
+    return (Capacitor as unknown as { Plugins?: { RgcAds?: RewardedPlugin } }).Plugins?.RgcAds;
+  }
+
   get tapSdk() {
     type AndroidTap = TapSdkPlugin & {
       exportBackup?(args: { filename: string; code: string }): Promise<{ saved: boolean }>;

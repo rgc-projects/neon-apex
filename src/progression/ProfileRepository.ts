@@ -12,6 +12,7 @@ import {
   type Portable, type NeonApexProfileV2 as Profile,
 } from '../core/profile';
 import { applyWrites } from '../core/profile/transactions';
+import { reconcile } from '../core/profile/wallet';
 import { bindRecordsManager, recordsManager, type StorageLike } from '../records/RecordsManager';
 import { bindCurrencyManager, currencyManager } from './CurrencyManager';
 import { bindMasteryManager, masteryManager } from './MasteryManager';
@@ -22,6 +23,17 @@ import { ALL_CAR_IDS } from './VehicleVisualLoadout';
 import { newWriter, ProfileSlots, type LocalState } from './ProfileSlots';
 
 export let liveProfile: ProfileRepository | undefined;
+export const AD_REWARD_CR = 600;
+export const AD_LIMITS = { post_race_bonus: 3, daily_supply: 1 } as const;
+export type RewardScene = keyof typeof AD_LIMITS;
+
+// One monotonic ledger writer per local day and placement. Its sequence is the claim index:
+// cloud merges take the maximum, never add two devices' copies of the same reward.
+function rewardKey(scene: RewardScene) {
+  const date = new Date(Date.now());
+  const day = date.getFullYear() * 10000 + (date.getMonth() + 1) * 100 + date.getDate();
+  return `ad_${day}_${scene === 'daily_supply' ? 'd' : 'r'}`;
+}
 export type SaveEvent = 'settlement' | 'build' | 'preferences';
 export class ProfileRepository implements StorageLike {
   private currentSlots: ProfileSlots;
@@ -142,6 +154,30 @@ export class ProfileRepository implements StorageLike {
     }
     return true;
   }
+  adRemaining(scene: RewardScene) {
+    return Math.max(0, AD_LIMITS[scene] - (this.state.profile.wallet.earned[rewardKey(scene)]?.[0] ?? 0));
+  }
+  canRewardRun(runId?: string) {
+    return !!runId && this.state.runs.includes(runId) && !this.state.rewardedRuns?.includes(runId);
+  }
+  grantAdReward(scene: RewardScene, runId?: string) {
+    const race = scene === 'post_race_bonus';
+    if (this.draft || !this.healthy || (race && !this.canRewardRun(runId))) return false;
+    const profile = this.snapshot();
+    const key = rewardKey(scene);
+    const index = (profile.wallet.earned[key]?.[0] ?? 0) + 1;
+    if (index > AD_LIMITS[scene]) return false;
+    profile.wallet.earned[key] = [index, index * AD_REWARD_CR];
+    profile.wallet = reconcile(profile.wallet, profile.ownedByCar);
+    const next = { ...this.state, profile };
+    if (race) next.rewardedRuns = [...(this.state.rewardedRuns ?? []), runId!];
+    if (!this.commit(next)) return false;
+    if (this === liveProfile) {
+      currencyManager.reload();
+      currencyManager.notify();
+    }
+    return true;
+  }
   /** Execute synchronous manager operations in isolation. Only flush callbacks after read-back. */
   settle<T>(runId: string, settlement: () => T): T | null {
     if (this.draft || this.state.runs.includes(runId)) return null;
@@ -156,7 +192,8 @@ export class ProfileRepository implements StorageLike {
         return null;
       }
       const runs = [...this.state.runs, runId].slice(-64);
-      committed = this.commit({ ...this.state, profile, runs });
+      const rewardedRuns = this.state.rewardedRuns?.filter(id => runs.includes(id));
+      committed = this.commit({ ...this.state, profile, runs, rewardedRuns });
       return committed ? result : null;
     } finally {
       this.draft = undefined;

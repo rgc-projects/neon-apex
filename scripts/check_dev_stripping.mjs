@@ -9,6 +9,7 @@ const distDir = path.resolve(process.cwd(), 'dist');
 
 const FORBIDDEN_PATTERNS = [
   '__NEON_APEX_MOCK_TAP__',
+  '__NEON_APEX_MOCK_ADS__',
   '__NEON_APEX_DEV_LAB_SENTINEL__',
   'mountDevApexLab',
   'DevApexLab',

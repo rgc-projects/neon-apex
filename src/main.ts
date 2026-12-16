@@ -1,5 +1,6 @@
 import { sdk } from 'virtual:rgc-sdk';
 import { ProfileRepository } from './progression/ProfileRepository';
+import { rewardedAdService } from './progression/RewardedAdService';
 import { TapCloudSession } from './progression/TapCloudSession';
 import { bindPortablePreferences } from './settings/PortablePreferences';
 import { nativeBridge } from './platform/NativeBridge';
@@ -31,19 +32,29 @@ window.addEventListener('DOMContentLoaded', () => {
     async function startPlatform() {
       let platform = sdk;
       let plugin = nativeBridge.tapSdk;
+      let ads = nativeBridge.rewardedAds;
       if (import.meta.env.DEV) {
         const tapSdk = (window as Window & { __NEON_APEX_MOCK_TAP__?: typeof plugin }).__NEON_APEX_MOCK_TAP__;
-        if (tapSdk) {
+        const mock = (window as Window & { __NEON_APEX_MOCK_ADS__?: typeof ads }).__NEON_APEX_MOCK_ADS__;
+        if (tapSdk || mock) {
           const { createGameSdk } = await import('@rgc/game-kit/sdk');
           const { CapacitorPlatformAdapter } = await import('@rgc/game-kit/adapter/capacitor');
           const { TapTapCloudProvider } = await import('@rgc/game-kit/cloud/taptap');
           plugin = tapSdk;
-          platform = createGameSdk({ gameId: 'neon-apex', platform: new CapacitorPlatformAdapter({ tapSdk }),
+          ads = mock;
+          const nativeAdBridge = mock && {
+            preloadRewarded: async (adUnitId: string) => { await mock.preloadRewarded({ adUnitId }); },
+            showRewarded: async (adUnitId: string) => (await mock.showRewarded({ adUnitId })).rewarded === true,
+          };
+          platform = createGameSdk({ gameId: 'neon-apex', platform: new CapacitorPlatformAdapter({ tapSdk, nativeAdBridge }),
+            defaultRemoteConfig: { adsEnabled: !!mock },
             cloud: new TapTapCloudProvider({ tapSdk }) });
         }
       }
       await platform.init();
       platform.platform.signalGameReady();
+      if (writable && ads) void rewardedAdService.startAfterConsent(platform, ads, repository,
+        active => engine.setAdActive(active));
       if (plugin && writable) {
         session = new TapCloudSession(platform, plugin, repository, storage);
         offAccount = mountTapAccount(session, () => engine.openSaveSettings());
@@ -57,6 +68,7 @@ window.addEventListener('DOMContentLoaded', () => {
       if (event.persisted) location.reload();
     });
     window.addEventListener('pagehide', (event) => {
+      rewardedAdService.dispose();
       session?.dispose();
       offAccount?.();
       offPrefs();
