@@ -3,6 +3,7 @@ import { cosmeticManager } from '../../progression/CosmeticManager';
 import { contrastingStripes, LIVERY_PRESETS } from '../../progression/LiveryPresets';
 import { LIVERY_PATTERN_OPTIONS, VehicleVisualLoadout } from '../../progression/VehicleVisualLoadout';
 import type { CarSpec } from '../../types';
+import { renderLiveryThumb } from './GaragePartThumbnails';
 
 type Channel = 'primaryRgb' | 'liverySecondaryRgb' | 'liveryAccentRgb';
 type LiveryPatch = Partial<Pick<VehicleVisualLoadout, Channel | 'raceNumber' | 'liveryPattern'>>;
@@ -103,17 +104,46 @@ export function liveryControls(spec: CarSpec, visual: VehicleVisualLoadout, edit
   }
   const patterns = document.createElement('div');
   patterns.className = 'livery-patterns';
+  const resolvePalette = () => {
+    const pack = cosmeticManager.getPackById(current.packId);
+    const baseRgb = current.primaryRgb ?? pack.primaryColor ?? spec.primaryColor;
+    const fallbackContrast = contrastingStripes(baseRgb);
+    const secRgb = current.liverySecondaryRgb ?? fallbackContrast.liverySecondaryRgb;
+    const accRgb = current.liveryAccentRgb ?? fallbackContrast.liveryAccentRgb;
+    return { base: hex(baseRgb), sec: hex(secRgb), acc: hex(accRgb) };
+  };
   const choices = LIVERY_PATTERN_OPTIONS.map(opt => {
-    const b = button(i18n.isZh ? opt.nameZh : opt.nameEn);
+    const label = i18n.isZh ? opt.nameZh : opt.nameEn;
+    const b = button('', label);
+    b.className = 'livery-pattern-card';
     b.dataset.pattern = opt.id;
     b.setAttribute('aria-pressed', String(opt.id === visual.liveryPattern));
+    const thumbSlot = document.createElement('span');
+    thumbSlot.className = 'livery-pattern-thumb';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'livery-pattern-name';
+    nameEl.textContent = label;
+    b.append(thumbSlot, nameEl);
     b.onclick = () => {
-      choices.forEach(chip => chip.setAttribute('aria-pressed',String(chip === b)));
+      choices.forEach(chip => chip.setAttribute('aria-pressed', String(chip === b)));
       change({ liveryPattern: opt.id });
     };
     patterns.append(b);
     return b;
   });
+  const refreshPatternThumbs = () => {
+    const { base, sec, acc } = resolvePalette();
+    LIVERY_PATTERN_OPTIONS.forEach((opt, i) => {
+      const slot = choices[i]?.querySelector('.livery-pattern-thumb');
+      if (slot) slot.innerHTML = renderLiveryThumb(opt.id, base, sec, acc, current.raceNumber);
+    });
+  };
+  refreshPatternThumbs();
+  const prevChange = change;
+  const liveChange: Edit = (patch) => {
+    prevChange(patch);
+    refreshPatternThumbs();
+  };
   const stepper = document.createElement('div');
   stepper.className = 'race-number';
   const minus = button('−', t('liveryMinus')), plus = button('+', t('liveryPlus'));
@@ -124,7 +154,7 @@ export function liveryControls(spec: CarSpec, visual: VehicleVisualLoadout, edit
     number = (next + 100) % 100;
     output.textContent = formatNumber(number);
     choices.forEach(chip => chip.setAttribute('aria-pressed',String(chip.dataset.pattern === 'circuit-number')));
-    change({ raceNumber: number, liveryPattern: 'circuit-number' });
+    liveChange({ raceNumber: number, liveryPattern: 'circuit-number' });
   };
   minus.onclick = () => setNumber(number-1);
   plus.onclick = () => setNumber(number+1);
@@ -136,7 +166,7 @@ export function liveryControls(spec: CarSpec, visual: VehicleVisualLoadout, edit
     preset.onclick = () => setNumber(n);
     stepper.append(preset);
   }
-  panel.append(patterns,stepper,paintChannel(spec,visual,'liverySecondaryRgb',change),
-    paintChannel(spec,visual,'liveryAccentRgb',change));
+  panel.append(patterns,stepper,paintChannel(spec,visual,'liverySecondaryRgb',liveChange),
+    paintChannel(spec,visual,'liveryAccentRgb',liveChange));
   return panel;
 }

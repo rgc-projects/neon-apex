@@ -1,4 +1,19 @@
 import { liveryControls, paintChannel, presetCards } from './components/LiveryControls';
+import {
+  garageCategoryIcon,
+  renderBodyKitThumb,
+  renderCamberThumb,
+  renderExhaustThumb,
+  renderHeadlightThumb,
+  renderMechanicalThumb,
+  renderPaintFinishOrb,
+  renderRimThumb,
+  renderSpoilerThumb,
+  renderStanceThumb,
+  renderTireStyleThumb,
+  renderWindowTintThumb,
+  rgbToHex,
+} from './components/GaragePartThumbnails';
 import { uiIcon, type UiIconName } from './components/UiIcons';
 import { VehiclePerformanceStrip } from './components/VehiclePerformanceStrip';
 import { performanceManager } from '../progression/PerformanceManager';
@@ -535,7 +550,7 @@ export class GarageUI {
       btn.type = 'button';
       btn.dataset.category = cat.id;
       btn.className = `garage-cat-btn ${this.activeCategory === cat.id ? 'active' : ''}`;
-      btn.innerHTML = `<span class="garage-cat-ico">${cat.icon}</span><span class="garage-cat-lbl">${t(cat.labelKey)}</span>`;
+      btn.innerHTML = `<span class="garage-cat-ico">${garageCategoryIcon(cat.id)}</span><span class="garage-cat-lbl">${t(cat.labelKey)}</span>`;
       btn.addEventListener('click', () => {
         this.activeCategory = cat.id;
         this.bodyEl.scrollTop = 0;
@@ -584,6 +599,10 @@ export class GarageUI {
     const spec = this.getCurrentSpec();
     const saved = cosmeticManager.getLoadout(spec.id);
     const active = this.getActiveLoadout();
+    const activePack = cosmeticManager.getPackById(active.packId);
+    const liveBaseHex = rgbToHex(active.primaryRgb ?? activePack.primaryColor ?? spec.primaryColor);
+    const liveRimHex = rgbToHex(active.rimRgb ?? 0xcbd5e1);
+    const liveCaliperHex = rgbToHex(active.caliperRgb ?? 0xe11d48);
     this.bodyEl.innerHTML = '';
 
     if (this.activeMode === 'tuning') return this.renderTuning();
@@ -597,14 +616,17 @@ export class GarageUI {
         const isSaved = saved.spoiler === opt.id;
         const card = document.createElement('button');
         card.type = 'button';
-        card.className = `garage-spoiler-card ${isActive ? 'active' : ''}`;
+        card.className = `garage-spoiler-card gp-card-row ${isActive ? 'active' : ''}`;
         card.innerHTML = `
-          <div class="garage-spoiler-head">
-            <span class="garage-spoiler-name">${i18n.isZh ? opt.nameZh : opt.nameEn}</span>
-            ${this.renderPriceBadge(spec.id, 'spoiler', opt.id, isSaved && isActive, isActive && !isSaved)}
+          ${renderSpoilerThumb(opt.id)}
+          <div class="gp-card-main">
+            <div class="garage-spoiler-head">
+              <span class="garage-spoiler-name">${i18n.isZh ? opt.nameZh : opt.nameEn}</span>
+              ${this.renderPriceBadge(spec.id, 'spoiler', opt.id, isSaved && isActive, isActive && !isSaved)}
+            </div>
+            <div class="garage-spoiler-desc">${i18n.isZh ? opt.descZh : opt.descEn}</div>
+            ${this.renderTradeoffPills(getSpoilerTradeoffTags(opt.id))}
           </div>
-          <div class="garage-spoiler-desc">${i18n.isZh ? opt.descZh : opt.descEn}</div>
-          ${this.renderTradeoffPills(getSpoilerTradeoffTags(opt.id))}
         `;
         card.addEventListener('click', () => this.pickPurchasable('spoiler', opt.id, 'rear34'));
         list.appendChild(card);
@@ -616,11 +638,20 @@ export class GarageUI {
       note.textContent = t('garageAeroNote');
       this.bodyEl.appendChild(note);
     } else if (this.activeCategory === 'exhaustStyle') {
-      this.bodyEl.append(this.makePricedOptionCards(t('garageCatPipes'), 'exhaustStyle', EXHAUST_STYLE_OPTIONS,
-        active.exhaustStyle, saved.exhaustStyle, id => {
-          this.pickPurchasable('exhaustStyle', id, id === 'dual-side-exit' ? 'side' : 'rear34');
-          this.callbacks.onExhaustPreview();
-        }));
+      this.bodyEl.append(
+        this.makePricedOptionCards(
+          t('garageCatPipes'),
+          'exhaustStyle',
+          EXHAUST_STYLE_OPTIONS,
+          active.exhaustStyle,
+          saved.exhaustStyle,
+          (id) => {
+            this.pickPurchasable('exhaustStyle', id, id === 'dual-side-exit' ? 'side' : 'rear34');
+            this.callbacks.onExhaustPreview();
+          },
+          (id) => renderExhaustThumb(id)
+        )
+      );
     } else if (this.activeCategory === 'bodyKit') {
       const sec = this.makeSection(t('garageSectionBodyKit'));
       const list = document.createElement('div');
@@ -630,14 +661,17 @@ export class GarageUI {
         const isSaved = saved.bodyKit === kit.id;
         const card = document.createElement('button');
         card.type = 'button';
-        card.className = `garage-spoiler-card ${isActive ? 'active' : ''}`;
+        card.className = `garage-spoiler-card gp-card-row ${isActive ? 'active' : ''}`;
         card.innerHTML = `
-          <div class="garage-spoiler-head">
-            <span class="garage-spoiler-name">${i18n.isZh ? kit.nameZh : kit.nameEn}</span>
-            ${this.renderPriceBadge(spec.id, 'bodyKit', kit.id, isSaved && isActive, isActive && !isSaved)}
+          ${renderBodyKitThumb(kit.id)}
+          <div class="gp-card-main">
+            <div class="garage-spoiler-head">
+              <span class="garage-spoiler-name">${i18n.isZh ? kit.nameZh : kit.nameEn}</span>
+              ${this.renderPriceBadge(spec.id, 'bodyKit', kit.id, isSaved && isActive, isActive && !isSaved)}
+            </div>
+            <div class="garage-spoiler-desc">${i18n.isZh ? kit.descZh : kit.descEn}</div>
+            ${this.renderTradeoffPills(getBodyKitTradeoffTags(kit.id))}
           </div>
-          <div class="garage-spoiler-desc">${i18n.isZh ? kit.descZh : kit.descEn}</div>
-          ${this.renderTradeoffPills(getBodyKitTradeoffTags(kit.id))}
         `;
         card.addEventListener('click', () => this.pickPurchasable('bodyKit', kit.id, 'front34'));
         list.appendChild(card);
@@ -654,13 +688,16 @@ export class GarageUI {
         const card = document.createElement('button');
         card.dataset.part = opt.id;
         card.type = 'button';
-        card.className = `garage-spoiler-card ${isActive ? 'active' : ''}`;
+        card.className = `garage-spoiler-card gp-card-row ${isActive ? 'active' : ''}`;
         card.innerHTML = `
-          <div class="garage-spoiler-head">
-            <span class="garage-spoiler-name">${i18n.isZh ? opt.nameZh : opt.nameEn}</span>
-            ${this.renderPriceBadge(spec.id, 'rimStyle', opt.id, isSaved && isActive, isActive && !isSaved)}
+          ${renderRimThumb(opt.id, liveRimHex, liveCaliperHex)}
+          <div class="gp-card-main">
+            <div class="garage-spoiler-head">
+              <span class="garage-spoiler-name">${i18n.isZh ? opt.nameZh : opt.nameEn}</span>
+              ${this.renderPriceBadge(spec.id, 'rimStyle', opt.id, isSaved && isActive, isActive && !isSaved)}
+            </div>
+            <div class="garage-spoiler-desc">${i18n.isZh ? opt.descZh : opt.descEn}</div>
           </div>
-          <div class="garage-spoiler-desc">${i18n.isZh ? opt.descZh : opt.descEn}</div>
         `;
         card.addEventListener('click', () => this.pickPurchasable('rimStyle', opt.id, 'side'));
         list.appendChild(card);
@@ -686,7 +723,8 @@ export class GarageUI {
           TIRE_STYLE_OPTIONS,
           active.tireStyle,
           saved.tireStyle,
-          (id) => this.pickPurchasable('tireStyle', id, 'side')
+          (id) => this.pickPurchasable('tireStyle', id, 'side'),
+          (id) => renderTireStyleThumb(id)
         )
       );
     } else if (this.activeCategory === 'caliper') {
@@ -709,7 +747,8 @@ export class GarageUI {
           STANCE_OPTIONS,
           active.stance,
           saved.stance,
-          (id) => this.pickPurchasable('stance', id, 'low')
+          (id) => this.pickPurchasable('stance', id, 'low'),
+          (id) => renderStanceThumb(id)
         )
       );
       this.bodyEl.appendChild(
@@ -719,7 +758,8 @@ export class GarageUI {
           CAMBER_OPTIONS,
           active.camberDeg,
           saved.camberDeg,
-          (deg) => this.pickPurchasable('camberDeg', deg, 'rear34')
+          (deg) => this.pickPurchasable('camberDeg', deg, 'rear34'),
+          (deg) => renderCamberThumb(deg)
         )
       );
     } else if (this.activeCategory === 'pack') {
@@ -777,7 +817,8 @@ export class GarageUI {
           PAINT_FINISH_OPTIONS,
           active.finish,
           saved.finish,
-          (id) => this.pickPurchasable('finish', id, 'front34')
+          (id) => this.pickPurchasable('finish', id, 'front34'),
+          (id) => renderPaintFinishOrb(id, liveBaseHex)
         )
       );
     } else if (this.activeCategory === 'glass') {
@@ -788,7 +829,8 @@ export class GarageUI {
           WINDOW_TINT_OPTIONS,
           active.windowTint,
           saved.windowTint,
-          (id) => this.pickPurchasable('windowTint', id, 'front34')
+          (id) => this.pickPurchasable('windowTint', id, 'front34'),
+          (id) => renderWindowTintThumb(id)
         )
       );
     } else if (this.activeCategory === 'lights') {
@@ -799,7 +841,8 @@ export class GarageUI {
           HEADLIGHT_TINT_OPTIONS,
           active.headlightTint,
           saved.headlightTint,
-          (id) => this.pickPurchasable('headlightTint', id, 'front34')
+          (id) => this.pickPurchasable('headlightTint', id, 'front34'),
+          (id) => renderHeadlightThumb(id)
         )
       );
     } else {
@@ -850,18 +893,20 @@ export class GarageUI {
     for (const [id, part] of Object.entries(MECHANICAL_PARTS[slot])) {
       const btn = document.createElement('button');
       const active = mech[slot] === id;
+      const thumb = renderMechanicalThumb(slot, id);
       btn.type = 'button';
       btn.dataset.part = id;
-      btn.className = 'garage-spoiler-card mech-part' + (active ? ' active' : '');
+      btn.dataset.tier = thumb.tier;
+      btn.className = 'garage-spoiler-card gp-card-row mech-part' + (active ? ' active' : '');
       const name = id === 'stock' ? t(stock[slot]) : t(id as Parameters<typeof t>[0]);
       const tags = Object.entries(part.modifiers).map(([stat, n]) => {
         const label = t(labels[stat as keyof typeof labels]);
         const pct = Math.round(n * 1000) / 10;
         return `<span class="garage-delta-tag ${pct > 0 ? 'pos' : 'neg'}">${label} ${pct > 0 ? '+' : ''}${pct}%</span>`;
       });
-      btn.innerHTML = `<div class="garage-spoiler-head"><span class="garage-spoiler-name">${name}</span>
+      btn.innerHTML = `${thumb.html}<div class="gp-card-main"><div class="garage-spoiler-head"><span class="garage-spoiler-name">${name}</span>
         ${this.renderPriceBadge(spec.id, slot, id, saved[slot] === id, active && saved[slot] !== id)}</div>
-        ${tags.length ? '<div class="garage-tradeoff-row">' + tags.join('') + '</div>' : ''}`;
+        ${tags.length ? '<div class="garage-tradeoff-row">' + tags.join('') + '</div>' : ''}</div>`;
       btn.addEventListener('click', () => {
         this.previewMech = sanitizeMechanicalLoadout({ ...mech, [slot]: id }, this.getActiveLoadout());
         if (slot === 'engine' || slot === 'aspiration' || slot === 'exhaust') this.callbacks.onRevPreview();
@@ -1116,7 +1161,8 @@ export class GarageUI {
     options: readonly LabeledOption<T>[],
     current: T,
     savedVal: T,
-    onPick: (id: T) => void
+    onPick: (id: T) => void,
+    renderThumb?: (id: T) => string
   ): HTMLElement {
     const spec = this.getCurrentSpec();
     const card = document.createElement('div');
@@ -1141,7 +1187,8 @@ export class GarageUI {
       const price = getPartPrice(slot, opt.id);
       const owned = currencyManager.isOwned(spec.id, slot, opt.id);
       const sub = owned ? '' : `<small>${price.toLocaleString()}</small>`;
-      btn.innerHTML = `<span>${i18n.isZh ? opt.nameZh : opt.nameEn}</span>${sub}`;
+      const iconHtml = renderThumb ? renderThumb(opt.id) : '';
+      btn.innerHTML = `${iconHtml}<span>${i18n.isZh ? opt.nameZh : opt.nameEn}</span>${sub}`;
       btn.addEventListener('click', () => onPick(opt.id));
       bar.appendChild(btn);
     }
@@ -1155,7 +1202,8 @@ export class GarageUI {
     options: readonly LabeledOption<T>[],
     current: T,
     savedVal: T,
-    onPick: (id: T) => void
+    onPick: (id: T) => void,
+    renderThumb?: (id: T) => string
   ): HTMLElement {
     const spec = this.getCurrentSpec();
     const sec = this.makeSection(title);
@@ -1168,11 +1216,13 @@ export class GarageUI {
       btn.type = 'button';
       btn.className = `garage-compact-card ${isActive ? 'active' : ''}`;
       btn.dataset.part = String(opt.id);
-      const dot = opt.swatchHex
-        ? `<span class="garage-swatch-dot" style="background:${opt.swatchHex};box-shadow:0 0 8px ${opt.swatchHex}66"></span>`
-        : '';
+      const thumb = renderThumb
+        ? renderThumb(opt.id)
+        : opt.swatchHex
+          ? `<span class="garage-swatch-dot" style="background:${opt.swatchHex};box-shadow:0 0 8px ${opt.swatchHex}66"></span>`
+          : '';
       btn.innerHTML = `
-        <span class="garage-compact-left">${dot}<span class="garage-spoiler-name">${i18n.isZh ? opt.nameZh : opt.nameEn}</span></span>
+        <span class="garage-compact-left">${thumb}<span class="garage-spoiler-name">${i18n.isZh ? opt.nameZh : opt.nameEn}</span></span>
         ${this.renderPriceBadge(spec.id, slot, opt.id, isSaved && isActive, isActive && !isSaved)}
       `;
       btn.addEventListener('click', () => onPick(opt.id));

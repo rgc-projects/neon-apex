@@ -6608,3 +6608,173 @@ body.native-app .hub-desktop-keys, body.touch-mode .hub-desktop-keys { display: 
 #menu-overlay .cat-tabs-row, #dealership-overlay .dealer-filter-row, #my-garage-drawer .garage-filter-row { scrollbar-width: none !important; }
 #menu-overlay .cat-tabs-row::-webkit-scrollbar, #dealership-overlay .dealer-filter-row::-webkit-scrollbar, #my-garage-drawer .garage-filter-row::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
 #btn-hud-cam { display: inline-flex; align-items: center; gap: 4px; }
+
+/* ==================== 9. GARAGE PART THUMBNAILS, TIER FRAMES & LIVE LIVERY CARDS ==================== */
+.garage-cat-ico {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; color: #94a3b8;
+  transition: color 0.15s ease, transform 0.15s ease;
+}
+.garage-cat-btn:hover .garage-cat-ico { color: #e2e8f0; }
+.garage-cat-btn.active .garage-cat-ico { color: #22e5ff; transform: scale(1.06); }
+
+.garage-spoiler-card.gp-card-row {
+  display: flex !important; flex-direction: row !important;
+  align-items: center !important; gap: 10px;
+}
+.gp-card-main {
+  flex: 1 1 auto; min-width: 0;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.gp-thumb {
+  position: relative; flex: 0 0 46px; width: 46px; height: 46px;
+  border-radius: 9px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 30% 20%, rgba(30, 48, 80, 0.92), rgba(7, 13, 28, 0.96));
+  border: 1.5px solid rgba(148, 163, 184, 0.3);
+  color: #cbd5e1;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+.gp-svg { width: 38px; height: 38px; display: block; }
+.gp-thumb-visual {
+  border-color: rgba(56, 189, 248, 0.34);
+  background: radial-gradient(circle at 35% 25%, rgba(18, 34, 62, 0.95), rgba(6, 11, 24, 0.98));
+}
+.garage-spoiler-card.active .gp-thumb-visual,
+.garage-compact-card.active .gp-thumb-visual {
+  border-color: rgba(34, 229, 255, 0.78);
+  box-shadow: 0 0 12px rgba(34, 229, 255, 0.25);
+}
+
+/* 5-Tier Decoupled Rarity Frames (Stock / Street / Sport / Race / Legendary Swap) */
+.gp-tier-tag {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  font-style: normal; font-size: 7.5px; font-weight: 900; letter-spacing: 0.05em;
+  text-align: center; line-height: 12px;
+  background: rgba(6, 10, 22, 0.86);
+  color: #94a3b8;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+}
+.gp-thumb.gp-tier-stock { border-color: rgba(148, 163, 184, 0.35); color: #94a3b8; }
+.gp-thumb.gp-tier-street {
+  border-color: rgba(52, 211, 153, 0.65); color: #6ee7b7;
+  background: radial-gradient(circle at 30% 20%, rgba(16, 85, 62, 0.52), rgba(7, 15, 28, 0.96));
+}
+.gp-thumb.gp-tier-street .gp-tier-tag { color: #34d399; border-top-color: rgba(52, 211, 153, 0.35); }
+.gp-thumb.gp-tier-sport {
+  border-color: rgba(56, 189, 248, 0.72); color: #7dd3fc;
+  background: radial-gradient(circle at 30% 20%, rgba(14, 70, 110, 0.56), rgba(7, 15, 28, 0.96));
+}
+.gp-thumb.gp-tier-sport .gp-tier-tag { color: #38bdf8; border-top-color: rgba(56, 189, 248, 0.35); }
+.gp-thumb.gp-tier-race {
+  border-color: rgba(192, 132, 252, 0.78); color: #e9d5ff;
+  background: radial-gradient(circle at 30% 20%, rgba(88, 28, 135, 0.56), rgba(10, 14, 30, 0.96));
+  box-shadow: 0 0 10px rgba(168, 85, 247, 0.22);
+}
+.gp-thumb.gp-tier-race .gp-tier-tag { color: #c084fc; border-top-color: rgba(192, 132, 252, 0.4); }
+.gp-thumb.gp-tier-legendary {
+  border-color: rgba(251, 191, 36, 0.85); color: #fef08a;
+  background: radial-gradient(circle at 30% 20%, rgba(120, 68, 12, 0.62), rgba(12, 14, 28, 0.96));
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.3);
+}
+.gp-thumb.gp-tier-legendary .gp-tier-tag { color: #fbbf24; border-top-color: rgba(251, 191, 36, 0.48); }
+.mech-part[data-tier='legendary']:not(.active) { border-color: rgba(251, 191, 36, 0.34); }
+.mech-part[data-tier='race']:not(.active) { border-color: rgba(192, 132, 252, 0.3); }
+
+/* Compact Card Thumbnails (Exhaust / Finish Orb / Tire / Window / Headlight) */
+.garage-compact-card .gp-thumb { flex: 0 0 36px; width: 36px; height: 36px; border-radius: 8px; }
+.garage-compact-card .gp-svg { width: 32px; height: 32px; }
+.garage-compact-left { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
+.gp-mini-ico {
+  flex: 0 0 32px; width: 32px; height: 28px;
+  border-radius: 7px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: rgba(8, 15, 30, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.26);
+}
+.garage-compact-card.active .gp-mini-ico { border-color: rgba(34, 229, 255, 0.65); }
+
+/* Live-Tinted Paint Finish Material Orbs */
+.gp-orb {
+  position: relative; flex: 0 0 32px; width: 32px; height: 32px; border-radius: 50%;
+  border: 1.5px solid rgba(226, 232, 240, 0.42);
+  box-shadow: inset -4px -5px 8px rgba(0, 0, 0, 0.55), 0 3px 10px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+.gp-orb-spec {
+  position: absolute; top: 4px; left: 6px; width: 11px; height: 7px; border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0));
+  transform: rotate(-28deg);
+}
+.gp-orb-grain {
+  position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+}
+.gp-orb-grain.metallic {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.42) 0.7px, transparent 0.7px);
+  background-size: 4px 4px; opacity: 0.45;
+}
+.gp-orb-grain.flake {
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.85) 0.9px, transparent 0.9px),
+    radial-gradient(rgba(253, 224, 71, 0.75) 0.8px, transparent 0.8px);
+  background-size: 6px 6px, 9px 9px;
+  background-position: 0 0, 3px 4px;
+  opacity: 0.7;
+}
+.garage-compact-card.active .gp-orb {
+  border-color: #22e5ff;
+  box-shadow: 0 0 12px rgba(34, 229, 255, 0.45), inset -4px -5px 8px rgba(0, 0, 0, 0.5);
+}
+
+/* Segmented Stance & Camber Icons */
+.garage-seg-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+.gp-seg-svg { display: block; opacity: 0.85; }
+.garage-seg-btn.active .gp-seg-svg { opacity: 1; color: #22e5ff; }
+
+/* Live-Colored 2-Column Top-Down Livery Pattern Cards */
+.livery-patterns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.livery-pattern-card {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 6px 5px 5px !important;
+  border-radius: 9px !important;
+  background: rgba(11, 19, 36, 0.86) !important;
+  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+  text-align: center;
+}
+.livery-pattern-thumb {
+  width: 100%; display: flex; align-items: center; justify-content: center;
+  padding: 2px 4px;
+  border-radius: 6px;
+  background: radial-gradient(circle at 50% 45%, rgba(28, 44, 74, 0.65), rgba(6, 11, 22, 0.9));
+}
+.livery-mini-svg { width: 100%; max-width: 82px; height: 34px; display: block; }
+.livery-pattern-name {
+  font-size: 10.5px; font-weight: 700; color: #cbd5e1; line-height: 1.2;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+}
+.livery-pattern-card[aria-pressed='true'] {
+  border-color: #22e5ff !important;
+  background: linear-gradient(135deg, rgba(14, 62, 86, 0.72), rgba(11, 20, 40, 0.94)) !important;
+  box-shadow: 0 0 12px rgba(34, 229, 255, 0.24);
+}
+.livery-pattern-card[aria-pressed='true'] .livery-pattern-name { color: #ffffff; }
+
+@media (max-width: 960px), (max-height: 500px) {
+  .garage-cat-ico { width: 15px; height: 15px; }
+  .garage-cat-ico svg { width: 14px; height: 14px; }
+  .garage-spoiler-card.gp-card-row { gap: 7px; align-items: flex-start !important; }
+  .gp-card-main .garage-spoiler-head { flex-direction: column; align-items: flex-start; gap: 3px; }
+  .gp-card-main .garage-spoiler-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .gp-thumb { flex: 0 0 38px; width: 38px; height: 38px; border-radius: 7px; }
+  .gp-svg { width: 32px; height: 32px; }
+  .gp-tier-tag { font-size: 6.8px; line-height: 10px; }
+  .garage-compact-card .gp-thumb { flex: 0 0 30px; width: 30px; height: 30px; }
+  .garage-compact-card .gp-svg { width: 26px; height: 26px; }
+  .gp-orb { flex: 0 0 26px; width: 26px; height: 26px; }
+  .gp-mini-ico { flex: 0 0 28px; width: 28px; height: 24px; }
+  .livery-patterns { gap: 4px; }
+  .livery-pattern-card { padding: 4px 4px 4px !important; gap: 3px; }
+  .livery-mini-svg { max-width: 68px; height: 28px; }
+  .livery-pattern-name { font-size: 9.5px; }
+}
