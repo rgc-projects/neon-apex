@@ -16,6 +16,7 @@ import type { HudLayoutId } from '../settings/TouchHudLayout';
 import { CameraMode } from '../types';
 
 import { closeSaveTab, renderSaveTab } from './components/SaveTab';
+import { uiIcon, type UiIconName } from './components/UiIcons';
 import { nativeBridge } from '../platform/NativeBridge';
 
 export type SettingsTab = 'graphics' | 'controls' | 'audio' | 'language' | 'save';
@@ -38,6 +39,8 @@ export class SettingsUI {
   private readonly closeBtn = document.getElementById('btn-close-settings')!;
   private readonly doneBtn = document.getElementById('btn-settings-done')!;
   private readonly resetBtn = document.getElementById('btn-settings-reset')!;
+  private readonly resetMobileBtn = document.getElementById('btn-settings-reset-mobile');
+  private readonly stageTitleEl = document.getElementById('settings-stage-title');
   private readonly tabButtons = Array.from(
     document.querySelectorAll<HTMLButtonElement>('#settings-tabs .settings-tab-btn')
   );
@@ -46,18 +49,26 @@ export class SettingsUI {
   private suppressRender = false;
 
   constructor(private readonly callbacks: SettingsUICallbacks) {
+    this.tabButtons.forEach((btn) => {
+      const ico = btn.querySelector<HTMLElement>('.set-tab-ico');
+      const name = ico?.dataset.ico as UiIconName | undefined;
+      if (ico && name) ico.innerHTML = uiIcon(name, 16);
+    });
+
     this.closeBtn.addEventListener('click', () => this.close());
     this.doneBtn.addEventListener('click', () => this.close());
     this.modal.addEventListener('click', (e) => {
       if (e.target === this.modal) this.close();
     });
 
-    this.resetBtn.addEventListener('click', () => {
+    const onReset = () => {
       this.callbacks.onAnyInteract?.();
       settingsManager.resetAll();
       this.renderActiveTab();
       this.callbacks.onNotify?.(t('msgSettingsReset'));
-    });
+    };
+    this.resetBtn.addEventListener('click', onReset);
+    this.resetMobileBtn?.addEventListener('click', onReset);
 
     this.tabButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -107,11 +118,27 @@ export class SettingsUI {
       btn.classList.toggle('active', isCur);
       btn.setAttribute('aria-selected', String(isCur));
     });
+    if (this.stageTitleEl) {
+      const key =
+        this.activeTab === 'graphics'
+          ? 'tabGraphics'
+          : this.activeTab === 'controls'
+            ? 'tabControls'
+            : this.activeTab === 'audio'
+              ? 'tabAudio'
+              : this.activeTab === 'language'
+                ? 'tabLanguage'
+                : 'tabSave';
+      this.stageTitleEl.textContent = t(key);
+    }
   }
 
   private renderActiveTab(): void {
     closeSaveTab();
-    this.resetBtn.style.display = this.activeTab==='save' ? 'none' : '';
+    this.syncTabs();
+    const hideReset = this.activeTab === 'save' ? 'none' : '';
+    this.resetBtn.style.display = hideReset;
+    if (this.resetMobileBtn) this.resetMobileBtn.style.display = hideReset;
     if (this.activeTab === 'save') {
       renderSaveTab(this.bodyEl);
     } else if (this.activeTab === 'graphics') {
@@ -123,6 +150,17 @@ export class SettingsUI {
     } else {
       this.renderLanguageTab();
     }
+    this.syncRangeFills();
+  }
+
+  private syncRangeFills(): void {
+    this.bodyEl.querySelectorAll<HTMLInputElement>('input.set-range').forEach((el) => {
+      const min = Number(el.min || 0);
+      const max = Number(el.max || 100);
+      const val = Number(el.value || 0);
+      const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+      el.style.setProperty('--fill', `${Math.max(0, Math.min(100, pct))}%`);
+    });
   }
 
   private segGroupHtml<T extends string | number>(
@@ -172,10 +210,10 @@ export class SettingsUI {
               : 'presetHintCustom';
 
     this.bodyEl.innerHTML = `
-      <div class="set-section">
+      <div class="set-section set-hero-card">
         <div class="set-preset-head">
           <span class="set-label-strong">${t('secQualityPreset')}</span>
-          <button type="button" id="btn-auto-quality" class="set-auto-btn">✨ ${t('presetAutoBtn')}</button>
+          <button type="button" id="btn-auto-quality" class="set-auto-btn">${uiIcon('bolt', 13)} ${t('presetAutoBtn')}</button>
         </div>
         ${this.segGroupHtml<QualityPreset>(
           'preset',
@@ -190,6 +228,7 @@ export class SettingsUI {
         <div class="set-hint-box">${t(hintKey)}</div>
       </div>
 
+      <div class="set-group-label">${i18n.lang === 'en' ? '// RENDER PIPELINE' : '// 渲染与画面细节'}</div>
       <div class="set-grid">
         <div class="set-row">
           <div class="set-row-info">
@@ -343,6 +382,7 @@ export class SettingsUI {
       const val = Number(slBrightness.value);
       const lbl = this.bodyEl.querySelector('#val-brightness');
       if (lbl) lbl.textContent = `${val}%`;
+      this.syncRangeFills();
       this.suppressRender = true;
       settingsManager.updateGraphics({ brightness: val / 100 });
       this.suppressRender = false;
@@ -364,8 +404,10 @@ export class SettingsUI {
   private renderControlsTab(): void {
     const c = settingsManager.settings.controls;
     const touchOn = this.callbacks.getTouchEnabled();
+    const isEn = i18n.lang === 'en';
 
     this.bodyEl.innerHTML = `
+      <div class="set-group-label">${isEn ? '// DRIVING & ASSISTS' : '// 驾驶辅助与视角'}</div>
       <div class="set-grid">
         <div class="set-row">
           <div class="set-row-info">
@@ -450,7 +492,7 @@ export class SettingsUI {
               <span class="set-row-title">${t('optHudLayout')}</span>
               <span class="set-row-desc">${t('optHudLayoutDesc')}</span>
             </div>
-            <button type="button" id="btn-open-hud-editor" class="set-auto-btn">${t('btnOpenHudEditor')}</button>
+            <button type="button" id="btn-open-hud-editor" class="set-auto-btn">${uiIcon('sliders', 13)} ${t('btnOpenHudEditor')}</button>
           </div>
           <div class="hud-layout-preset-pills" data-seg="hudLayoutPreset">
             ${(
@@ -591,6 +633,7 @@ export class SettingsUI {
       const val = Number(slSens.value);
       const lbl = this.bodyEl.querySelector('#val-sens');
       if (lbl) lbl.textContent = `${val}%`;
+      this.syncRangeFills();
       this.suppressRender = true;
       settingsManager.updateControls({ steerSensitivity: val / 100 });
       this.suppressRender = false;
@@ -601,6 +644,7 @@ export class SettingsUI {
       const val = Number(slScale.value);
       const lbl = this.bodyEl.querySelector('#val-scale');
       if (lbl) lbl.textContent = `${val}%`;
+      this.syncRangeFills();
       this.suppressRender = true;
       settingsManager.updateControls({ buttonScale: val / 100 });
       this.suppressRender = false;
@@ -611,6 +655,7 @@ export class SettingsUI {
       const val = Number(slOpacity.value);
       const lbl = this.bodyEl.querySelector('#val-opacity');
       if (lbl) lbl.textContent = `${val}%`;
+      this.syncRangeFills();
       this.suppressRender = true;
       settingsManager.updateControls({ buttonOpacity: val / 100 });
       this.suppressRender = false;
@@ -622,6 +667,7 @@ export class SettingsUI {
     const muted = this.callbacks.getMuted();
 
     this.bodyEl.innerHTML = `
+      <div class="set-group-label">${i18n.lang === 'en' ? '// AUDIO MIXER' : '// 音频混音器'}</div>
       <div class="set-grid">
         <div class="set-row set-row-inline">
           <div class="set-row-info">
@@ -668,6 +714,7 @@ export class SettingsUI {
       const val = Number(slMaster.value);
       const lbl = this.bodyEl.querySelector('#val-master');
       if (lbl) lbl.textContent = `${val}%`;
+      this.syncRangeFills();
       this.suppressRender = true;
       settingsManager.updateAudio({ masterVolume: val / 100 });
       this.suppressRender = false;
@@ -679,6 +726,7 @@ export class SettingsUI {
       const val = Number(slSfx.value);
       const lbl = this.bodyEl.querySelector('#val-sfx');
       if (lbl) lbl.textContent = `${val}%`;
+      this.syncRangeFills();
       this.suppressRender = true;
       settingsManager.updateAudio({ sfxVolume: val / 100 });
       this.suppressRender = false;
@@ -690,6 +738,7 @@ export class SettingsUI {
       const val = Number(slMusic.value);
       const lbl = this.bodyEl.querySelector('#val-music');
       if (lbl) lbl.textContent = `${val}%`;
+      this.syncRangeFills();
       this.suppressRender = true;
       settingsManager.updateAudio({ musicVolume: val / 100 });
       this.suppressRender = false;
@@ -698,39 +747,39 @@ export class SettingsUI {
 
   private renderLanguageTab(): void {
     const cur = i18n.lang;
-    const langs: { code: Language; flag: string; name: string; sub: string }[] = [
-      { code: 'zh', flag: '🇨🇳', name: t('langZhName'), sub: t('langZhSub') },
-      { code: 'en', flag: '🌐', name: t('langEnName'), sub: t('langEnSub') },
+    const langs: { code: Language; badge: string; name: string; sub: string }[] = [
+      { code: 'zh', badge: 'ZH', name: t('langZhName'), sub: t('langZhSub') },
+      { code: 'en', badge: 'EN', name: t('langEnName'), sub: t('langEnSub') },
     ];
 
     this.bodyEl.innerHTML = `
       <div class="set-section">
-        <div class="set-label-strong">${t('langSectionTitle')}</div>
+        <div class="set-group-label">${cur === 'en' ? '// INTERFACE LANGUAGE' : '// 界面语言'}</div>
         <div class="set-hint-box">${t('langSectionDesc')}</div>
         <div class="lang-cards-grid">
           ${langs
             .map(
               (l) => `
             <button type="button" class="lang-choice-card ${cur === l.code ? 'active' : ''}" data-lang="${l.code}">
-              <span class="lang-flag">${l.flag}</span>
+              <span class="lang-badge">${l.badge}</span>
               <span class="lang-meta">
                 <strong class="lang-name">${l.name}</strong>
                 <span class="lang-sub">${l.sub}</span>
               </span>
-              <span class="lang-check">${cur === l.code ? '✓' : ''}</span>
+              <span class="lang-check">${cur === l.code ? uiIcon('check', 16) : ''}</span>
             </button>`
             )
             .join('')}
         </div>
       </div>
       <div class="set-section">
-        <div class="set-label-strong">${cur === 'en' ? 'Privacy & Compliance' : '隐私与合规'}</div>
-        <div class="set-row">
+        <div class="set-group-label">${cur === 'en' ? '// PRIVACY & COMPLIANCE' : '// 隐私与合规'}</div>
+        <div class="set-row set-row-inline">
           <div class="set-row-info">
             <span class="set-row-title">${cur === 'en' ? 'NEON APEX Privacy Policy' : '《NEON APEX》隐私政策'}</span>
             <span class="set-row-desc">${cur === 'en' ? 'Offline single-player · Zero personal data collection' : '纯单机离线运行 · 不收集任何个人敏感信息'}</span>
           </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <div class="set-inline-actions">
             <button type="button" id="btn-open-privacy" class="set-auto-btn">${cur === 'en' ? 'View Policy' : '查看正文'}</button>
             <a class="set-auto-btn" style="text-decoration:none;" href="${PRIVACY_POLICY_URL}" target="_blank" rel="noopener noreferrer">${cur === 'en' ? 'Web Link' : '网页版'}</a>
           </div>

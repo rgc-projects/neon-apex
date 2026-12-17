@@ -370,30 +370,39 @@
       </div>
     </div>
 
-    <!-- Unified Game Settings Modal (Graphics / Controls / Audio / Language) -->
+    <!-- Unified Game Settings Modal (AAA Sidebar + Stage Console) -->
     <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true" data-i18n-aria="settingsTitle">
       <div class="modal-card glass-panel settings-modal-card">
-        <div class="settings-header">
-          <div class="panel-heading">
-            <span class="accent-bar"></span>
+        <aside class="settings-sidebar">
+          <div class="settings-brand">
+            <span class="settings-eyebrow">// SYSTEM</span>
             <h2 data-i18n="settingsTitle">游戏设置</h2>
           </div>
-          <button id="btn-close-settings" class="close-btn" type="button" aria-label="Close">✕</button>
-        </div>
-
-        <div id="settings-tabs" class="settings-tabs" role="tablist">
-          <button type="button" class="settings-tab-btn active" role="tab" data-tab="graphics" data-i18n="tabGraphics">🎨 画质</button>
-          <button type="button" class="settings-tab-btn" role="tab" data-tab="controls" data-i18n="tabControls">🎮 操控</button>
-          <button type="button" class="settings-tab-btn" role="tab" data-tab="audio" data-i18n="tabAudio">🔊 音频</button>
-          <button type="button" class="settings-tab-btn" role="tab" data-tab="language" data-i18n="tabLanguage">🌐 语言</button>
-          <button type="button" class="settings-tab-btn" role="tab" data-tab="save" data-i18n="tabSave">💾 存档</button>
-        </div>
-
-        <div id="settings-body" class="settings-body"></div>
-
-        <div class="settings-footer">
-          <button id="btn-settings-reset" type="button" class="cyber-btn ghost" data-i18n="btnResetSettings">恢复默认设置</button>
-          <button id="btn-settings-done" type="button" class="cyber-btn primary" data-i18n="btnSettingsDone">完成</button>
+          <div id="settings-tabs" class="settings-tabs" role="tablist">
+            <button type="button" class="settings-tab-btn active" role="tab" data-tab="graphics"><span class="set-tab-ico" data-ico="sliders"></span><span class="set-tab-lbl" data-i18n="tabGraphics">画质</span></button>
+            <button type="button" class="settings-tab-btn" role="tab" data-tab="controls"><span class="set-tab-ico" data-ico="wheel"></span><span class="set-tab-lbl" data-i18n="tabControls">操控</span></button>
+            <button type="button" class="settings-tab-btn" role="tab" data-tab="audio"><span class="set-tab-ico" data-ico="volume"></span><span class="set-tab-lbl" data-i18n="tabAudio">音频</span></button>
+            <button type="button" class="settings-tab-btn" role="tab" data-tab="language"><span class="set-tab-ico" data-ico="globe"></span><span class="set-tab-lbl" data-i18n="tabLanguage">语言</span></button>
+            <button type="button" class="settings-tab-btn" role="tab" data-tab="save"><span class="set-tab-ico" data-ico="save"></span><span class="set-tab-lbl" data-i18n="tabSave">存档</span></button>
+          </div>
+          <div class="settings-sidebar-foot">
+            <button id="btn-settings-reset" type="button" class="apex-btn apex-btn-ghost settings-reset-btn" data-i18n="btnResetSettings">恢复默认设置</button>
+          </div>
+        </aside>
+        <div class="settings-stage">
+          <header class="settings-stage-head">
+            <div class="settings-stage-title-wrap">
+              <span class="accent-bar"></span>
+              <h3 id="settings-stage-title">画质</h3>
+            </div>
+            <button id="btn-close-settings" class="close-btn" type="button" aria-label="Close">✕</button>
+          </header>
+          <div id="settings-body" class="settings-body"></div>
+          <footer class="settings-footer">
+            <button id="btn-settings-reset-mobile" type="button" class="apex-btn apex-btn-ghost settings-reset-mobile" data-i18n="btnResetSettings">恢复默认设置</button>
+            <span class="settings-foot-hint">NEON APEX // SYSTEM CONFIG</span>
+            <button id="btn-settings-done" type="button" class="apex-btn apex-btn-accent settings-done-btn" data-i18n="btnSettingsDone">完成</button>
+          </footer>
         </div>
       </div>
     </div>

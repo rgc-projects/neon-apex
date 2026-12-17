@@ -171,6 +171,7 @@ export class ChassisPaint {
     if (carId === 'drift-k') u.apexDoor.value.set(-.23,.63,.245);
     if (carId === 'eclipse-evo') u.apexDoor.value.set(-.34,.62,.205);
     // Batched body, preserved GLB nodes and wing parts have different local origins.
+    mat.customProgramCacheKey = () => 'neon-apex-chassis-paint-v1';
     mat.onBeforeRender = () => { u.apexInverse.value.copy(chassis.matrixWorld).invert(); };
     mat.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, u);

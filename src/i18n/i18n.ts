@@ -127,11 +127,11 @@ const ZH = {
 
   // Unified Settings Modal
   settingsTitle: '游戏设置',
-  tabGraphics: '🎨 画质',
-  tabControls: '🎮 操控',
-  tabAudio: '🔊 音频',
-  tabLanguage: '🌐 语言',
-  tabSave: '💾 存档',
+  tabGraphics: '画质',
+  tabControls: '操控',
+  tabAudio: '音频',
+  tabLanguage: '语言',
+  tabSave: '存档',
   saveTitle: '存档与同步',
   adDisclosure: '安卓激励视频（可选）：仅在您同意隐私政策后，游戏才会初始化上海艾得蒽数字科技有限公司的 TapADN（Dirichlet）SDK 并预加载广告。该 SDK 可能读取 OAID 和网络状态，用于广告投放及效果统计。视频仅在您主动点击观看时播放。',
   adSupply: '每日赞助补给',
@@ -944,11 +944,11 @@ const EN: Record<I18nKey, string> = {
 
   // Unified Settings Modal
   settingsTitle: 'GAME SETTINGS',
-  tabGraphics: '🎨 GRAPHICS',
-  tabControls: '🎮 CONTROLS',
-  tabAudio: '🔊 AUDIO',
-  tabLanguage: '🌐 LANGUAGE',
-  tabSave: '💾 SAVE',
+  tabGraphics: 'GRAPHICS',
+  tabControls: 'CONTROLS',
+  tabAudio: 'AUDIO',
+  tabLanguage: 'LANGUAGE',
+  tabSave: 'SAVE',
   saveTitle: 'Save & Backup',
   adDisclosure: 'Optional Android rewarded videos: only after you agree to this policy will the game initialize the TapADN (Dirichlet) SDK from 上海艾得蒽数字科技有限公司 and preload ads. It may use your OAID and network status for ad delivery and measurement. Videos play only when you choose to watch.',
   adSupply: 'Daily sponsor supply',

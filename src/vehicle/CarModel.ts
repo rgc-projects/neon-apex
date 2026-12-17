@@ -140,6 +140,22 @@ export class CarModel {
   private underglowPhase = Math.random() * 6;
   private readonly _flameCoreColor = new THREE.Color();
   private static readonly _FLAME_WHITE = new THREE.Color(0xffffff);
+  private static readonly partitionCache = new Map<
+    string,
+    { g0: THREE.BufferGeometry | null; g1: THREE.BufferGeometry | null }
+  >();
+  private static readonly bodyBatchCache = new Map<string, Map<string, THREE.BufferGeometry>>();
+
+  public static isChassisPrewarmed(modelFile: string): boolean {
+    return CarModel.bodyBatchCache.has(modelFile);
+  }
+
+  public static prewarmChassis(spec: CarSpec): void {
+    if (CarModel.bodyBatchCache.has(spec.modelFile)) return;
+    if (!supercarAssets.getCachedSync(spec.modelFile)) return;
+    const tmp = new CarModel(spec, undefined, undefined, false);
+    tmp.dispose();
+  }
   private brakeHeat = 0;
   private backfireTimer = 0;
   private disposed = false;
@@ -951,10 +967,26 @@ export class CarModel {
     this.setStance(this.activeStance, this.activeCamberDeg);
   }
 
-  /** Split by triangle centroid in normalized model space. Never edit shared GLB buffers. */
+  /** Split by triangle centroid in normalized model space. Cached per chassis GLB to avoid per-race CPU stalls. */
   private partitionMesh(mesh: THREE.Mesh, first: THREE.Material, second: THREE.Material,
     predicate: (center: THREE.Vector3) => boolean): void {
     const src = mesh.geometry;
+    const cacheKey = `${this.spec.modelFile}|${mesh.name}|${src.uuid}`;
+    const cached = CarModel.partitionCache.get(cacheKey);
+    if (cached) {
+      if (cached.g0 && cached.g1) {
+        mesh.material = first;
+        mesh.geometry = cached.g0;
+        const other = mesh.clone(false);
+        other.material = second;
+        other.geometry = cached.g1;
+        mesh.parent!.add(other);
+      } else {
+        mesh.material = cached.g0 ? first : second;
+      }
+      return;
+    }
+
     const positions = src.getAttribute('position');
     const center = new THREE.Vector3(), v = new THREE.Vector3();
     const buckets: number[][] = [[], []];
@@ -966,17 +998,45 @@ export class CarModel {
       buckets[predicate(center) ? 0 : 1].push(a, b, c);
     }
     mesh.material = buckets[0].length ? first : second;
-    if (!buckets[0].length || !buckets[1].length) return;
+    if (!buckets[0].length || !buckets[1].length) {
+      CarModel.partitionCache.set(cacheKey, {
+        g0: buckets[0].length ? src : null,
+        g1: buckets[1].length ? src : null,
+      });
+      return;
+    }
     const other = mesh.clone(false);
     other.material = second;
     mesh.parent!.add(other);
+    const parts: THREE.BufferGeometry[] = [];
     [mesh, other].forEach((part, i) => {
       const indexed = new THREE.BufferGeometry();
       for (const key of ['position', 'normal']) indexed.setAttribute(key, src.getAttribute(key));
       indexed.setIndex(buckets[i]);
-      part.geometry = indexed.toNonIndexed();
-      this.disposables.push(part.geometry);
+      const nonIndexed = indexed.toNonIndexed();
+      indexed.dispose();
+      part.geometry = nonIndexed;
+      parts.push(nonIndexed);
     });
+    CarModel.partitionCache.set(cacheKey, { g0: parts[0], g1: parts[1] });
+  }
+
+  private getMaterialCacheKey(mat: THREE.Material): string {
+    if (mat === this.paintMat) return 'paint';
+    if (mat === this.secondaryPaintMat) return 'secondaryPaint';
+    if (mat === this.carbonMat) return 'carbon';
+    if (mat === this.glassMat) return 'glass';
+    if (mat === this.caliperMat) return 'caliper';
+    if (mat === this.trimAccentMat) return 'trimAccent';
+    if (mat === this.turnSignalMat) return 'turnSignal';
+    if (mat === this.brakeDiscMat) return 'brakeDisc';
+    if (mat === this.headlightMat) return 'headlight';
+    if (mat === this.brakeLightMat) return 'brakeLight';
+    if (mat === this.rimMat) return 'rim';
+    if (mat === this.alloyMat) return 'alloy';
+    if (mat === this.darkAlloyMat) return 'darkAlloy';
+    if (mat === this.tireMat) return 'tire';
+    return `glb:${mat.uuid}`;
   }
 
   private batchStaticBodyMeshes(wrapper: THREE.Group, extraProtected?: (THREE.Object3D | null)[]): void {
@@ -1007,85 +1067,100 @@ export class CarModel {
       entry.meshes.push(obj);
     });
 
+    const modelFile = this.spec.modelFile;
+    let modelCache = CarModel.bodyBatchCache.get(modelFile);
+    const cacheWarm = Boolean(modelCache);
+    if (!modelCache) {
+      modelCache = new Map<string, THREE.BufferGeometry>();
+      CarModel.bodyBatchCache.set(modelFile, modelCache);
+    }
+
     const relMatrix = new THREE.Matrix4();
 
     for (const [mat, entry] of groups.entries()) {
       if (entry.meshes.length < 2) continue;
 
-      const hasTex = Boolean((mat as THREE.MeshStandardMaterial).map || (mat as THREE.MeshStandardMaterial).normalMap);
-      let allHaveUv = hasTex;
-      if (allHaveUv) {
+      const slotKey = this.getMaterialCacheKey(mat);
+      let merged = modelCache.get(slotKey);
+
+      if (!merged && !cacheWarm) {
+        const hasTex = Boolean((mat as THREE.MeshStandardMaterial).map || (mat as THREE.MeshStandardMaterial).normalMap);
+        let allHaveUv = hasTex;
+        if (allHaveUv) {
+          for (const m of entry.meshes) {
+            if (!m.geometry.getAttribute('uv')) {
+              allHaveUv = false;
+              break;
+            }
+          }
+        }
+
+        const prepared: THREE.BufferGeometry[] = [];
+        let canMerge = true;
+
         for (const m of entry.meshes) {
-          if (!m.geometry.getAttribute('uv')) {
-            allHaveUv = false;
+          const src = m.geometry;
+          const g = src.index ? src.toNonIndexed() : src.clone();
+          relMatrix.multiplyMatrices(invWrapper, m.matrixWorld);
+          g.applyMatrix4(relMatrix);
+
+          if (relMatrix.determinant() < 0) {
+            const posAttr = g.getAttribute('position');
+            const normAttr = g.getAttribute('normal');
+            const uvAttr = g.getAttribute('uv');
+            for (let i = 0; i < posAttr.count; i += 3) {
+              const x1 = posAttr.getX(i + 1), y1 = posAttr.getY(i + 1), z1 = posAttr.getZ(i + 1);
+              posAttr.setXYZ(i + 1, posAttr.getX(i + 2), posAttr.getY(i + 2), posAttr.getZ(i + 2));
+              posAttr.setXYZ(i + 2, x1, y1, z1);
+              if (normAttr) {
+                const nx1 = normAttr.getX(i + 1), ny1 = normAttr.getY(i + 1), nz1 = normAttr.getZ(i + 1);
+                normAttr.setXYZ(i + 1, normAttr.getX(i + 2), normAttr.getY(i + 2), normAttr.getZ(i + 2));
+                normAttr.setXYZ(i + 2, nx1, ny1, nz1);
+              }
+              if (uvAttr) {
+                const u1 = uvAttr.getX(i + 1), v1 = uvAttr.getY(i + 1);
+                uvAttr.setXY(i + 1, uvAttr.getX(i + 2), uvAttr.getY(i + 2));
+                uvAttr.setXY(i + 2, u1, v1);
+              }
+            }
+          }
+
+          if (!g.getAttribute('normal')) {
+            g.computeVertexNormals();
+          }
+
+          for (const attrName of Object.keys(g.attributes)) {
+            if (attrName === 'position' || attrName === 'normal') continue;
+            if (attrName === 'uv' && allHaveUv) continue;
+            g.deleteAttribute(attrName);
+          }
+          g.morphAttributes = {};
+          g.clearGroups();
+
+          if (!g.getAttribute('position') || !g.getAttribute('normal')) {
+            g.dispose();
+            canMerge = false;
             break;
           }
-        }
-      }
-
-      const prepared: THREE.BufferGeometry[] = [];
-      let canMerge = true;
-
-      for (const m of entry.meshes) {
-        const src = m.geometry;
-        const g = src.index ? src.toNonIndexed() : src.clone();
-        relMatrix.multiplyMatrices(invWrapper, m.matrixWorld);
-        g.applyMatrix4(relMatrix);
-
-        if (relMatrix.determinant() < 0) {
-          const posAttr = g.getAttribute('position');
-          const normAttr = g.getAttribute('normal');
-          const uvAttr = g.getAttribute('uv');
-          for (let i = 0; i < posAttr.count; i += 3) {
-            const x1 = posAttr.getX(i + 1), y1 = posAttr.getY(i + 1), z1 = posAttr.getZ(i + 1);
-            posAttr.setXYZ(i + 1, posAttr.getX(i + 2), posAttr.getY(i + 2), posAttr.getZ(i + 2));
-            posAttr.setXYZ(i + 2, x1, y1, z1);
-            if (normAttr) {
-              const nx1 = normAttr.getX(i + 1), ny1 = normAttr.getY(i + 1), nz1 = normAttr.getZ(i + 1);
-              normAttr.setXYZ(i + 1, normAttr.getX(i + 2), normAttr.getY(i + 2), normAttr.getZ(i + 2));
-              normAttr.setXYZ(i + 2, nx1, ny1, nz1);
-            }
-            if (uvAttr) {
-              const u1 = uvAttr.getX(i + 1), v1 = uvAttr.getY(i + 1);
-              uvAttr.setXY(i + 1, uvAttr.getX(i + 2), uvAttr.getY(i + 2));
-              uvAttr.setXY(i + 2, u1, v1);
-            }
-          }
+          prepared.push(g);
         }
 
-        if (!g.getAttribute('normal')) {
-          g.computeVertexNormals();
+        if (!canMerge || prepared.length < 2) {
+          prepared.forEach((g) => g.dispose());
+          continue;
         }
 
-        for (const attrName of Object.keys(g.attributes)) {
-          if (attrName === 'position' || attrName === 'normal') continue;
-          if (attrName === 'uv' && allHaveUv) continue;
-          g.deleteAttribute(attrName);
-        }
-        g.morphAttributes = {};
-        g.clearGroups();
-
-        if (!g.getAttribute('position') || !g.getAttribute('normal')) {
-          g.dispose();
-          canMerge = false;
-          break;
-        }
-        prepared.push(g);
-      }
-
-      if (!canMerge || prepared.length < 2) {
+        merged = mergeGeometries(prepared, false) ?? undefined;
         prepared.forEach((g) => g.dispose());
-        continue;
+        if (!merged) continue;
+        modelCache.set(slotKey, merged);
       }
 
-      const merged = mergeGeometries(prepared, false);
-      prepared.forEach((g) => g.dispose());
       if (!merged) continue;
 
       const batchedMesh = new THREE.Mesh(merged, mat);
       batchedMesh.name = `batched_${mat.name || 'part'}`;
       wrapper.add(batchedMesh);
-      this.disposables.push(merged);
 
       for (const m of entry.meshes) {
         // ECLIPSE parents independent lamp primitives to body meshes that are batched away.

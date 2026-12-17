@@ -7,6 +7,12 @@ import { createHash } from 'node:crypto';
 export default defineConfig({
   base: './',
   plugins: [rgcGameVitePlugin(rgcConfig), {
+    name: 'minify-prod-html',
+    apply: 'build',
+    transformIndexHtml(html) {
+      return html.replace(/<!--[\s\S]*?-->/g, '').replace(/>\s+</g, '><').trim();
+    },
+  }, {
     name: 'release-module-audit',
     apply: 'build',
     enforce: 'post',

@@ -169,7 +169,10 @@ export class GameEngine {
 
   // Menu Showroom Objects
   private readonly showcaseGroup = new THREE.Group();
+  private readonly studioLightsGroup = new THREE.Group();
   private readonly studioPointLights: THREE.PointLight[] = [];
+  private sceneCompiled = false;
+  private idlePrewarmStarted = false;
   private trackEnv: THREE.WebGLRenderTarget;
   private readonly showroomStage: ShowroomStage;
   private garageBackdropPref: ShowroomBackdropMode = 'bay';
@@ -301,7 +304,7 @@ export class GameEngine {
     this.dirRimLight.position.set(-140, 175, -85);
     this.scene.add(this.hemiLight, this.dirKeyLight, this.dirRimLight);
 
-    this.scene.add(this.particles.group, this.skidMarks.mesh, this.showcaseGroup);
+    this.scene.add(this.particles.group, this.skidMarks.mesh, this.showcaseGroup, this.studioLightsGroup);
     this.buildShowcasePedestal();
     this.showroomStage = new ShowroomStage({
       renderer: this.renderer,
@@ -1011,6 +1014,8 @@ export class GameEngine {
             this.showcaseGroup.position.copy(this.showcaseOrigin);
             const basis = new THREE.Matrix4().makeBasis(f.right, f.up, f.tangent.clone().negate());
             this.showcaseGroup.quaternion.setFromRotationMatrix(basis);
+            this.studioLightsGroup.position.copy(this.showcaseOrigin);
+            this.studioLightsGroup.quaternion.copy(this.showcaseGroup.quaternion);
             this.cameraController.snapMenuShowcase(this.showcaseOrigin, this.showcaseGroup.quaternion);
             this.sceneryBuild?.update(0, 0, this.cameraController.camera.position);
           },
@@ -1197,6 +1202,39 @@ export class GameEngine {
       this.bootSplashEl.classList.add('fade-out');
       setTimeout(() => this.bootSplashEl?.remove(), 500);
     }
+
+    // Staggered idle pre-warming of remaining chassis geometry caches so first race start is instant
+    this.scheduleIdleChassisPrewarm();
+  }
+
+  private scheduleIdleChassisPrewarm(): void {
+    if (this.idlePrewarmStarted) return;
+    this.idlePrewarmStarted = true;
+    let idx = 0;
+    const step = (): void => {
+      if (idx >= CAR_SPECS.length) return;
+      if (this.state !== 'MENU' || this.contextLost) {
+        window.setTimeout(step, 500);
+        return;
+      }
+      const spec = CAR_SPECS[idx++];
+      if (CarModel.isChassisPrewarmed(spec.modelFile)) {
+        window.setTimeout(step, 30);
+        return;
+      }
+      void supercarAssets
+        .loadModel(spec.modelFile)
+        .then(() => {
+          if (this.state === 'MENU' && !this.contextLost) {
+            CarModel.prewarmChassis(spec);
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          window.setTimeout(step, 180);
+        });
+    };
+    window.setTimeout(step, 320);
   }
 
   private handleBackAction(): boolean {
@@ -1416,9 +1454,12 @@ export class GameEngine {
     revealHidden(this.skidMarks.mesh);
     if (this.playerRacer) {
       revealHidden(this.playerRacer.model.root);
+    } else if (this.showcaseCar && this.showcaseGroup.visible) {
+      revealHidden(this.showcaseCar.root);
     }
     try {
       this.renderer.compile(this.scene, this.cameraController.camera);
+      this.sceneCompiled = true;
     } catch {
       // Ignore compile failures on restricted drivers
     } finally {
@@ -1478,7 +1519,10 @@ export class GameEngine {
     studioRim.position.set(-3.2, 3.4, -3.5);
     this.studioPointLights.push(studioKey, studioRim);
 
-    this.showcaseGroup.add(disc, bevel, this.showcaseRingMesh, studioKey, studioRim);
+    this.showcaseGroup.add(disc, bevel, this.showcaseRingMesh);
+    // Keep studio PointLights in a permanently visible scene-level group (intensity=0 in race)
+    // so NUM_POINT_LIGHTS never changes between Menu and Race (eliminating full-scene shader stalls).
+    this.studioLightsGroup.add(studioKey, studioRim);
   }
 
   private applyEquippedCosmeticToShowcase(): void {
@@ -1518,6 +1562,8 @@ export class GameEngine {
     this.showcaseGroup.position.copy(this.showcaseOrigin);
     const basis = new THREE.Matrix4().makeBasis(f.right, f.up, f.tangent.clone().negate());
     this.showcaseGroup.quaternion.setFromRotationMatrix(basis);
+    this.studioLightsGroup.position.copy(this.showcaseOrigin);
+    this.studioLightsGroup.quaternion.copy(this.showcaseGroup.quaternion);
   }
 
   private loadTrack(trackIndex: number): void {
@@ -1692,6 +1738,7 @@ export class GameEngine {
     this.hud.configureTrack(this.spline, route);
     this.hud.setHyperZonesVisible(this.enableHyperNitro);
     this.positionShowcaseOnTrack();
+    this.sceneCompiled = false;
     this.precompileScene();
   }
 
@@ -1841,6 +1888,9 @@ export class GameEngine {
     this.skidMarks.clear();
     this.trackBuild?.setCountdownState(0);
     this.showcaseGroup.visible = true;
+    this.studioPointLights.forEach((l, i) => {
+      l.intensity = i === 0 ? 2.2 : 1.8;
+    });
     this.positionShowcaseOnTrack();
     this.cameraController.snapMenuShowcase(this.showcaseOrigin, this.showcaseGroup.quaternion);
     this.sceneryBuild?.update(0, 0, this.cameraController.camera.position);
@@ -1938,6 +1988,9 @@ export class GameEngine {
     this.skidMarks.clear();
     this.destructibles?.resetAll();
     this.showcaseGroup.visible = false;
+    this.studioPointLights.forEach((l) => {
+      l.intensity = 0;
+    });
 
     const route = this.selectedRoute;
     const isHudPreview = policy.mode === 'hud-preview';
@@ -2151,7 +2204,10 @@ export class GameEngine {
     this.hud.setCameraLabel(this.cameraController.mode);
     this.cameraController.resetSnap();
     this.audio.setEngineActive(true, !isFreeSolo);
-    this.precompileScene();
+    if (!this.sceneCompiled) {
+      this.precompileScene();
+    }
+    this.lastTime = performance.now();
   }
 
   private syncPauseDriftNitroLabel(): void {
@@ -3148,7 +3204,7 @@ export class GameEngine {
       steeringAssist: settingsManager.settings.controls.steeringAssist,
       speedAssist: Boolean(settingsManager.settings.controls.speedAssist),
       autoThrottle: Boolean(settingsManager.settings.controls.autoThrottle),
-      isTouchActive: this.touchControls.enabled,
+      isTouchActive: Boolean(this.touchControls?.enabled),
       arcadeModsActive: this.allowDriftNitro || this.enableStraightOverdrive || this.enableHyperNitro,
       assistTainted: this.assistTaintedDuringRun,
     });

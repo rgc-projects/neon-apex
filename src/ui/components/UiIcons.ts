@@ -47,7 +47,8 @@ export type UiIconName =
   | 'speed'
   | 'swap'
   | 'camera'
-  | 'sun';
+  | 'sun'
+  | 'save';
 
 const PATHS: Record<UiIconName, string> = {
   home: '<path d="M3 10.5L12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-5.5h5V20"/>',
@@ -94,6 +95,7 @@ const PATHS: Record<UiIconName, string> = {
   swap: '<path d="M7 16l-4-4 4-4"/><path d="M3 12h14"/><path d="M17 8l4 4-4 4"/><path d="M21 12H11"/>',
   camera: '<path d="M4 8.5A2 2 0 0 1 6 6.5h2.2l1.3-2h5l1.3 2H18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8z"/><circle cx="12" cy="12.5" r="3"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/>',
+  save: '<path d="M5 4h11l3 3v13H5V4z"/><path d="M8 4v5h7V4"/><rect x="8.5" y="13.5" width="7" height="6.5" rx="0.8"/>',
 };
 
 export function uiIcon(name: UiIconName, size = 16, className = ''): string {
