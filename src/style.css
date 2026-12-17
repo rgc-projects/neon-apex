@@ -5620,12 +5620,15 @@ body.garage-driving .app-shell-bar { display: none !important; }
   border-color: var(--cyan); box-shadow: inset 3px 0 0 var(--cyan);
 }
 .qcp-thumb { width: 54px; height: 30px; object-fit: contain; flex-shrink: 0; }
-.qcp-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-.qcp-name { font-family: var(--font-display); font-size: 13.5px; font-weight: 700; color: #fff; white-space: nowrap; }
-.qcp-sub-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.qcp-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.qcp-top-row, .qcp-sub-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-width: 0; }
+.qcp-name { font-family: var(--font-display); font-size: 13.5px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qcp-meta .car-rank-pill { margin-top: 0; font-size: 9.5px; padding: 1px 5px; }
-.qcp-arch { font-size: 10.5px; color: #9ab0cc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.qcp-check { color: var(--cyan); display: inline-flex; flex-shrink: 0; }
+.qcp-arch {
+  font-size: 9.5px; font-weight: 700; padding: 1px 6px; border-radius: 4px; flex-shrink: 0;
+  background: rgba(34, 229, 255, 0.12); border: 1px solid rgba(34, 229, 255, 0.28); color: #8deeff; white-space: nowrap;
+}
+.qcp-kmh { font-size: 10px; font-weight: 700; color: #9ab0cc; white-space: nowrap; flex-shrink: 0; }
 
 .qcp-telemetry {
   flex-shrink: 0; display: flex; flex-direction: column; gap: 6px;
@@ -5984,7 +5987,7 @@ body.native-app .hub-desktop-keys, body.touch-mode .hub-desktop-keys { display: 
   z-index: 25;
   pointer-events: none !important;
   display: grid !important;
-  grid-template-columns: clamp(232px, 18.5vw, 272px) minmax(0, 1fr) clamp(266px, 20.5vw, 310px);
+  grid-template-columns: clamp(242px, 19vw, 284px) minmax(0, 1fr) clamp(266px, 20.5vw, 310px);
   gap: 14px;
   align-items: center;
   padding: 0 !important;
@@ -6088,7 +6091,7 @@ body.native-app .hub-desktop-keys, body.touch-mode .hub-desktop-keys { display: 
 /* ==================== 5. SIDE-SPLIT UNOBSTRUCTED SHOWROOM: CAR DEALERSHIP ==================== */
 .dealership-overlay {
   top: calc(var(--shell-h) + env(safe-area-inset-top)) !important;
-  padding: 14px max(22px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(22px, env(safe-area-inset-left)) !important;
+  padding: 14px max(24px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)) !important;
   display: grid !important;
   grid-template-columns: clamp(242px, 19vw, 284px) minmax(0, 1fr) clamp(280px, 21.5vw, 330px) !important;
   gap: 14px;
@@ -6232,23 +6235,25 @@ body.native-app .hub-desktop-keys, body.touch-mode .hub-desktop-keys { display: 
   .shell-settings-btn #shell-settings-label { display: none; }
 
   #menu-overlay.hub-menu-overlay {
-    padding: calc(var(--shell-h) + env(safe-area-inset-top) + 6px) max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)) !important;
+    padding: calc(var(--shell-h) + env(safe-area-inset-top) + 8px) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)) !important;
   }
-  /* Classic Compact Dual-Wing Mobile Landscape (Image 2 Rhythm!) */
+  /* Classic Compact Dual-Wing Mobile Landscape — Unified Full-Height Rails Matching Garage & Dealership! */
   .hub-wing {
-    top: 32px; bottom: 0; transform: none; height: auto;
+    top: 0; bottom: 0; transform: none; height: auto;
     width: clamp(204px, 24.5vw, 242px); padding: 7px 8px; border-radius: 11px; gap: 5px;
   }
   .hub-wing.collapsed { top: auto; bottom: 0; height: auto; padding: 5px 8px; }
   .wing-panel-head .panel-heading h2 { font-size: 11.5px; }
   .wing-atlas-pill { height: 22px; padding: 0 7px; font-size: 10px; }
   .wing-collapse-btn { height: 22px; padding: 0 5px; }
-  .hub-wing-body { gap: 5px; }
+  .hub-wing-body { gap: 4px; }
   .qcp-list { gap: 3px; }
-  .qcp-row { padding: 4px 6px; gap: 6px; border-radius: 7px; }
-  .qcp-thumb { width: 42px; height: 24px; }
-  .qcp-name { font-size: 11.5px; }
-  .qcp-arch { display: none; }
+  .qcp-row { padding: 3.5px 6px; gap: 6px; border-radius: 7px; }
+  .qcp-thumb { width: 40px; height: 22px; }
+  .qcp-meta { gap: 2px; }
+  .qcp-name { font-size: 11px; }
+  .qcp-arch { font-size: 8.5px; padding: 0.5px 4px; }
+  .qcp-kmh { font-size: 9px; }
   .qcp-telemetry { gap: 4px; padding-top: 5px; }
   .qcp-stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; }
   .qcp-stats-grid .stat-row { grid-template-columns: 28px 1fr 20px !important; gap: 4px; font-size: 9.5px; }
@@ -6314,8 +6319,8 @@ body.native-app .hub-desktop-keys, body.touch-mode .hub-desktop-keys { display: 
   .inspector-actions { padding: 8px 11px; gap: 8px; }
   .insp-fav-btn, .insp-confirm-btn { height: 36px; font-size: 12.5px; }
 
-  /* Adaptive Fluid Side-Split My Garage Landscape — Slimmer Rails + Zero Half-Cut Rows + 100% Open 3D Car! */
-  .my-garage-drawer { grid-template-columns: clamp(168px, 20.5vw, 202px) minmax(0, 1fr) clamp(188px, 23vw, 224px); gap: 8px; }
+  /* Adaptive Fluid Side-Split My Garage Landscape — Exact Twin Rail Width & Height with Dealership! */
+  .my-garage-drawer { grid-template-columns: clamp(180px, 21.5vw, 214px) minmax(0, 1fr) clamp(188px, 23vw, 224px); gap: 8px; }
   .my-garage-left { padding: 7px; gap: 5px; }
   .my-garage-drawer .hub-owned-strip { gap: 5px; padding-right: 2px; }
   #car-cards.hub-owned-strip .vehicle-card.car-card {

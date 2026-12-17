@@ -761,17 +761,20 @@ export class MenuUI {
       const curMech = performanceManager.getLoadout(car.id, curLoadout);
       const curEval = evaluateCarPerformance(car, curLoadout, curMech);
       const active = idx === this.selectedCar;
+      const topKmh = Math.round(curEval.effectiveSpec.maxSpeed * 3.6);
       return `
         <button type="button" class="qcp-row ${active ? 'active' : ''}" data-car-idx="${idx}" role="option" aria-selected="${active}">
           <img class="qcp-thumb" src="${baseUrl}images/cars/${car.id}.webp" alt="" />
           <div class="qcp-meta">
-            <span class="qcp-name">${car.name}</span>
-            <span class="qcp-sub-row">
-              <span class="car-rank-pill" data-rank="${curEval.carClass}">${curEval.carClass} ${curEval.pi}</span>
+            <div class="qcp-top-row">
+              <span class="qcp-name">${car.name}</span>
               <span class="qcp-arch">${i18n.getCarArchetype(car)}</span>
-            </span>
+            </div>
+            <div class="qcp-sub-row">
+              <span class="car-rank-pill" data-rank="${curEval.carClass}">${curEval.carClass} ${curEval.pi}</span>
+              <span class="qcp-kmh mono">${topKmh} km/h</span>
+            </div>
           </div>
-          ${active ? `<span class="qcp-check">${uiIcon('check', 13)}</span>` : ''}
         </button>
       `;
     }).join('');
@@ -948,10 +951,11 @@ export class MenuUI {
         btn.prepend(topBar);
       }
       const isSelected = idx === this.selectedCar;
+      const topKmh = Math.round(curEval.effectiveSpec.maxSpeed * 3.6);
       const rightBadge = this.garageDrawerEl
         ? isSelected
           ? `<span class="aa-card-active-ico">${uiIcon('check', 13)}</span>`
-          : ''
+          : `<span class="qcp-kmh mono">${topKmh} km/h</span>`
         : owned
           ? `<span class="car-shop-tag owned">${entry.freeStarter ? t('shopStarterTag') : t('shopOwnedTag')}</span>`
           : `<span class="car-shop-tag ${canBuy ? 'can-buy' : 'locked'}">${formatCreditsCompact(entry.price, i18n.isZh)}</span>`;

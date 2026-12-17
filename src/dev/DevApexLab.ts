@@ -1703,7 +1703,7 @@ body.devlab-driving #dev-apex-lab-pill {
   .dlab-pg-badge-wrap { display: none; }
 }
 @media (max-width: 1150px) {
-  #dev-apex-lab-pill { left: auto; right: max(12px, env(safe-area-inset-right)); transform: none; top: calc(var(--shell-h, 44px) + env(safe-area-inset-top) + 8px); min-height: 28px; width: max-content; }
+  #dev-apex-lab-pill { left: 50%; right: auto; transform: translateX(-50%); top: calc(var(--shell-h, 44px) + env(safe-area-inset-top) + 6px); min-height: 26px; width: max-content; }
   .dlab-subtab { padding:3px 0; white-space:normal; }
   .dlab-topbar button, .dlab-stage-bar button, .dlab-tab { min-height:32px; }
 }
