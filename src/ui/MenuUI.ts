@@ -8,7 +8,7 @@ import { i18n, t } from '../i18n/i18n';
 import { ACHIEVEMENTS } from '../progression/AchievementCatalog';
 import { DIFFICULTY_PROFILES } from '../ai/AILoadoutMatcher';
 import { getCarShopEntry } from '../progression/CarShop';
-import { COSMETIC_PACKS, cosmeticManager } from '../progression/CosmeticManager';
+import { cosmeticManager } from '../progression/CosmeticManager';
 import { calculateAssistBonus, currencyManager, formatCredits, formatCreditsCompact } from '../progression/CurrencyManager';
 import { masteryManager } from '../progression/MasteryManager';
 import { evaluateCarPerformance, getClassIndex } from '../progression/PerformanceCalculator';
@@ -70,7 +70,6 @@ export class MenuUI {
   private readonly root = document.getElementById('menu-overlay')!;
   private readonly carListEl = document.getElementById('car-cards')!;
   private readonly carSpecsEl = document.getElementById('car-specs')!;
-  private readonly cosmeticBarEl = document.getElementById('cosmetic-bar');
   private readonly openGarageBtn = document.getElementById('btn-open-garage');
   private readonly openDealerBtn = document.getElementById('btn-open-dealer');
   private readonly hubGarageBtn = document.getElementById('btn-hub-garage');
@@ -82,7 +81,6 @@ export class MenuUI {
   private readonly quickCarPopoverEl = document.getElementById('hub-quick-car-popover');
   private readonly hubToggleTracksBtn = document.getElementById('btn-hub-toggle-tracks');
   private readonly quickTrackPanelEl = document.getElementById('hub-quick-track-panel');
-  private readonly quickTrackListEl = document.getElementById('hub-quick-track-list');
   private readonly openAtlasFootBtn = document.getElementById('btn-hub-open-atlas-foot');
   private readonly hubCarRankEl = document.getElementById('hub-car-rank');
   private readonly hubCarSubEl = document.getElementById('hub-car-sub');
@@ -527,20 +525,20 @@ export class MenuUI {
     });
     recordsManager.subscribe(() => {
       this.renderTrackHub();
-      this.renderCosmeticBar();
       if (!this.catalogModal.classList.contains('hidden')) {
         this.renderCatalogGrid();
       }
     });
     cosmeticManager.subscribe(() => {
-      this.renderCosmeticBar();
       this.syncCarSelectionUI();
     });
     liveProfile?.onEdit(() => {
       this.syncCarSelectionUI();
     });
     masteryManager.subscribe(() => {
-      this.renderCosmeticBar();
+      if (this.quickCarPopoverEl && !this.quickCarPopoverEl.classList.contains('hidden')) {
+        this.renderQuickCarPopover();
+      }
     });
     settingsManager.subscribe((_, section) => {
       if (section === 'controls' || section === 'all') {
@@ -733,6 +731,7 @@ export class MenuUI {
       this.renderQuickCarPopover();
     }
     this.quickCarPopoverEl.classList.toggle('hidden', !open);
+    document.getElementById('hub-car-dock')?.classList.toggle('collapsed', !open);
     this.hubSwitchCarBtn?.classList.toggle('open', open);
     this.hubSwitchCarBtn?.setAttribute('aria-expanded', String(open));
     if (notifyCamera) this.callbacks.onSubPageChange?.('lobby');
@@ -746,45 +745,10 @@ export class MenuUI {
   private setQuickTrackPanelOpen(open: boolean, notifyCamera = true): void {
     if (!this.quickTrackPanelEl) return;
     this.quickTrackPanelEl.classList.toggle('hidden', !open);
+    document.getElementById('hub-track-dock')?.classList.toggle('collapsed', !open);
     this.hubToggleTracksBtn?.classList.toggle('open', open);
     this.hubToggleTracksBtn?.setAttribute('aria-expanded', String(open));
     if (notifyCamera) this.callbacks.onSubPageChange?.('lobby');
-  }
-
-  private renderQuickTrackList(): void {
-    if (!this.quickTrackListEl || this.routeMetas.length === 0) return;
-    // Show clean standard circuits first (plus active route if it's reverse/sector so active is always highlighted!)
-    const activeMeta = this.routeMetas[this.selectedRouteIndex];
-    const list = this.routeMetas.filter((m) => m.route.kind === 'circuit' && m.route.direction === 'forward');
-    if (activeMeta && !list.some((m) => m.index === activeMeta.index)) {
-      list.unshift(activeMeta);
-    }
-    this.quickTrackListEl.innerHTML = list
-      .map((meta) => {
-        const active = meta.index === this.selectedRouteIndex;
-        const diffClass = this.diffClassFor(meta.config.difficulty);
-        const lenLabel = this.formatLen(meta.lengthMeters);
-        return `
-          <button type="button" class="qtp-row ${active ? 'active' : ''}" data-route-idx="${meta.index}" role="option" aria-selected="${active}" style="--track-accent:${meta.config.accentColorHex}">
-            <svg class="qtp-svg" viewBox="0 0 100 80">${this.renderBlueprintSvgHtml(meta, 5.2)}</svg>
-            <div class="qtp-info">
-              <span class="qtp-name">${this.getRouteTitle(meta)}</span>
-              <span class="qtp-sub">${lenLabel} · <em class="qtp-diff ${diffClass}">${i18n.getDifficultyLabel(meta.config.difficulty)}</em></span>
-            </div>
-            ${active ? `<span class="qcp-check">${uiIcon('check', 12)}</span>` : ''}
-          </button>
-        `;
-      })
-      .join('');
-    this.quickTrackListEl.querySelectorAll<HTMLButtonElement>('.qtp-row').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const idx = Number(btn.dataset.routeIdx);
-        if (!Number.isNaN(idx) && idx !== this.selectedRouteIndex) {
-          this.selectRouteByIndex(idx, true);
-        }
-      });
-    });
   }
 
   private renderQuickCarPopover(): void {
@@ -802,17 +766,54 @@ export class MenuUI {
           <img class="qcp-thumb" src="${baseUrl}images/cars/${car.id}.webp" alt="" />
           <div class="qcp-meta">
             <span class="qcp-name">${car.name}</span>
-            <span class="car-rank-pill" data-rank="${curEval.carClass}">${curEval.carClass} ${curEval.pi}</span>
+            <span class="qcp-sub-row">
+              <span class="car-rank-pill" data-rank="${curEval.carClass}">${curEval.carClass} ${curEval.pi}</span>
+              <span class="qcp-arch">${i18n.getCarArchetype(car)}</span>
+            </span>
           </div>
           ${active ? `<span class="qcp-check">${uiIcon('check', 13)}</span>` : ''}
         </button>
       `;
     }).join('');
+
+    const activeCar = CAR_SPECS[this.selectedCar] ?? CAR_SPECS[0];
+    const activeLoadout = cosmeticManager.getLoadout(activeCar.id);
+    const activeMech = performanceManager.getLoadout(activeCar.id, activeLoadout);
+    const activeEval = evaluateCarPerformance(activeCar, activeLoadout, activeMech);
+    const r = activeEval.ratings;
+    const mRec = masteryManager.getCarRecord(activeCar.id);
+    const mInfo = masteryManager.getCarLevelInfo(activeCar.id);
+    const mTitle = i18n.isZh ? mInfo.titleZh : mInfo.titleEn;
+    const mPct = Math.round(mInfo.progressNorm * 100);
+    const mMeta = mInfo.nextLevelXp !== null
+      ? `${mRec.totalKm.toFixed(1)} km · ${mInfo.currentXp}/${mInfo.nextLevelXp}`
+      : `${mRec.totalKm.toFixed(1)} km · ${t('masteryMax')}`;
+
     this.quickCarPopoverEl.innerHTML = `
       <div class="qcp-list">${itemsHtml}</div>
-      <button type="button" class="qcp-foot-btn" id="btn-qcp-open-garage">
-        ${uiIcon('garage', 13)} <span>${t('hubDrawerTitle')}</span> ${uiIcon('chevronRight', 13)}
-      </button>
+      <div class="qcp-telemetry">
+        <div class="qcp-stats-grid">
+          ${this.statBarHtml(t('statSpeed'), Math.round(r.speed))}
+          ${this.statBarHtml(t('statAccel'), Math.round(r.accel))}
+          ${this.statBarHtml(t('statDrift'), Math.round(r.drift))}
+          ${this.statBarHtml(t('statNitro'), Math.round(r.nitro))}
+        </div>
+        <div class="mastery-strip qcp-mastery">
+          <div class="mastery-strip-head">
+            <span class="mastery-lv-badge">★ Lv.${mInfo.level} ${mTitle}</span>
+            <span class="mono" style="font-size:9.5px;opacity:0.82">${mMeta}</span>
+          </div>
+          <div class="mastery-bar-track"><div class="mastery-bar-fill" style="width:${mPct}%"></div></div>
+        </div>
+      </div>
+      <div class="qcp-actions">
+        <button type="button" class="qcp-foot-btn accent" id="btn-qcp-open-workshop">
+          ${uiIcon('wrench', 13)} <span>${i18n.isZh ? '改装' : 'Tune'}</span>
+        </button>
+        <button type="button" class="qcp-foot-btn" id="btn-qcp-open-garage">
+          ${uiIcon('garage', 13)} <span>${i18n.isZh ? '车库' : 'Garage'}</span>
+        </button>
+      </div>
     `;
     this.quickCarPopoverEl.querySelectorAll<HTMLButtonElement>('.qcp-row').forEach((btn) => {
       btn.addEventListener('click', (e) => {
@@ -827,9 +828,12 @@ export class MenuUI {
         }
       });
     });
+    this.quickCarPopoverEl.querySelector('#btn-qcp-open-workshop')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.callbacks.onOpenGarage?.();
+    });
     this.quickCarPopoverEl.querySelector('#btn-qcp-open-garage')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.setQuickCarPopoverOpen(false);
       this.openMyGarage();
     });
   }
@@ -1037,7 +1041,6 @@ export class MenuUI {
       this.menuAchPillEl.textContent = `🎖 ${done}/${ACHIEVEMENTS.length}`;
     }
     this.renderCars();
-    this.renderCosmeticBar();
     this.renderTrackHub();
     this.syncLapButtons();
     this.syncAiButtons();
@@ -1273,66 +1276,6 @@ export class MenuUI {
     this.syncCarShopStates();
   }
 
-  private renderCosmeticBar(): void {
-    if (!this.cosmeticBarEl) return;
-    const car = CAR_SPECS[this.selectedCar];
-    const mRec = masteryManager.getCarRecord(car.id);
-    const mInfo = masteryManager.getCarLevelInfo(car.id);
-    const mTitle = i18n.isZh ? mInfo.titleZh : mInfo.titleEn;
-    const mPct = Math.round(mInfo.progressNorm * 100);
-    const mMetaText =
-      mInfo.nextLevelXp !== null
-        ? `${mRec.totalKm.toFixed(1)} km · ${mInfo.currentXp}/${mInfo.nextLevelXp}`
-        : `${mRec.totalKm.toFixed(1)} km · ${t('masteryMax')}`;
-
-    const equipped = cosmeticManager.getEquippedPack(car.id);
-    const eqName = i18n.isZh ? equipped.nameZh : equipped.nameEn;
-
-    this.cosmeticBarEl.innerHTML = `
-      <div class="mastery-strip">
-        <div class="mastery-strip-head">
-          <span class="mastery-lv-badge">★ Lv.${mInfo.level} ${mTitle}</span>
-          <span class="mono" style="font-size:10px;opacity:0.85">${mMetaText}</span>
-        </div>
-        <div class="mastery-bar-track"><div class="mastery-bar-fill" style="width:${mPct}%"></div></div>
-      </div>
-      <div class="cosmetic-bar-head">
-        <span>🎨 ${t('cosmeticBarTitle')}</span>
-        <span class="cosmetic-bar-name">${eqName}</span>
-      </div>
-      <div class="cosmetic-swatches"></div>
-    `;
-    const row = this.cosmeticBarEl.querySelector('.cosmetic-swatches')!;
-    for (const pack of COSMETIC_PACKS) {
-      const unlocked = cosmeticManager.isUnlocked(pack.id);
-      const isEquipped = equipped.id === pack.id;
-      const label = i18n.isZh ? pack.nameZh : pack.nameEn;
-      const hint = i18n.isZh ? pack.unlockHintZh : pack.unlockHintEn;
-
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `cosmetic-swatch-btn ${isEquipped ? 'active' : ''} ${unlocked ? '' : 'locked'}`;
-      btn.title = unlocked ? label : hint;
-      btn.innerHTML = `
-        <span class="cosmetic-dot" style="background:linear-gradient(135deg, ${pack.swatchHex}, ${pack.flameHex})"></span>
-        <span>${unlocked ? '' : '🔒 '}${label}</span>
-      `;
-      btn.addEventListener('click', () => {
-        if (!unlocked) {
-          this.callbacks.onNotify?.(t('cosmeticLockedMsg', { hint }));
-          return;
-        }
-        if (!cosmeticManager.equip(pack.id, car.id)) {
-          this.callbacks.onNotify?.(t('garageSaveFailed'));
-          return;
-        }
-        this.callbacks.onEquipCosmetic(pack.id);
-        this.callbacks.onNotify?.(t('cosmeticEquippedMsg', { name: label }));
-      });
-      row.appendChild(btn);
-    }
-  }
-
   public selectCarExternal(index: number): void {
     if (index < 0 || index >= CAR_SPECS.length) return;
     this.selectedCar = index;
@@ -1399,7 +1342,6 @@ export class MenuUI {
       if (this.specStatFills[i]) this.specStatFills[i].style.width = `${val}%`;
       if (this.specStatVals[i]) this.specStatVals[i].textContent = String(val);
     });
-    this.renderCosmeticBar();
     this.syncCarShopStates();
   }
 
@@ -1475,9 +1417,8 @@ export class MenuUI {
       this.heroBiomeTagEl.style.setProperty('--biome-accent', tr.accentColorHex);
     }
     if (this.hubAllTracksTxtEl) {
-      const fullTxt = i18n.isZh ? `全部 ${this.routeMetas.length} 条赛道` : `All ${this.routeMetas.length} Circuits`;
-      const shortTxt = i18n.isZh ? `全部 ${this.routeMetas.length} 赛道` : `${this.routeMetas.length} Tracks`;
-      this.hubAllTracksTxtEl.innerHTML = `${uiIcon('map', 13)} <span class="cta-full">${fullTxt}</span><span class="cta-short">${shortTxt}</span> ${uiIcon('chevronRight', 13)}`;
+      const lbl = i18n.isZh ? '图库' : 'Atlas';
+      this.hubAllTracksTxtEl.innerHTML = `${uiIcon('map', 12)} <span>${lbl}</span> <b class="mono">${this.routeMetas.length}</b>`;
     }
 
     if (this.heroSvgEl) {
@@ -1501,7 +1442,6 @@ export class MenuUI {
       <span class="hero-dot hero-stat-time">·</span>
       <span class="hero-stat-extra hero-stat-bank">${tr.maxBankDeg}°</span>
     `;
-    this.renderQuickTrackList();
 
     const lapWord = i18n.formatLapPill(this.selectedLaps);
     const extraPills =

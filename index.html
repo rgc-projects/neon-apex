@@ -76,7 +76,7 @@
     <!-- Main Menu Overlay — AAA 3D Showroom Hub -->
     <div id="menu-overlay" class="overlay active hub-menu-overlay">
       <div class="menu-body hub-body">
-        <!-- Top-Left: Frameless Magazine-Style Active Vehicle Hero + Always-Open Collapsible Car List -->
+        <!-- Portrait-Only Active Vehicle Hero (Hidden on Desktop & Mobile Landscape where Left Wing displays full Car Panel) -->
         <div class="hub-top-left-stack">
           <div id="hub-active-car-card" class="hub-active-car-hero" role="button" tabindex="0">
             <div class="hub-car-eyebrow">
@@ -95,52 +95,87 @@
           </div>
         </div>
 
-        <!-- Bottom-Left Grounded Base: Always-Open Collapsible Car Switcher -->
-        <section id="hub-car-dock" class="hub-car-dock">
-          <button id="btn-hub-switch-car" class="hub-switch-car-btn open" type="button" aria-expanded="true" aria-controls="hub-quick-car-popover">
-            <span id="ico-hub-switch-car" class="btn-ico-slot"></span>
-            <span data-i18n="hubSwitchCarBtn">切换车辆</span>
-            <span id="ico-hub-switch-caret" class="hub-switch-caret"></span>
-          </button>
-          <div id="hub-quick-car-popover" class="hub-quick-car-popover" role="listbox" aria-label="Quick Switch Vehicle"></div>
+        <!-- Left Wing: Classic Symmetric Showroom Car Panel (Vehicles + Live 4-Stat Bars + Mastery + Customize/Garage) -->
+        <section id="hub-car-dock" class="hub-car-dock hub-wing">
+          <div class="wing-panel-head">
+            <div class="panel-heading">
+              <span class="accent-bar"></span>
+              <h2 data-i18n="panelCarsTitle">选择超跑</h2>
+            </div>
+            <button id="btn-hub-switch-car" class="wing-collapse-btn open" type="button" aria-expanded="true" aria-controls="hub-quick-car-popover" title="展开 / 收起选车面板">
+              <span id="ico-hub-switch-car" class="btn-ico-slot"></span>
+              <span class="wing-col-lbl" data-i18n="hubSwitchCarBtn">切换车辆</span>
+              <span id="ico-hub-switch-caret" class="hub-switch-caret"></span>
+            </button>
+          </div>
+          <div id="hub-quick-car-popover" class="hub-quick-car-popover hub-wing-body" role="listbox" aria-label="Select Vehicle"></div>
         </section>
 
-        <!-- Bottom-Center: Strictly Centered Race Setup Pill ABOVE Strictly Dead-Center Launch CTA! -->
+        <!-- Bottom-Center: Strictly Centered Inline Race Setup Console + Launch CTA + PC Desktop Keybinds -->
         <section id="hub-race-card" class="hub-race-card">
-          <button
-            id="btn-menu-mods"
-            class="hub-setup-pill"
-            type="button"
-            aria-expanded="false"
-            aria-controls="race-mods-popover"
-            data-i18n-title="btnRaceModsTitle"
-            title="配置圈数、AI 难度与进阶赛事规则"
-          >
-            <span id="hub-setup-ico" class="hub-setup-ico"></span>
-            <span id="hub-setup-summary" class="hub-setup-summary">3圈 · 标准</span>
-            <span id="mods-active-count" class="mods-count hidden">0</span>
-          </button>
+          <div class="hub-inline-setup">
+            <div id="lap-selector" class="lap-selector inline-seg" role="group" data-i18n-aria="lapsLabel" aria-label="圈数">
+              <span class="lap-sel-label" data-i18n="lapsLabel">圈数</span>
+              <button type="button" class="lap-opt-btn" data-laps="1">1 圈</button>
+              <button type="button" class="lap-opt-btn" data-laps="2">2 圈</button>
+              <button type="button" class="lap-opt-btn" data-laps="3">3 圈</button>
+            </div>
+            <div id="ai-diff-selector" class="lap-selector ai-diff-selector inline-seg" role="group" data-i18n-aria="optAiDifficulty" aria-label="AI 难度">
+              <span class="lap-sel-label" data-i18n="aiDiffLabel">难度</span>
+              <button type="button" class="lap-opt-btn ai-opt-btn" data-ai="rookie" data-i18n="aiRookie">休闲</button>
+              <button type="button" class="lap-opt-btn ai-opt-btn" data-ai="pro" data-i18n="aiPro">标准</button>
+              <button type="button" class="lap-opt-btn ai-opt-btn" data-ai="expert" data-i18n="aiExpert">专家</button>
+              <button type="button" class="lap-opt-btn ai-opt-btn" data-ai="apex" data-i18n="aiApex">车神</button>
+            </div>
+            <button
+              id="btn-menu-mods"
+              class="hub-setup-pill hub-rules-btn"
+              type="button"
+              aria-expanded="false"
+              aria-controls="race-mods-popover"
+              data-i18n-title="btnRaceModsTitle"
+              title="进阶赛事规则与奖励倍率"
+            >
+              <span id="hub-setup-ico" class="hub-setup-ico"></span>
+              <span class="hub-rules-txt" data-i18n="btnRaceMods">规则</span>
+              <span id="hub-setup-summary" class="hub-setup-summary hidden">3圈 · 标准</span>
+              <span id="mods-active-count" class="mods-count hidden">0</span>
+            </button>
+          </div>
           <button id="btn-start-race" class="launch-btn hub-launch-btn" type="button">
             <span class="launch-bg"></span>
             <span class="launch-text" data-i18n="startRace">立即开赛</span>
-            <span id="launch-sub" class="launch-sub hidden">3 圈 · 6 台赛车</span>
+            <span id="launch-sub" class="launch-sub">3 圈 · 6 台赛车 · AI 标准</span>
           </button>
+          <div class="hub-desktop-keys" aria-hidden="true">
+            <kbd>W/A/S/D</kbd><span>转向</span><i class="hdk-sep">·</i>
+            <kbd>SPACE</kbd><span>漂移</span><i class="hdk-sep">·</i>
+            <kbd>SHIFT</kbd><span>氮气</span><i class="hdk-sep">·</i>
+            <kbd>C</kbd><span>视角</span><i class="hdk-sep">·</i>
+            <kbd>R</kbd><span>复位</span><i class="hdk-sep">·</i>
+            <kbd>1-5</kbd><span>切车</span>
+          </div>
         </section>
 
-        <!-- Right Column: Symmetric Always-Open Collapsible Blueprint & Track Quick-Selector -->
-        <section id="hub-track-dock" class="hub-track-dock">
-          <div class="hub-track-header-row">
-            <div class="hub-track-eyebrow">
-              <span class="eyebrow-slash">//</span>
-              <span data-i18n="hubActiveTrackEyebrow">当前赛道</span>
+        <!-- Right Wing: Classic Symmetric Showroom Track Panel (Blueprint Hero + Quick/Unconquered + Categories + Full List) -->
+        <section id="hub-track-dock" class="hub-track-dock hub-wing">
+          <div class="wing-panel-head">
+            <div class="panel-heading">
+              <span class="accent-bar magenta"></span>
+              <h2 data-i18n="panelTracksTitle">选择赛道</h2>
             </div>
-            <button id="btn-hub-toggle-tracks" class="hub-switch-car-btn hub-track-toggle-btn open" type="button" aria-expanded="true" aria-controls="hub-quick-track-panel">
-              <span id="ico-hub-track-toggle" class="btn-ico-slot"></span>
-              <span data-i18n="trackSwapCta">切换赛道</span>
-              <span id="ico-hub-track-caret" class="hub-switch-caret"></span>
-            </button>
+            <div class="wing-head-actions">
+              <button id="btn-hub-open-atlas-foot" class="wing-atlas-pill" type="button" data-i18n-title="btnCatalogTitle">
+                <span id="hub-all-tracks-txt">图库 27</span>
+              </button>
+              <button id="btn-hub-toggle-tracks" class="wing-collapse-btn open" type="button" aria-expanded="true" aria-controls="hub-quick-track-panel" title="展开 / 收起赛道面板">
+                <span id="ico-hub-track-toggle" class="btn-ico-slot"></span>
+                <span class="wing-col-lbl" data-i18n="trackSwapCta">切换赛道</span>
+                <span id="ico-hub-track-caret" class="hub-switch-caret"></span>
+              </button>
+            </div>
           </div>
-          <div id="hub-quick-track-panel" class="hub-quick-track-panel">
+          <div id="hub-quick-track-panel" class="hub-quick-track-panel hub-wing-body">
             <div id="btn-open-catalog" class="hub-track-hero-stage" role="button" tabindex="0" data-i18n-title="btnCatalogTitle">
               <div id="hero-poster-host" class="hub-track-poster-bg"></div>
               <div class="hub-track-banner-scrim"></div>
@@ -165,40 +200,22 @@
               <span id="track-total-count" class="hidden">27</span>
               <span id="showcase-track-name" class="hidden">霓虹湾岸高速</span>
             </div>
-            <div id="hub-quick-track-list" class="hub-quick-track-list" role="listbox" aria-label="Quick Switch Track"></div>
-            <button id="btn-hub-open-atlas-foot" class="qcp-foot-btn" type="button">
-              <span id="hub-all-tracks-txt">全部 27 赛道</span>
-            </button>
+            <div class="wing-quick-row">
+              <button id="btn-quick-play" class="quick-rec-btn" type="button" data-i18n="btnQuickPlay" data-i18n-title="btnQuickPlayTitle">快速一局</button>
+              <button id="btn-unconquered" class="quick-rec-btn magenta" type="button" data-i18n="btnUnconquered" data-i18n-title="btnUnconqueredTitle">未征服</button>
+            </div>
+            <div id="sidebar-cat-tabs" class="cat-tabs-row" role="tablist"></div>
+            <div id="track-cards" class="track-list wing-track-list" role="listbox" aria-label="Quick Switch Track"></div>
+            <div id="track-info" class="wing-track-foot"></div>
           </div>
         </section>
 
-        <!-- 1-Tap Race Setup Sheet / Popover (direct child of .hub-body so backdrop-filter never clips fixed/sheet layout) -->
+        <!-- Focused Advanced Rules Popover (Direct child of .hub-body so backdrop-filter never clips) -->
         <div id="race-mods-popover" class="race-mods-popover race-setup-sheet hidden" role="dialog" aria-modal="false">
           <div class="mods-popover-header">
-            <span class="mods-popover-title" data-i18n="raceSetupTitle">赛事设置</span>
+            <span class="mods-popover-title" data-i18n="raceModsHeader">进阶赛事规则</span>
             <span id="menu-reward-mul-pill" class="reward-mul-pill"></span>
             <button id="btn-close-mods" class="mods-close-btn" type="button" aria-label="Close">✕</button>
-          </div>
-
-          <div class="setup-section">
-            <div id="lap-selector" class="lap-selector setup-seg" role="group" data-i18n-aria="lapsLabel" aria-label="圈数">
-              <span class="lap-sel-label" data-i18n="lapsLabel">圈数</span>
-              <button type="button" class="lap-opt-btn" data-laps="1">1 圈</button>
-              <button type="button" class="lap-opt-btn" data-laps="2">2 圈</button>
-              <button type="button" class="lap-opt-btn" data-laps="3">3 圈</button>
-            </div>
-            <div id="ai-diff-selector" class="lap-selector ai-diff-selector setup-seg" role="group" data-i18n-aria="optAiDifficulty" aria-label="AI 难度">
-              <span class="lap-sel-label" data-i18n="aiDiffLabel">难度</span>
-              <button type="button" class="lap-opt-btn ai-opt-btn" data-ai="rookie" data-i18n="aiRookie">休闲</button>
-              <button type="button" class="lap-opt-btn ai-opt-btn" data-ai="pro" data-i18n="aiPro">标准</button>
-              <button type="button" class="lap-opt-btn ai-opt-btn" data-ai="expert" data-i18n="aiExpert">专家</button>
-              <button type="button" class="lap-opt-btn ai-opt-btn" data-ai="apex" data-i18n="aiApex">车神</button>
-            </div>
-          </div>
-
-          <div class="setup-quick-row">
-            <button id="btn-quick-play" class="quick-rec-btn" type="button" data-i18n="btnQuickPlay" data-i18n-title="btnQuickPlayTitle">快速一局</button>
-            <button id="btn-unconquered" class="quick-rec-btn magenta" type="button" data-i18n="btnUnconquered" data-i18n-title="btnUnconqueredTitle">未征服</button>
           </div>
 
           <div class="mods-popover-list">
@@ -263,7 +280,6 @@
           <aside class="my-garage-right glass-panel">
             <div class="garage-drawer-detail">
               <div id="car-specs" class="specs-box"></div>
-              <div id="cosmetic-bar" class="cosmetic-bar"></div>
             </div>
             <div class="garage-drawer-actions">
               <button id="btn-drawer-customize" class="apex-btn apex-btn-accent" type="button">

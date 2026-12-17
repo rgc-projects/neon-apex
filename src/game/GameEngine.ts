@@ -2457,9 +2457,9 @@ export class GameEngine {
         ? Math.min(1.42, Math.max(1.12, (width * 0.62) / gapW))
         : Math.min(1.22, Math.max(1.02, (width * 0.58) / gapW));
       this.cameraController.setShowroomZoomFactor(zoomFactor);
-      cam.setViewOffset(width, height, centerShiftX, height <= 540 ? 12 : 14, width, height);
+      cam.setViewOffset(width, height, centerShiftX, height <= 540 ? 6 : -12, width, height);
     } else if (dealerOpen || myGarageOpen) {
-      // Side-Split Showroom (My Garage / Dealership): center car cleanly inside open gap with responsive zoom-out!
+      // Side-Split Showroom (My Garage / Dealership): optical-center car cleanly inside open gap!
       const leftSel = dealerOpen ? '.dealer-left-rail' : '.my-garage-left';
       const rightSel = dealerOpen ? '.dealer-spec-card' : '.my-garage-right';
       const leftRect = document.querySelector(leftSel)?.getBoundingClientRect();
@@ -2472,29 +2472,29 @@ export class GameEngine {
         ? Math.min(1.38, Math.max(1.16, (width * 0.68) / gapW))
         : Math.min(1.12, Math.max(1.0, (width * 0.62) / gapW));
       this.cameraController.setShowroomZoomFactor(zoomFactor);
-      cam.setViewOffset(width, height, centerShiftX, height <= 540 ? 8 : 10, width, height);
+      cam.setViewOffset(width, height, centerShiftX, height <= 540 ? 6 : -12, width, height);
     } else {
-      // Lobby: adapt cleanly when Left Car List & Right Track Panel are open vs collapsed,
-      // AND nudge vertical framing slightly up so the full glowing turntable sits cleanly ABOVE Launch CTA!
+      // Lobby: adapt cleanly when Left & Right Dual Wings are open vs collapsed,
+      // and sit at true optical center below the top shell bar & above the inline launch console!
       const leftPop = document.getElementById('hub-quick-car-popover');
       const rightPop = document.getElementById('hub-quick-track-panel');
       const leftOpen = !!leftPop && !leftPop.classList.contains('hidden');
       const rightOpen = !!rightPop && !rightPop.classList.contains('hidden');
       if (leftOpen || rightOpen) {
-        const lRect = leftOpen ? leftPop.getBoundingClientRect() : null;
-        const rRect = rightOpen ? rightPop.getBoundingClientRect() : null;
+        const lRect = leftOpen ? document.getElementById('hub-car-dock')?.getBoundingClientRect() : null;
+        const rRect = rightOpen ? document.getElementById('hub-track-dock')?.getBoundingClientRect() : null;
         const stageLeft = lRect && lRect.width > 0 ? lRect.right : 0;
         const stageRight = rRect && rRect.width > 0 ? rRect.left : width;
         const gapW = Math.max(240, stageRight - stageLeft);
         const centerShiftX = width * 0.5 - (stageLeft + stageRight) * 0.5;
         const zoomFactor = isCompactLandscape
-          ? Math.min(1.36, Math.max(1.16, (width * 0.66) / gapW))
-          : Math.min(1.14, Math.max(1.02, (width * 0.64) / gapW));
+          ? Math.min(1.42, Math.max(1.2, (width * 0.68) / gapW))
+          : Math.min(1.14, Math.max(1.0, (width * 0.62) / gapW));
         this.cameraController.setShowroomZoomFactor(zoomFactor);
-        cam.setViewOffset(width, height, centerShiftX, height <= 540 ? 22 : 28, width, height);
+        cam.setViewOffset(width, height, centerShiftX, height <= 540 ? 10 : -14, width, height);
       } else {
         this.cameraController.setShowroomZoomFactor(isCompactLandscape ? 1.12 : 1.0);
-        cam.setViewOffset(width, height, 0, 28, width, height);
+        cam.setViewOffset(width, height, 0, height <= 540 ? 12 : -14, width, height);
       }
     }
   }
