@@ -65,3 +65,19 @@
 | **`v2.4.0`** (Code 20) | `DevApexLab`（工坊+声浪台）、360° 改装车库、5 车独立涂装/材质/卡钳/轮毂/底盘灯/尾焰/胎烟、3 档实体尾翼、`Records v3` + `Ghost v2` | `check_dev_stripping.mjs`、`test_customization_dispose.ts`、`test_records_v3.ts`、`test_ghost_migration.ts` | 玩家车 `+4 DC`；APK `≤ 9.5 MB` |
 | **`v2.5.0`** (Code 21) | 独立试车场、4 套调校试用、遥测与 A/B、Lab 物理台 | `check_clearance.ts`、`test_drift.ts`、`test_fixed_step.ts`、`test_staging_gate.ts`、`test_proving_ground.ts` | 试车场设施 `≤ 12 DC`；APK `≤ 9.8 MB` |
 | **`v2.6.0`** (Code 22) | 正式赛横向调校、双视图 UI、前唇/侧裙/扩散器 `AeroKit`、Lab 场景巡检台 | `test_tuning_balance.ts`、`test_ai_fairness.ts`、`test_boost_isolation.ts` | 玩家车累计 `+7 DC`；APK 严守 **`≤ 10.0 MB`** |
+
+---
+
+## 六、实际落地进展与增量演进（截至 2026-12-17 · `447573f`）
+
+在原设计蓝图基础上，截至 `v2.5.0-staging`（`main`）已完成并提前落地以下核心能力：
+
+1. **改装车间 2.0（M1–M4 全量落地，生产态正式开放）**：
+   - **机械与性能**：6 大升级槽位 + 20 件付费改件 + 5 项带门槛横向取舍调校 + 气动尾翼 PI 实时演算 + 6 级 Rank/PI 阶梯（`A 762 → S2 908` 至 `S2 900 → X 950`）+ 分层发动机声浪适配；
+   - **外观与涂装**：9 种车漆材质、多图层程序化拉花、8 款锻造轮毂、8 款尾翼、5 套动态 3D 排气管（含帕加尼中置四出与喷焰点位联动）、12 套精选赛事涂装预设、GT3 悬挂姿态与底盘嵌入式氛围灯；
+   - **分享码与结算**：紧凑 Base32 涂装/调校分享码（`ShareCodeCodec.ts` / `SharePanel.ts`），支持缺失件差价自动结算与 3 点原子回滚；
+   - **展厅交互与 3A UI v5.0**：部件聚焦检视暂停自动旋转、轮毂默认静止可切转动；车库与车行全面采用无遮挡三栏分屏展厅与统一战术切角按键语言。
+2. **经济、车行与云端闭环**：
+   - 建成 10× 购车 / 5× 改件真实感经济（老玩家 1×→10× 无损迁移）、18 项成就（540,000 CR）、4 档 PI 匹配 AI（合法 6 槽配车 + 5 车底盘多样性）与 `+15%` 纯手控加成；
+   - 统一存档 `ProfileRepository.ts` 支持双槽原子持久化、CRDT 合并、`NAP2` raw-DEFLATE 压缩备份码及 Android TapSDK v4 云同步；
+   - 生产构建通过 `npm run check:strip` 三端门禁（`taptap 8,398,922 B` / `android 8,397,168 B` / `web 8,387,217 B`，`0 src/dev` 泄漏）。

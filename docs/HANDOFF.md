@@ -1,118 +1,126 @@
-# NEON APEX — 项目交接与运维手册（Project Handoff）
+# NEON APEX — 项目交接手册与阶段工作总结（Project Handoff & Summary）
 
-> **更新日期**：2026-12-14  
-> **当前代码版本**：`v2.1.13`（Web `2.1.13` / Android `versionCode = 17` / Windows `2.1.13.0`）  
-> **当前 TapTap 线上版本**：`v2.1.12`（Android + Windows PC 双端「开放试玩」已上线，`V-20261129`）  
-> **主分支**：`main`
+> **更新日期**：2026-12-17  
+> **当前分支与最新提交**：`main` @ `447573f`  
+> **当前代码基线版本**：`v2.4.0`（Android `versionCode = 20` / Windows `2.4.0.0`，已集成全部 **v2.5.0-staging** 功能，待正式发版时统一升版）  
+> **当前 TapTap 线上版本**：`v2.1.12` / `v2.1.13` 通道基线（Android + Windows PC 双端，App ID `1105827`）
 
 ---
 
 ## 一、 项目全景快照
 
-| 维度 | 详细信息 |
+| 维度 | 当前状态与详细信息 |
 | :--- | :--- |
 | **项目仓库** | `https://github.com/rgc-projects/neon-apex`（本地：`E:\AI\google\neon-apex`） |
 | **线上 Web 入口** | `https://neon-apex.gcrdev.top`（Cloudflare Workers）& 逐梦星空官网 `https://games.gcrdev.top/play/neon-apex`（R2 自动同步） |
 | **隐私政策独立页** | `https://neon-apex.gcrdev.top/privacy.html`（源码：`public/privacy.html`） |
 | **TapTap 商店页** | `https://www.taptap.cn/app/1105827`（开发者 `518531` 逐梦星空工作室 · App ID `1105827`） |
-| **Android 包名** | `top.gcrdev.neonapex`（Capacitor 7，`minSdk = 23`，`compileSdk / targetSdk = 35`） |
-| **Windows 桌面端** | `desktop/`（`.NET 8 WinForms + WebView2` 自包含 `win-x64`，启动入口 `NEON-APEX.exe`，本地离线虚拟域名 `app.neonapex.local`） |
-| **多端工具底座** | `@rgc/game-kit v0.1.1`（`rgc.config.ts` 已绑定真实 TapTap App ID `1105827` 与包名 `top.gcrdev.neonapex`） |
-| **核心规模** | 10 条原创 3D 赛道（3.4 km – 60.7 km）、5 台 GT/S 级超跑、3 档转向辅助物理、5 名公平 AI 对手、100% 离线资产 |
+| **Android 原生端** | 包名 `top.gcrdev.neonapex`（Capacitor 7，`minSdk = 23`，`compileSdk / targetSdk = 35`，ABI 锁定 `arm64-v8a` / `armeabi-v7a`） |
+| **Windows 桌面端** | `desktop/`（`.NET 8 WinForms + WebView2` 自包含 `win-x64`，入口 `NEON-APEX.exe`，本地虚拟域名 `app.neonapex.local`） |
+| **多端统一底座** | `@rgc/game-kit v0.1.3`（`rgc.config.ts` 统一管理 `web / taptap / android` 三端构建与裁剪门禁） |
+| **TapSDK & 广告** | Android 已集成 `TapSDK v4.11.3`（登录 + 云存档）与 `TapADN 5.3.5.6`（激励视频已验证可播，**当前通过 `defaultRemoteConfig.adsEnabled = false` 开关隐藏**，待软著与媒体审核正式通过后一键开启） |
+| **玩法与资产规模** | **11 条原创主题赛道 / 27 条可玩路线**（11 标准 + 7 逆向 + 8 单人分段计时 + 1 驾照考证）、**5 台离线 Draco `.glb` 超跑**、**深度改装车间 2.0 + 12 套专业涂装预设 + 分享码**、**专属车行 + 18 项成就 + 6 级 Rank/PI + 4 档 PI 匹配 AI**、**自定义触屏按键布局编辑器**、**100% 离线字体与资产** |
+| **三端裁剪门禁** | `npm run check:strip` 全绿：`taptap` `8,398,922 B` / `android` `8,397,168 B` / `web` `8,387,217 B`（`≤ 8.40 MB`，`0 src/dev` 泄漏） |
 
 ---
 
-## 二、 关键演进里程碑（Commit 脉络）
+## 二、 近期核心工作总结（v2.2.0 → v2.5.0-staging 完整演进脉络）
 
-1. **视觉与物理基座（`05333b0` → `bd96cb3`）**
-   - 写实 PBR 材质与金属车漆、4× WebGL2 MSAA + HDR `UnrealBloomPass` + `SMAAPass`、真解耦侧滑角漂移与点刹起漂、桥墩/山体零穿模修复、移动端动态浮动摇杆与拇指扇形布局。
-2. **多主题与超长史诗赛道矩阵（`ecb23db` → `ca4cec9`）**
-   - 建成 10 条风格各异的赛道（涵盖低倾角海港街道、11.9 km 环岛、60.7 km 1:1 耐力环岛、7.32 km 72 拐云端天路、20.8 km 极光迷宫、26.1 km 极夜蛇形天道），漂移同喷/长道超频/长道满氮拆分为独立默认关闭开关。
-3. **3A 级可扩展赛道选择 + 双语国际化 + 手游设置中心（`872cde7` → `4d26863`）**
-   - 重构右侧赛道栏与全屏蓝图图库弹窗；接入集中式 `zh / en` i18n、4 标签设置弹窗与 Capacitor 7 安卓出包流水线。
-4. **Android 16 实机提速 + PBR 亮度校准 + v2.1.0 正式打磨包（`1fd7002` → `2026-11-27`）**
-   - WebView 帧率优化 +35%~45%，新增实时「画面亮度」校准、`RecordsManager` 个人纪录与奖杯、3 档 AI 难度、HTML5 Gamepad 手柄支持，以及 5 款离线 Draco 实车 `.glb` 车队。
-5. **v2.1.7 – v2.1.10 启动门面与渲染稳定性（`30694da` → `f9ee802`）**
-   - 3A 车库主界面重制、分阶段加载遮罩与 GLB/横屏门控、修复远景天空盒黑圈与移动端 TBDR 过绘、修复 `NitroRibbonTrail` 拉丝残留。
-6. **v2.1.11 全量原创赛道去现实化（`18556f0`，`versionCode 15`）**
-   - 响应 TapTap 审核规范，将全部 10 条赛道中英文名称、描述、3D 高速路牌与车辆命名替换为原创科幻/赛博命名，顺利通过游戏内审核。
-7. **v2.1.12 隐私合规 + TapTap 双端上线 + Windows 原生客户端 + RGC 底座接入（`a4c8f16` → `4b2e666`，`versionCode 16`）**
-   - 新增独立中文隐私政策页 `public/privacy.html`、首次启动隐私同意弹窗 `src/ui/PrivacyModal.ts` 及设置页隐私入口。
-   - 新增 `desktop/`（`.NET 8 + WebView2` 自包含桌面客户端），完成 TapTap 安卓 + Windows 电脑端双平台「开放试玩」同步上线（`V-20261128` / `V-20261128-1` / `V-20261129`）。
-   - 接入 `@rgc/game-kit v0.1.1` 与 `.github/workflows/deploy-r2.yml` 自动发布至逐梦星空官网共享 R2。
-8. **v2.1.13 转向辅助三档反打物理 + 赛中手机操控快捷切换 + 版本文档规范化（`2026-12-14`，`versionCode 17`）**
-   - 响应 TapTap 真实玩家关于「方向回正过快、缺少侧拉与反打拉车头乐趣」及「摇杆/方向键自由切换」的反馈：
-     - 在 `SettingsManager.ts` / `CarPhysics.ts` / `SettingsUI.ts` 新增 **「转向辅助 / 自动回正」三档模式（标准辅助 / 运动半控 / 硬核手控）**，运动/硬核模式保留出弯甩尾惯性与自由侧拉空间，支持主动反打拉正车头。
-     - 将赛中手机 HUD 右上角快捷按钮升级为**三态一键切换（`摇杆` → `按键` → `重力: 开`）**。
-     - 补充 `.gitignore` 忽略 `desktop/bin/` 与 `desktop/obj/`，统一三端版本号至 `2.1.13`，新增 `CHANGELOG.md` 并同步全套工程文档。
+### 阶段 1：玩法深度、白天新图与性能加固（`v2.2.0` → `v2.4.0` · `62d82cb` → `4379a5f`）
+- **全新晴昼赛道与 27 路线矩阵**：上线明亮高反差白天新图「烈日红岩峡谷（Solar Redrock Canyon，`5.41 km`）」，并建立 `RaceRoute` / `RaceProgress` / `TrackVariant` 架构，扩展至 **11 条母赛道 + 7 条逆向 + 8 条单人分段计时 + 1 项驾照挑战**。
+- **物理体验与稳定性**：新增独立新手速度辅助、按车速动态提前弯道预警、长按刹车断开叠氮减速；修复桌面端起步/换挡/喷氮气时点光源引发的着色器重编译卡顿并实现发车前全着色器预热。
+- **开发态 Studio Lab 3.0**：搭建 `src/dev/DevApexLab.ts` + `8.2 km APEX Proving Ground` 试车场 + `PMREM Tuning Bay` + 375 组合 GLB 挂点审计，并确保生产包 0 字节完全剥离。
+
+### 阶段 2：深度车辆改装车间 2.0、涂装体系与分享码（`bd15b49` → `c730362`）
+- **M1–M2 性能改装与机械调校**：打通 5 车原厂定位、6 大机械槽位、20 件付费改件、5 项带门槛横向取舍调校、气动尾翼 PI 实时演算、分层发动机声浪适配，以及 GT3 悬挂姿态校准与底盘嵌入式氛围灯。
+- **M3–M4 视觉涂装、动态排气与极简分享码**：
+  - 实现 9 种车漆材质、多图层程序化拉花、8 款锻造轮毂、8 款尾翼与 5 套动态 3D 排气管（含帕加尼中置四出与对应喷焰点位联动）；
+  - 精选 12 套世界级赛事涂装预设（一键应用）；
+  - 上线紧凑 Base32 涂装/调校分享码（`ShareCodeCodec.ts` / `SharePanel.ts`），支持缺失配件自动补差价结算与原子回滚；
+  - 优化展厅交互：查看/修改部件时停止自动旋转，轮毂默认静止并支持一键切换转动预览。
+
+### 阶段 3：统一存档底座、TapTap 云同步与广告预埋（`5d16892` → `dc986cb`）
+- **Profile V1/V2 统一存档与双槽容错**：构建 `ProfileRepository.ts` / `ProfileSlots.ts`，支持 14 项旧键无损迁移、CRDT 确定性并集合并、双槽原子回滚、**NAP2 raw-DEFLATE 压缩存档码**（体积缩小 70%–95%）与 `.neonapex` 文件导入导出。
+- **TapSDK v4 登录与 6 秒快速云同步**：接入正式菜单 TapTap 登录栏（`TapAccountBar.ts`）、游客引导弹窗（`TapGuestPrompt.ts`，7 天且 10 局节流）、启动静默恢复会话（先等待 `TapInitCallback`），云端同步金币、车辆、改装、成绩、收藏、精通等级、便携设置与自定义 HUD 布局。
+- **TapADN 5.3.5.6 激励视频广告**：完成 Android 端激励视频接入与 24,000 CR/日防刷限额、前后台音频挂起/恢复与看门狗校验，并在模拟器与真机验证播放成功；已将 `abiFilters` 锁定为 `arm64-v8a / armeabi-v7a` 并清理调试日志，当前通过 `rgc.config.ts` 中 `adsEnabled: false` 保持隐藏。
+
+### 阶段 4：自定义触屏 HUD、全息幽灵车与经济/段位/车行闭环（`570c5c0` → `2005c28`）
+- **Phase B 触屏按键布局编辑器与全息幽灵车**：
+  - 上线拖拽式 `HudLayoutEditor.ts`（3 套预设 + 2 个云端自定义槽位 + 安全区钳制 + `NAH1` 布局分享码 + 60 秒实车试跑预览）；
+  - 升级 `GhostSystem.ts` 为双 Pass Fresnel GLB 全息幽灵车（解决远距纯白方块问题，增加近距离渐隐与单人模式专属开关）。
+- **Phase C 10× 真实感经济、车行与 18 项成就**：
+  - 按写实超跑量级完成 10× 购车 / 5× 改件经济校准与老玩家资产 1×→10× 无损迁移；
+  - 建成 18 项成就目录（总奖励 540,000 CR，CRDT 并集合并）与正式生产态改装入口；
+- **6 级 Rank/PI 成长体系与 4 档 PI 匹配 AI**：
+  - 标定 `A / S1 / S2 / X` 等 6 级 PI 阶梯（原厂 `A 762` → 满改可晋升 `S2 / X 950`）；
+  - 建成 4 档 AI 难度（合法 6 槽位动态 PI 配车 + 5 车底盘多样性）与纯手控辅助关闭奖励（`+15%` 收益、Purist 徽章、赛中切辅助自动取消加成与 `1.65×` 封顶）。
+
+### 阶段 5：3A 展厅级全站 UI 重构（v3.0 → v5.0 · `1c549ce` → `447573f`）
+- **统一全局导航壳（`AppShellNav.ts`）**：全站统一顶栏与「← 返回大厅」行为；v5.0 升级为 **3 列锁定 CSS Grid（`1fr auto 1fr`）**，页面切换时中间页签 **严格 `0px` 零抖动**。
+- **离线竞速排版体系**：内置离线 `Chakra Petch`（700 normal + italic，20.5 KB WOFF2）竞速显示字体与全局等宽数字，零运行时 CDN 依赖。
+- **左右平衡大厅**：左上当前出战超跑铭牌 + 左下「当前赛道卡（含迷你俯视蓝图 + `切换赛道`）」与单行工具栏 ↔ 右下「赛制一键面板 + `立即开赛`」，中区 100% 留白展示 3D 超跑。
+- **Master–Detail 赛道图鉴（`TrackPosterArt.ts` + 俯视蓝图）**：融合地貌氛围海报与右上角霓虹发光真实赛道俯视轮廓蓝图、单行工具栏、宽屏 3 列 / 横屏 2 列网格与右侧完整 Hero 详情面板。
+- **车库 & 车行三栏无遮挡展厅**：彻底取消遮挡车体的底部横条，Desktop 与手机横屏统一采用「左纵排选车表 | 中 100% 无遮挡 3D 展台 | 右规格与全量操作按钮」，手机竖屏自动切换为「上 3D 展台 + 下规格卡与横滑车表」，全按钮 100% 落在视口内零裁切。
+- **统一战术切角按键语言（Apex Tactical Bevel）**：45° 速度斜切 `clip-path` + 顶部高光细线 + 左侧霓虹强调条，全站按钮风格高度统一。
 
 ---
 
 ## 三、 本机开发与多端编译环境清单
 
-- **Node.js**：`v20.12.0` / `npm 10.9.3`（Windows 原生）。
-- **`.NET SDK`（Windows 桌面端）**：本地已安装 `.NET 8` / `.NET 9` SDK 与 Edge WebView2 Runtime，可直接在 Windows 本机打包自包含 `win-x64` 客户端。
-- **Java / Android 注意事项**：Windows 本机仅装有 `JDK 8`，不满足 Gradle 8.11 所需的 `JDK 21`，因此 **Android APK / AAB 编译统一通过 GitHub Actions 云端完成**。
-- **GitHub CLI（WSL）**：WSL 内 `/usr/bin/gh` 已登录账号 `rgc318`（覆盖 `rgc-projects` 组织权限），推送与下载 CI 产物统一通过 WSL 执行。
-- **TapTap CLI**：本机已登录 `taptap-cli`（调用时需设 `$env:TAPTAP_CLI_NO_PROXY="1"`），支持资料编辑、包体上传、资质查询与数据表现看板查询。
-- **Android CLI & 官方模拟器**：`medium_phone`（Android 16 / API 36）；⚠️ 禁止自动化脚本连接本机 MuMu 模拟器端口。
+- **Node.js**：Windows 原生 `Node v20+` / `npm 10+`；开发预览默认本地 Web 优先（`npx vite --port 5174`），仅在验证原生桥接（TapSDK / TapADN / Capacitor）时使用 Android 模拟器或真机。
+- **`.NET SDK`（Windows 桌面端）**：本地已装 `.NET 8` SDK 与 Edge WebView2 Runtime，可直接构建自包含 `win-x64` 客户端。
+- **Java / Android 编译**：Windows 本机无 JDK 21，**Android APK / AAB 统一由 GitHub Actions（`.github/workflows/build-android.yml`）云端构建**；云端及本地 `.env.local` 注入 `TAPSDK_*` / `TAPADN_*` 凭据。
+- **GitHub CLI（WSL）**：遵循 `E:\AI\google\AGENTS.md`，所有远端 Git/GitHub 操作统一通过 WSL `/usr/bin/gh`（账号 `rgc318`）执行。
+- **TapTap CLI**：本机已登录 `taptap-cli`（调用时设 `$env:TAPTAP_CLI_NO_PROXY="1"`）；未经用户明确确认严禁向商店上传新包或执行 `git push --force`。
 
 ---
 
 ## 四、 版本发布标准流程（三端同步 Checklist）
 
-每次发布新版本前，务必按以下顺序保持三端版本号完全一致：
-
 ### 1. 同步递增三端版本号
 - [ ] `package.json` → `"version": "x.y.z"`
-- [ ] `android/app/build.gradle` → 递增 `versionCode`（正整数），同步 `versionName "x.y.z"`
+- [ ] `android/app/build.gradle` → 递增 `versionCode`（当前 `20`），同步 `versionName "x.y.z"`
 - [ ] `desktop/NeonApexDesktop.csproj` → 同步 `<Version>`、`<FileVersion>`、`<AssemblyVersion>`
-- [ ] `CHANGELOG.md` → 补充本次版本更新条目
+- [ ] `CHANGELOG.md` → 将 `[Unreleased]` 归档为正式版本号并注明日期
 
-### 2. 本地构建与验收
+### 2. 本地全量质量门禁（必过）
+```powershell
+Set-Location 'E:\AI\google\neon-apex'
+npx tsc --noEmit
+node scripts/run-tests.mjs economy_perf share_codes profile_p0 cloud_p3 ads_tapadn hud_layout shop_achievements rank_ai_assists
+npm run check:strip
+```
+- 核对 `git diff --stat -- src/config/cars.ts src/vehicle/CarPhysics.ts`（确保无意外改动原厂手感）；
+- 在真实浏览器完成桌面（`1600×900`）、手机横屏（`915×412`）、手机竖屏（`390×844`）三视口实拍并逐张肉眼审图确认 `0` 报错、`0` 截断、`0` 遮挡。
+
+### 3. 提交并推送至 GitHub（通过 WSL）
+```bash
+wsl bash -lc "cd /mnt/e/AI/google/neon-apex && gh auth setup-git && git push origin main"
+# 如需正式发版打 Tag：
+wsl bash -lc "cd /mnt/e/AI/google/neon-apex && git tag v2.5.0 && git push origin v2.5.0"
+```
+
+### 4. 拉取云端 Android APK & 打包 Windows ZIP
+```bash
+wsl bash -lc "gh run list -R rgc-projects/neon-apex --workflow 'Build Android Release' --limit 3"
+wsl bash -lc "gh run download <RUN_ID> -R rgc-projects/neon-apex -n neon-apex-android-release -D /mnt/e/AI/google/neon-apex/releases"
+```
 ```powershell
 npm run build
-# 在真实浏览器实机冒烟验证（0 控制台报错、核心界面与交互核验）
+dotnet publish desktop\NeonApexDesktop.csproj -c Release -r win-x64 --self-contained true -o releases\NEON-APEX-v2.5.0-win64
+Copy-Item -Recurse -Force dist releases\NEON-APEX-v2.5.0-win64\www
+Compress-Archive -Path releases\NEON-APEX-v2.5.0-win64\* -DestinationPath releases\NEON-APEX-v2.5.0-win64.zip -Force
 ```
-
-### 3. 提交代码、打 Tag 并推送 GitHub（通过 WSL）
-```bash
-wsl bash -lc "cd /mnt/e/AI/google/neon-apex && gh auth setup-git && git push origin main && git tag v2.1.13 && git push origin v2.1.13"
-```
-- 推送 `main` 后会自动触发：
-  1. `Build Android Release`（产出 `NEON-APEX-v<version>-android.apk` & `.aab`）
-  2. `deploy-r2.yml`（自动同步 Web 包至逐梦星空官网 `rgc-games/games/neon-apex/`）
-- 下载最新 APK：
-  ```bash
-  wsl bash -lc "gh run list -R rgc-projects/neon-apex --workflow 'Build Android Release' --limit 3"
-  wsl bash -lc "gh run download <RUN_ID> -R rgc-projects/neon-apex -n neon-apex-android-release -D /mnt/e/AI/google/neon-apex/releases"
-  ```
-
-### 4. 本地打包 Windows 桌面端 ZIP
-```powershell
-dotnet publish desktop\NeonApexDesktop.csproj -c Release -r win-x64 --self-contained true -o releases\NEON-APEX-v2.1.13-win64
-Copy-Item -Recurse -Force dist releases\NEON-APEX-v2.1.13-win64\www
-Compress-Archive -Path releases\NEON-APEX-v2.1.13-win64\* -DestinationPath releases\NEON-APEX-v2.1.13-win64.zip -Force
-```
-- 打包后务必双击/冒烟启动 `NEON-APEX.exe` 确认窗口正常打开且离线加载 `www/index.html` 无异常。
 
 ---
 
-## 五、 下阶段演进规划（已拍板正式路线图 · 2026-12-15 联合评审锁定）
+## 五、 下阶段待办与发版前检查项（Next Steps）
 
-> 本路线图由 **Antigravity × Codex `gpt-6.3-astra`** 结合源码实况与 TapTap 真实玩家评价两轮联合评审拍板锁定。
->
-> **跨版本硬约束**：Android APK `≤ 10 MB` · 100% 离线可玩 · **已有 5 车 10 图永久全解锁** · 桌面端 WebGL2 画质不降级。
-
-| 阶段 | 版本 | 核心主题 | 正式交付范围（In Scope） |
-| :---: | :--- | :--- | :--- |
-| **P0** | **`v2.1.13`** | 稳定发布（功能严格冻结） | 完成 Web / Android / Windows 三端验收门禁 → 同步上线 TapTap 双端 → 回复 4 条未回复 5 星好评（明确区分已上线改进与后续计划，不宣称已解决氮气太快）。 |
-| **P1** | **`v2.2.0`** | 好开、有挑战、有奖励 | 1. 独立可关闭的 **新手速度辅助** + **按车速动态提前的弯道预警**；<br>2. 专项诊断核查 `CarPhysics.ts:759/780` 刹车叠加与漂移路径（仅修已复现缺陷，顺带修复 915px 宽屏“最快圈”文本换行）；<br>3. **`Records v2`**（修复 `RecordsManager.ts:129` 圈数覆盖缺陷，无损迁移旧档，预留 `schemaVersion / rulesetVersion / routeId / carId / assistProfile / speedAssist / tuningId / updatedAt`）；<br>4. 架构抽离 `RaceRoute` / `RaceProgress` / `TrackVariant`：上线 **3 条逆向路线**（构建前纯配置转换）+ **4 条闭环母赛道精选单人分段计时挑战**（金银铜目标 + 检查点个人时间差）；<br>5. **1 组轻量新手挑战** + **3 套全车共享金属车漆/尾焰外观奖励**（零新增贴图、不改性能）；<br>6. 主菜单「快速一局 / 未征服赛道」推荐入口。<br>**Out of Scope**：新地图、晴昼变体、六车分段、完整精通树、金币经济、联网榜、幽灵车、淘汰赛、动态雨雪。 |
-| **P2** | **`v2.3.0`** | 真正的新世界 | **第一优先级**：全新明亮高反差白天地图 **「烈日红岩峡谷」（4–6 km 宽路大弯，兼顾新手友好）**；扩充逆向路线与精华分段至 8–10 段；5 车完整精通成长与更多外观奖励；个人最佳幽灵车（资源紧张可顺延 `v2.3.1` 不阻塞新图）；适量碰撞/排气/涡轮爽感优化。 |
-| **P3** | **`v2.4.0`** | 长期竞技与驾驶个性 | **横向有取舍调校套件**（极速型 / 抓地型 / 漂移型，不做全面碾压原厂的数值膨胀）+ 复用现有 `rgc-studio-portal` 单 Worker + Cloudflare D1 的 **全服计时排行榜**（核心游戏保持离线可玩）。 |
-| **并行** | **即刻启动** | 知识产权与渠道打底 | 0 元官方自助提交《NEON APEX 3D赛车竞速游戏软件》计算机软件著作权申请；后续按需配置固定 Android Release Keystore 及评估海外 Web（CrazyGames / itch.io）/ Steam 渠道。 |
-
-### `v2.2.0` 第一批启动工程任务（`v2.1.13` 发版完成后按序开工）
-- **`NA-201`**：`Records v2` 数据契约、圈数覆盖修复与旧档无损幂等迁移。
-- **`NA-202`**：复现核查 `CarPhysics.ts:759/780` 持续刹车与加速叠加、漂移路径诊断，并实现独立速度辅助 + 动态弯道预警。
-- **`NA-203`**：抽离 `RaceRoute / RaceProgress` 与 `createTrackVariant`，先打通 1 条逆向 + 1 条跨零点单人分段计时，验证通过后复制到全部 3 逆向 + 4 分段并挂载 3 套奖牌外观奖励。
+1. **v2.5.0 正式发版定版（待用户确认时机）**：
+   - 将当前 `v2.5.0-staging` 全部内容（改装车间 2.0 + 车行 + 成就 + Rank/PI + TapTap 云同步 + 自定义触屏布局 + AAA UI v5.0）统一升版至 `v2.5.0`（Android `versionCode = 21` / Windows `2.5.0.0`），走完 Android 真机冷启与云存档回归后，经用户确认同步上架 TapTap 双端。
+2. **商业化广告正式开启条件**：
+   - 软著审批及 TapADN 正式媒体资质通过后，仅需将 `rgc.config.ts` 中目标平台的 `defaultRemoteConfig.adsEnabled` 置为 `true`（或通过远端配置下发）即可无感启用每日补给与赛后翻倍激励视频。
+3. **中长期扩展预留**：
+   - **全服计时排行榜**：在现有 `rgc-studio-portal` 单 Worker 上直接挂载 Cloudflare D1（严禁为单游戏新增独立 Worker），保持核心竞速 100% 离线可玩。
+   - **更多车辆 / 涂装与社区精选码**：架构已支持通过 `CarShop.ts` / `LiveryPresets.ts` / `ShareCodeCodec.ts` 低成本增量扩充。
+   - **CSS 历史死代码清理**：当前 `taptap` dist 为 `8,398,922 B`（距 `8,400,000 B` 软门禁仅余约 1 KB），下次大规模新增样式前建议集中清理 `src/style.css` 中已废弃的早期 v2 三栏旧样式，可释放 15–25 KB 空间。

@@ -5,6 +5,36 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ---
 
+## [Unreleased] — v2.5.0 Staging (2026-12-16 ~ 2026-12-17 · up to `447573f`)
+
+> Complete feature wave integrated on `main` and verified via TypeScript, 8 core test suites, 3-target `check:strip` (`taptap / android / web`, 0 `src/dev` leakage), and multi-viewport real-browser visual QA (`1600×900`, `915×412`, `390×844`). Stock vehicle handling (`src/config/cars.ts`, `src/vehicle/CarPhysics.ts`) remains 100% untouched.
+
+### Added — AAA Showroom UI v3.0 → v5.0 (`1c549ce` → `447573f`)
+- **Zero-Jitter Global Navigation Shell (`src/ui/AppShellNav.ts`)**: Unified top bar across Lobby, Track Atlas, My Garage, Car Dealership, Customize Workshop, Achievements, and Settings, using a locked 3-column CSS Grid (`1fr auto 1fr`) so center nav tabs stay at **0 px horizontal shift** when switching between `NEON APEX` and `← 返回大厅`.
+- **Offline Racing Typography**: Bundled offline `Chakra Petch` (`700` normal & italic WOFF2, `20.5 KB` total in `src/assets/fonts/`) with tabular numerals across PI ranks, speed readouts, CR balances, and telemetry.
+- **Balanced Main Lobby**: Rebalanced Lobby into Top-Left Active Car Badge + Bottom-Left Active Track Card (with glowing mini top-down blueprint & `切换赛道`) + single-row utility bar ↔ Bottom-Right 1-Tap Race Setup Sheet & `立即开赛`, leaving the center 3D supercar 100% unobstructed.
+- **Master–Detail Track Atlas (`src/ui/components/TrackPosterArt.ts`, `MenuUI.ts`)**: Combines custom biome scenic posters with luminous top-down circuit blueprints (`.atlas-card-bp`), single-row search/filter/sort toolbar, 3-column desktop / 2-column mobile landscape grid, and right-side Hero Inspector.
+- **Side-Split Unobstructed Showroom (My Garage & Car Dealership)**: Replaced bottom-occluding strips with a 3-column Side-Split Showroom (Left Vertical Roster | Center 100% Open 3D Car | Right Telemetry & Actions) on Desktop & Mobile Landscape, and a clean top-3D / bottom-cards stack on Mobile Portrait (`390×844`) with zero clipping or horizontal overflow.
+- **Unified Tactical Chamfered Button System**: Standardized 45° speed-bevel `clip-path`, specular top highlight, and contextual neon accent stripes across all Lobby, Shell, Garage, Dealership, Track Atlas, and Workshop controls, paired with crisp vector SVG icons (`src/ui/components/UiIcons.ts`).
+
+### Added — Progression, Economy, Rank/PI & AI (`e12ba0e`, `2005c28`)
+- **6-Tier Rank / PI Calibration (`PerformanceCalculator.ts`)**: Calibrated stock-to-max PI progression across `A → S1 → S2 → X` (`A 762` → `S2 908` up to `S2 900` → `X 950`), enabling any vehicle to upgrade tiers through mechanical & aero builds.
+- **4-Tier PI-Matched AI & Purist Assist Bonus (`AIDriver.ts`, `GameEngine.ts`)**: Legal 6-slot PI-matched opponents with 5-chassis diversity across 4 AI tiers, plus `+15%` Purist bonus (`1.65×` cap) when racing with assists off (with mid-race taint guard).
+- **Phase C 10× Economy, Car Dealership & 18 Achievements (`CarShop.ts`, `AchievementCatalog.ts`, `AchievementManager.ts`, `DealershipUI.ts`)**: Realistic 10× supercar pricing & 5× part pricing, lossless 1×→10× veteran migration, 18 achievements totaling `540,000 CR` with CRDT union merge, and dedicated Showroom Dealership with sound preview & showroom test drive.
+
+### Added — Customization Garage 2.0 M1–M4 & Share Codes (`bd15b49` → `c730362`)
+- **Mechanical & Tuning (`VehicleMechanicalLoadout.ts`, `PerformanceManager.ts`)**: 6 mechanical slots, 20 paid performance parts, 5 gated horizontal-tradeoff tuning adjustments, aero downforce PI math, layered engine audio profiles, GT3 suspension geometry calibration, and recessed underglow.
+- **Visual Liveries, Exhausts & Presets (`VehicleVisualLoadout.ts`, `LiveryPresets.ts`, `GarageUI.ts`)**: 9 paint materials, multi-layer procedural liveries, 8 forged rims, 8 spoilers, 5 dynamic 3D exhaust assemblies (including quad-center Pagani setup with synced flame emitters), and 12 curated motorsport presets.
+- **Compact Share Codes & Showroom Ergonomics (`ShareCodeCodec.ts`, `SavedBuilds.ts`, `SharePanel.ts`)**: Compact Base32 tune & livery share codes with CRC validation, missing-parts delta checkout with 3-point rollback, inspection auto-rotate pause, and still-by-default wheel toggle.
+
+### Added — Unified Profile V2, TapTap Cloud Save, Ads & Phase B HUD/Ghost (`5d16892` → `e5094c1`)
+- **Unified Profile V2 & NAP2 Backup (`ProfileRepository.ts`, `ProfileSlots.ts`, `SaveTab.ts`)**: Dual-slot atomic persistence, deterministic CRDT domain merge, raw-DEFLATE `NAP2` backup codes (`70%–95%` smaller than `NAP1`), and `.neonapex` file export/import.
+- **TapTap Login & Cloud Sync (`TapCloudSession.ts`, `TapAccountBar.ts`, `TapGuestPrompt.ts`)**: Android TapSDK `v4.11.3` login & cloud save with `TapInitCallback`-ordered session restore, 6s fast sync coordinator, and portable syncing of cars, upgrades, records, mastery, favorites, prefs, and custom HUD layouts.
+- **TapADN `5.3.5.6` Rewarded Ads (`RewardedAdService.ts`, `RewardedVideo.ts`)**: Android rewarded video integration (`arm64-v8a / armeabi-v7a` ABI filter, `24,000 CR/day` cap, audio suspend/resume watchdog) — verified working on device/emulator and **currently hidden via `defaultRemoteConfig.adsEnabled: false`** pending formal media/copyright approval.
+- **Custom Touch HUD Layout Editor & Hologram Ghost (`HudLayoutEditor.ts`, `GhostSystem.ts`)**: Drag-and-drop mobile touch editor (3 presets + 2 cloud slots + `NAH1` layout share codes + 60s preview drive) and two-pass Fresnel GLB hologram ghost car with proximity fade and solo-only spawning.
+
+---
+
 ## v2.4.0 (2026-12-16) · Android 20 · Windows 2.4.0.0
 
 - **新地图与完整 27 路线阵容正式上线**：包含全新晴朗白天风格地图「烈日红岩峡谷（Solar Redrock Canyon）」、11 条完整主题赛道、7 条逆向挑战与 8 条单人分段计时路线，以及 5 车熟练度与个人最佳幽灵车系统。

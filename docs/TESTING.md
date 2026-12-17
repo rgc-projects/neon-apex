@@ -1,6 +1,6 @@
 # NEON APEX — 跨平台测试与验收手册（Testing & QA Playbook）
 
-本文档定义 **NEON APEX**（Web 桌面端、手机网页端与 Android APK 原生端）的完整验证标准、实操命令与基准实测记录。每次功能迭代、赛道新增、UI 改版或发包前，均应按本手册逐层验证。
+本文档定义 **NEON APEX**（Web 桌面端、手机网页端、Windows 桌面端与 Android APK 原生端）的四层验证标准、自动化测试套件、裁剪门禁命令与最新实测基线记录。每次功能迭代、改装/经济改动、赛道新增、UI 改版或发包前，均应按本手册逐层验证。
 
 ---
 
@@ -8,143 +8,96 @@
 
 | 验证层级 | 目标范围 | 触发条件 | 通过门槛 |
 | :--- | :--- | :--- | :--- |
-| **L1 静态与构建校验** | TypeScript 类型、Vite 产物、Cloudflare Workers 包、Capacitor 同步 | 每次提交前必跑 | 全部命令退出码 `0` |
-| **L2 赛道几何与漂移物理仿真** | 净空无穿模、无自交、四模式漂移物理跑圈 | 新增或修改任意赛道/物理参数 | `minSep3D >= 100m`、地形/桥墩零穿模、全弯可顺滑起漂 |
-| **L3 多视口 Web 浏览器验收** | 桌面 `1280×800`、安卓 20:9 横屏 `915×412`、竖屏 `390×844` | 改动 UI、CSS、i18n、画质或操控 | `0` 控制台/WebGL 报错、`0` 横向溢出、关键视图截屏无遮挡 |
-| **L4 真机 / Android 16 模拟器实测** | APK 签名与离线资产、冷启动、沉浸横屏、返回键、WebView 帧率与 `logcat` | 改动原生壳、Capacitor、画质管线或发版前 | `0` 崩溃、`0` `AndroidRuntime:E` / `Capacitor/Console:E`、离线资源全加载 |
+| **L1 静态编译、单测与三端裁剪门禁** | TypeScript 类型、8 组核心单测、`taptap / android / web` 三端构建与 `src/dev` 0 字节剥离 | 每次提交前必跑 | 全部命令退出码 `0`、`0 src/dev` 泄漏、`dist <= 8.40 MB` |
+| **L2 赛道几何与漂移物理仿真** | 净空无穿模、无自交、四模式漂移物理跑圈、375 组合 GLB 挂点审计 | 新增或修改任意赛道/车模/物理参数 | `minSep3D >= 100m`、地形/桥墩零穿模、全弯可顺滑起漂 |
+| **L3 多视口实机浏览器目视验收** | 宽屏桌面 `1600×900`、安卓 20:9 横屏 `915×412`、手机竖屏 `390×844` | 改动 UI、CSS、i18n、车模、特效或操控 | `0` 控制台/WebGL 报错、`0px` 导航栏抖动、`0` 横向溢出、逐张实拍肉眼审图无遮挡/截断 |
+| **L4 Android 原生 / TapSDK 实测** | APK 签名与 ARM ABI、离线资产、TapSDK 登录/云存档、TapADN 激励视频、横屏沉浸与 `logcat` | 改动原生壳、Capacitor、TapSDK/TapADN 或正式发版前 | `0` 崩溃、`0` `AndroidRuntime:E` / `Capacitor/Console:E` |
 
 ---
 
-## 二、 L1：静态编译、Workers 预检与 Capacitor 同步
+## 二、 L1：静态编译、核心单测与三端生产裁剪门禁
 
 ```powershell
 $ErrorActionPreference = 'Stop'
 Set-Location 'E:\AI\google\neon-apex'
 
-# 1. 类型检查 + 生产构建 + Cloudflare Workers 打包预检
-npm run deploy:dry
+# 1. 严格 TypeScript 类型检查
+npx tsc --noEmit
 
-# 2. 同步 Web 产物与 4 个原生插件至 Android 工程
-npx cap sync android
+# 2. 运行全部 8 组核心自动化单元测试
+node scripts/run-tests.mjs economy_perf share_codes profile_p0 cloud_p3 ads_tapadn hud_layout shop_achievements rank_ai_assists
+
+# 3. 三端生产构建与 DEV 剥离/体积门禁（taptap / android / web）
+npm run check:strip
+
+# 4. 核对原厂车库物理基线未被误改（预期输出为空）
+git diff --stat -- src/config/cars.ts src/vehicle/CarPhysics.ts
 ```
 
-**验收要点**：
-- `tsc --noEmit` 零报错；
-- `vite build` 正常拆出独立 `three` chunk 与 `index` chunk，`dist/` 含 16 个静态资产（含 `models/supercar.glb`、`draco/draco_decoder.wasm`、`manifest.json`）；
-- `wrangler deploy --dry-run` 正常识别 `./dist` 全部静态资源；
-- `cap sync android` 正常识别全部 4 个插件：`@capacitor/app`、`@capacitor/haptics`、`@capacitor/screen-orientation`、`@capacitor/status-bar`。
+### 8 组核心自动化测试覆盖说明
+| 测试模块 | 覆盖核心断言 |
+| :--- | :--- |
+| `economy_perf` | M3+ 涂装组合迁移、CR 经济、永久所有权、缺失改件差价结算、气动 PI 演算、5 车 6 槽 20 件与 5 项取舍调校 |
+| `share_codes` | 2,880 涂装组合、5 车调校、紧凑 Base32 分享码 CRC 校验、非法码拒收、3 点原子回滚 |
+| `profile_p0` | 14 项旧键只读迁移、双槽回滚、1024 组 CRDT 确定性/结合律/交换律/幂等合并、`NAP1/NAP2` 备份往返 |
+| `cloud_p3` | TapSDK 游客认领、静默恢复、域名合并、冷却限流、账号隔离、`NAP2` raw-DEFLATE 压缩（缩小 70%–95%） |
+| `ads_tapadn` | 远端开关门控、每日 24,000 CR 封顶、音频延迟挂起与恢复、看门狗与迟到回调防刷币 |
+| `hud_layout` | 3 套触屏预设、安全区钳制、`NAH1` 分享码、Profile V2 合并与 `NAP2` 往返 |
+| `shop_achievements` | 10× 车行定价与 5× 改件定价、幂等购车、老玩家 1×→10× 无损迁移、18 项成就（540,000 CR）CRDT 并集合并 |
+| `rank_ai_assists` | 6 级 PI 标定（`A 762→S2 908` 至 `S2 900→X 950`）、4 档 AI 合法 6 槽配车与 5 车多样性、`+15%` 纯手控加成与 `1.65×` 封顶 |
 
 ---
 
 ## 三、 L2：赛道几何净空与物理仿真标准
 
 新增或修改赛道（`src/config/*Track.ts`、`TrackSpline.ts`、`TrackBuilder.ts`、`SceneryBuilder.ts`）时，严格对照 [docs/TRACK_AND_DRIFT_DESIGN.md](./TRACK_AND_DRIFT_DESIGN.md) 验证：
-
-1. **几何与零穿模**：
-   - 非相邻路段（间隔 > 180m）3D 最小间距 `minSep3D >= 100m`；
-   - 高架桥盖梁与立柱在最高 `35°` 倾角下 `capBelowRoad >= 3.3m`、`colCornerBelowRoad >= 3.3m`；
-   - 全线山体/峡谷/湖泊地形网格路沿净空 `minTerrainClearance > 5m`（高耸山道推荐 `>= 9m`）；
-   - 加速带与跳台在参数 `t` 上至少错开 `0.015`，跳台不在隧道内，落地距下一个急弯 `>= 120m`。
-2. **四模式漂移仿真**：
-   - `BRAKE_TAP` 点刹入弯整圈 `wallHits <= 1`；
-   - `DRIFT` 模式圈速显著快于 `GRIP_ONLY`，且 `wallHits <= 3`；
-   - 超长综合赛道（`island` / `manx` / `akina`）在默认双开关关闭时回归纯原版极速与常规氮气，开启开关后蛇形区与发卡弯 `0%` 误触发无限氮气。
+1. **几何与零穿模**：非相邻路段 `minSep3D >= 100m`；高架盖梁与立柱在 `35°` 倾角下 `>= 3.3m` 净空；山体/峡谷地形网格路沿净空 `> 5m`；跳台不在隧道内且落地距急弯 `>= 120m`。
+2. **四模式漂移仿真**：`BRAKE_TAP` 点刹入弯整圈 `wallHits <= 1`；`DRIFT` 圈速显著快于 `GRIP_ONLY`；超长赛道双开关默认关闭回归原厂手感。
 
 ---
 
-## 四、 L3：多视口浏览器功能与视觉验收清单
+## 四、 L3：多视口实机浏览器视觉验收清单（AAA UI v5.0 标准）
 
-启动本地服务：`npm run dev -- --port 5179 --strictPort`，依次在 3 套目标视口检查：
+启动本地服务：`npx vite --port 5174 --strictPort`，在真实 Chromium 中对以下 3 套视口执行截图并**逐张目视审查**：
 
-### 1. Desktop 桌面端（`1280×800`）
-- [ ] 默认进入 `Ultra（极致原画）`：3D 法拉利 458 金属漆面反射、灯光与背景城市正常渲染，`0` WebGL/Console 报错。
-- [ ] **双语切换**：点击顶栏 `🌐 EN / 中文`，主菜单标题、3 台超跑介绍与属性条、10 条赛道名称与详情、开赛按钮、暂停页、结算页均瞬间切换为纯净单语，**无中英混排 `/` 换行**。
-- [ ] **可扩展赛道中心与图库**：右侧主面板高度固定不溢出（与左侧对称）；`◀ / ▶` 翻页、`★` 收藏（刷新后持久化）、分类计数、`🌐 图库 10` 全屏弹窗 3 列网格、关键字搜索（中英文双向命中，如 `秋名` / `Akina` → `2 / 10`）、里程/倾角排序、选图联动均正常。
-- [ ] **4 标签设置中心（`⚙ 设置`）**：
-  - `🎨 画质`：在 `流畅省电 / 均衡推荐 / 高清旗舰 / 极致原画` 间实时热切换不黑屏、不报错；拖动 **`画面亮度 / Scene Brightness`（`80%–140%`，默认 `100%`）** 实时调整场景曝光且不打断拖拽、不覆盖当前画质预设；开启 `显示实时 FPS / 帧耗时` 后浮窗正常显示且不遮挡 Logo/HUD。
-  - `🎮 操控`：3 种转向方式（浮动摇杆 / 左右按键 / 重力感应）、自动油门、灵敏度/缩放/透明度滑块正常生效。
-  - `🔊 音频`：主音量 / SFX / BGM 滑块与全局静音联动正常。
-  - `🌐 语言`：简体中文 / English 卡片实时切换正常。
+### 1. 零抖动全局导航栏（`915×412` & `1600×900`）
+- [ ] 在「大厅（`NEON APEX`）」与「赛道 / 车库 / 车行（`← 返回大厅`）」之间切换，测量 `#shell-nav-tabs` 的 `getBoundingClientRect().x`，**最大偏移必须 `<= 0.5 px`**（目标 `0 px`）。
 
-### 2. Android 20:9 横屏（`915×412`）
-- [ ] 整页零水平溢出（`scrollWidth <= clientWidth`），左右面板与中下开赛区布局平衡。
-- [ ] 英文模式下 `SELECT CIRCUIT` 与 `CATALOG 10` 完整单行显示不截断；左侧 `TOP SPEED / ACCEL / DRIFT / NITRO` 与车名/徽章单行对齐不换行。
-- [ ] 切换「左右按键」转向模式并开赛，左下 `◀ 左转 / ▶ 右转` 与右下扇形 `漂移 / 氮气 / 刹车` 布局合理无重叠，FPS 浮窗位于底部居中不遮挡左上排名盒。
-- [ ] 赛中点击暂停 → 打开设置弹窗，确认设置弹窗正常叠置在暂停层上方（`z-index: 120`）且无 WebGL 穿层黑屏。
+### 2. 手机横屏（`915×412`）
+- [ ] **大厅**：左下「当前赛道卡（含迷你俯视蓝图 + `切换赛道`）」与工具键 ↔ 右下「赛制设置 + 战术切角 `立即开赛`」，中区 3D 超跑 100% 无遮挡。
+- [ ] **赛道图鉴**：单行工具栏且 `<select>` 文字垂直居中；2 列地貌海报卡片右上角清晰显示发光俯视赛道蓝图（`.atlas-card-bp`）；右侧 Hero 详情完整显示描述与操作按钮无截断。
+- [ ] **我的车库（5/5）**：三栏分屏展厅（左纵排 5 车列表 | 中无遮挡 3D 展台 | 右性能条 + 战术切角 `进入改装车间` / `前往车行购车`），所有按钮 `bottom <= 412`。
+- [ ] **车行（5/5）**：三栏分屏展厅，右侧 `试听声浪 / 展厅试驾 / 设为出战 / 改装` 4 枚按钮 100% 落在视口内零裁切。
 
-### 3. Mobile 竖屏（`390×844`）
-- [ ] 顶栏 6 枚操作图标（含 `EN` 语言钮与 `⚙` 设置钮）完整收纳在单行内无孤立换行。
-- [ ] 「选择超跑 / 选择赛道」移动端 Tab 正常切换，赛道图库 2 列卡片徽章与 `☆` 收藏按钮无碰撞。
-- [ ] 设置弹窗画质页零水平滚动条，`抗锯齿模式` 下 `4× MSAA + SMAA` 自动整行换排不截断文字。
+### 3. 宽屏桌面（`1600×900`）
+- [ ] **大厅**：左下 5 枚快捷工具键（`声音 / 指南 / EN / 触屏 / 全屏`）单行齐平不换行；Ultra 满血渲染 0 报错。
+- [ ] **赛道图鉴**：严格 3 列海报网格 + 霓虹俯视蓝图 + 右侧完整详情面板。
+- [ ] **车库 & 车行**：全部 5 款车名（含 `VALKYRIE-GT`、`ECLIPSE-EVO`）100% 完整展示不出现省略号截断，中区 3D 展台开阔平衡。
+
+### 4. 手机竖屏（`390×844`）
+- [ ] 全页面严格 `0 px` 横向溢出（`document.documentElement.scrollWidth <= window.innerWidth`）。
+- [ ] **大厅**：`VALKYRIE-GT [S1 896]` 与副标题单行展示不折行。
+- [ ] **车库 & 车行**：上方开阔 3D 展台 + 下方规格卡与横滑车表，车名与 `已入库` 标签 100% 完整显示无裁切。
 
 ---
 
-## 五、 L4：Android APK 完整性与实机 / 模拟器验收步骤
+## 五、 L4：Android APK 完整性与真机 / 模拟器验收
 
-### 1. APK 包体与签名完整性检查
-```powershell
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$zip = [System.IO.Compression.ZipFile]::OpenRead('E:\AI\google\neon-apex\releases\NEON-APEX-v2.0.0-android.apk')
-$entries = $zip.Entries | Select-Object -ExpandProperty FullName
-@(
-  'AndroidManifest.xml',
-  'classes.dex',
-  'assets/public/index.html',
-  'assets/public/models/supercar.glb',
-  'assets/public/draco/draco_decoder.wasm',
-  'assets/capacitor.config.json'
-) | ForEach-Object { "$_ : $($entries -contains $_)" }
-"Signature : $(($entries | Where-Object { $_ -match '^META-INF/.*\.(RSA|DSA|EC)$' }) -join ', ')"
-$zip.Dispose()
-```
-
-### 2. Android 真机与官方模拟器联调流程
-> ⚠️ **注意**：本机另装有网易 MuMu 模拟器，测试时务必只使用官方 `android` CLI 管理的 `emulator-5554`（`medium_phone`）或用户显式连接的 USB 真机，**切勿连接或操作 `127.0.0.1:16512` 等用户个人 MuMu 实例**。
-> 💡 **小米 / 澎湃 OS（HyperOS / MIUI）真机提示**：若 `adb install` 报错 `INSTALL_FAILED_USER_RESTRICTED`，请在手机「设置 → 更多设置 → 开发者选项」中开启 **「USB 安装」** 并在安装弹窗倒计时内点击「继续安装」；或直接执行 `adb -s <serial> push <apk> /sdcard/Download/` 后在手机文件管理中手动安装。
-
-```powershell
-$android = "$env:USERPROFILE\AppData\AndroidCLI\android.exe"
-$adb     = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
-$apk     = "E:\AI\google\neon-apex\releases\NEON-APEX-v2.0.0-android.apk"
-$serial  = "emulator-5554"
-
-# 1. 启动虚拟手机（若尚未运行）
-& $android emulator start medium_phone
-
-# 2. 卸载旧版（CI 每次使用临时 debug 签名，跨 CI 构建覆盖安装前需先卸载）并安装新版
-& $adb -s $serial uninstall top.gcrdev.neonapex 2>$null
-& $adb -s $serial install -g $apk
-
-# 3. 清空日志并冷启动 App
-& $adb -s $serial logcat -c
-& $adb -s $serial shell am start -W -n top.gcrdev.neonapex/.MainActivity
-
-# 4. 检查横屏锁定与沉浸全屏状态
-& $adb -s $serial shell "dumpsys window | grep -E 'mCurrentFocus|mCurrentRotation'"
-
-# 5. 截屏并视觉检查（使用 android screen capture，可加 --annotate 定位坐标）
-& $android screen capture --device $serial -o "$env:TEMP\neon_android_check.png"
-
-# 6. 测试物理返回键状态机（弹窗内 -> 关闭弹窗；赛中 -> 暂停；主菜单 -> 最小化）
-& $adb -s $serial shell input keyevent KEYCODE_BACK
-
-# 7. 检查崩溃与 WebView 控制台错误（预期输出为空）
-& $adb -s $serial shell pidof top.gcrdev.neonapex
-& $adb -s $serial logcat -d -v brief AndroidRuntime:E Capacitor/Console:E "*:S"
-```
+### 1. APK 产物与 ABI 检查
+- 由 GitHub Actions（`Build Android Release`）编译产出，校验包含：`assets/public/index.html`、5 份 Draco `.glb`、`draco_decoder.wasm`、`chakra-petch-*.woff2`、`lib/arm64-v8a/libdirichlet.so` 与有效签名。
+- 本地调试优先使用官方 `android` CLI（`emulator-5554` / `medium_phone`）或用户显式连接的 USB 真机；检查 `adb logcat -d -v brief AndroidRuntime:E Capacitor/Console:E "*:S"` 为空。
 
 ---
 
-## 六、 当前版本（v2.0.1 / `1fd7002`）实测基线记录
+## 六、 最新版本实测基线记录（`v2.4.0` → `v2.5.0-staging` · `447573f` · 2026-12-17）
 
-| 测试环境 | 分辨率 / 平台 | 实测项目 | 实测结果 |
+| 测试维度 | 环境 / 目标 | 核心验证项 | 实测结果 |
 | :--- | :--- | :--- | :--- |
-| **Cloudflare 构建** | `npm run deploy:dry` | TS 类型 + Vite + Wrangler 16 资产 | **PASS**（`0` errors，1.20s） |
-| **GitHub Actions CI** | Ubuntu + Node 22 + JDK 21 + SDK 35 | `Build Android APK` Run `#45813287500` | **PASS**（`1m44s`，`5.0 MB` 已签名 APK） |
-| **Desktop Web** | `1280×800` Chromium | 中英切换、图库、4 标签设置、画质切换、FPS | **PASS**（`0` 报错，Ultra 满血 `143 FPS`） |
-| **Mobile Web 横屏** | `915×412` Chromium | 菜单布局、左右按键转向开赛、暂停叠置设置 | **PASS**（`0` 报错，`0` 溢出，`165 FPS`） |
-| **Mobile Web 竖屏** | `390×844` Chromium | 单行顶栏 6 图标、赛道 Tab、设置页零横滚 | **PASS**（`0` 报错，`0` 溢出） |
-| **Android 16 原生 APK** | `medium_phone` (`2400×1080`, API 36, WHPX) | 离线启动、横屏沉浸全屏、中英切换、图库、400 km/h 竞速、摇杆操控、返回键暂停 | **PASS**（冷启 `1.24s`，`0` 崩溃，`0` `AndroidRuntime:E`；优化后起步 `29→42 FPS`、6 车混战 `17→23 FPS`） |
-| **Android 16 真机** | `23113RKC6C` (`1440×3200`, 20:9 OLED) | USB 安装与冷启动验收 | **PASS**（冷启 `588 ms`，`Status: ok`） |
-| **光照与亮度校准回归** | `1280×800` / `915×412` / `390×844` Chromium | 东京湾岸、跨海大桥、地下隧道、秋名山赛中实景 + 中英「画面亮度」实时滑块 | **PASS**（`0` 报错，深炭黑路面与夜海无过曝发白，滑块 `80%–140%` 实时生效无溢出） |
-| **v2.1.0 上线打磨全量验收** | `1280×800` / `915×412` / `390×844` Chromium | 启动遮罩、PWA 图标/Manifest、AI 难度切换、个人纪录/奖杯、`390×844` 顶栏与 2×2 设置标签、横屏左下 FPS 浮窗 | **PASS**（`0` 控制台/WebGL/网络报错，PWA 4 项静态资产全 `200`，小屏零溢出） |
+| **TypeScript & 8 组单测** | Node v20 + `scripts/run-tests.mjs` | `economy_perf`, `share_codes`, `profile_p0`, `cloud_p3`, `ads_tapadn`, `hud_layout`, `shop_achievements`, `rank_ai_assists` | **PASS**（全部 8 组绿灯，0 报错） |
+| **三端裁剪与体积门禁** | `npm run check:strip` | `taptap` / `android` / `web` 生产构建、`0 src/dev` 剥离、`<= 8.40 MB` | **PASS**（`taptap 8,398,922 B` / `android 8,397,168 B` / `web 8,387,217 B`，`0` 泄漏） |
+| **零抖动全局导航栏** | `915×412` & `1600×900` Chromium | 大厅 vs 赛道 vs 车库 vs 车行 `#shell-nav-tabs` X 坐标测量 | **PASS**（`915×412`: 恒定 `260.75 px`；`1600×900`: 恒定 `505.875 px`，**偏移 `0 px`**） |
+| **手机横屏实拍验收** | `915×412` Chromium | 大厅左右平衡、赛道图鉴俯视蓝图 + 下拉居中、车库/车行三栏无遮挡展厅与按钮零裁切 | **PASS**（`0` 报错，所有按钮 `bottom <= 341 <= 412`） |
+| **宽屏桌面实拍验收** | `1600×900` Chromium | 大厅底栏单行 5 键、3 列赛道图鉴蓝图、车库/车行 5 车名零截断 | **PASS**（`0` 报错，100% 完整展示） |
+| **手机竖屏实拍验收** | `390×844` Chromium | 大厅单行主车铭牌、车库/车行开阔 3D 展台 + 横滑车表零截断、横向溢出检测 | **PASS**（`0` 报错，`0 px` 横向溢出，`scrollWidth === 390`） |
+| **原厂操控零漂移核对** | `git diff --stat` | `src/config/cars.ts` 与 `src/vehicle/CarPhysics.ts` | **PASS**（`0` 行变更） |
+| **历史 Android 真机/模拟器基线** | Android 16 (`medium_phone` & 真机) | TapSDK v4 登录/云存档恢复、TapADN 5.3.5.6 激励视频实播（后开关隐藏）、冷启与横屏沉浸 | **PASS**（0 崩溃，登录与云同步及广告播放链路均已实测打通） |
