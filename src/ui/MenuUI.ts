@@ -78,6 +78,8 @@ export class MenuUI {
   private readonly hubDealerDotEl = document.getElementById('hub-dealer-dot');
   private readonly hubAchSubEl = document.getElementById('hub-ach-sub');
   private readonly hubActiveCarCard = document.getElementById('hub-active-car-card');
+  private readonly hubSwitchCarBtn = document.getElementById('btn-hub-switch-car');
+  private readonly quickCarPopoverEl = document.getElementById('hub-quick-car-popover');
   private readonly hubCarRankEl = document.getElementById('hub-car-rank');
   private readonly hubCarSubEl = document.getElementById('hub-car-sub');
   private readonly hubCarMasteryEl = document.getElementById('hub-car-mastery');
@@ -340,20 +342,30 @@ export class MenuUI {
       this.setModsPopoverOpen(false);
       this.toggleGarageDrawer();
     });
-    this.hubActiveCarCard?.addEventListener('click', () => {
+    this.hubActiveCarCard?.addEventListener('click', (e) => {
+      e.stopPropagation();
       this.setModsPopoverOpen(false);
-      this.toggleGarageDrawer();
+      this.toggleQuickCarPopover();
     });
     this.hubActiveCarCard?.addEventListener('keydown', (e) => {
       if (e.code === 'Enter' || e.code === 'Space') {
         e.preventDefault();
         this.setModsPopoverOpen(false);
-        this.toggleGarageDrawer();
+        this.toggleQuickCarPopover();
       }
     });
-    document.getElementById('btn-hub-switch-car')?.addEventListener('click', () => {
+    this.hubSwitchCarBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
       this.setModsPopoverOpen(false);
-      this.toggleGarageDrawer();
+      this.toggleQuickCarPopover();
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (!this.quickCarPopoverEl || this.quickCarPopoverEl.classList.contains('hidden')) return;
+      const target = e.target as Node | null;
+      if (target && (this.quickCarPopoverEl.contains(target) || this.hubSwitchCarBtn?.contains(target) || this.hubActiveCarCard?.contains(target))) {
+        return;
+      }
+      this.setQuickCarPopoverOpen(false);
     });
     this.closeGarageDrawerBtn?.addEventListener('click', () => this.setGarageDrawerOpen(false));
     this.drawerCustomizeBtn?.addEventListener('click', () => {
@@ -662,7 +674,8 @@ export class MenuUI {
     setIco(this.fullscreenBtn.querySelector('.icon'), 'fullscreen', 14);
     setIco(this.audioBtn.querySelector('.icon'), 'volume', 14);
     setIco(this.hubSetupIcoEl, 'sliders', 15);
-    setIco(document.getElementById('ico-hub-switch-car'), 'swap', 14);
+    setIco(document.getElementById('ico-hub-switch-car'), 'swap', 13);
+    setIco(document.getElementById('ico-hub-switch-caret'), 'chevronDown', 12);
     setIco(document.getElementById('ico-drawer-customize'), 'wrench', 15);
     setIco(document.getElementById('ico-drawer-dealer'), 'shop', 15);
     const searchIco = document.querySelector('#circuit-catalog-modal .search-ico');
@@ -708,6 +721,7 @@ export class MenuUI {
 
   public closeAllSubPages(notifyLobby = false): void {
     this.setModsPopoverOpen(false);
+    this.setQuickCarPopoverOpen(false);
     this.setGarageDrawerOpen(false, false);
     this.closeCatalog(false);
     this.achievementsModal.close();
@@ -715,6 +729,68 @@ export class MenuUI {
     if (notifyLobby) {
       this.callbacks.onSubPageChange?.('lobby');
     }
+  }
+
+  private toggleQuickCarPopover(): void {
+    if (!this.quickCarPopoverEl) return;
+    this.setQuickCarPopoverOpen(this.quickCarPopoverEl.classList.contains('hidden'));
+  }
+
+  private setQuickCarPopoverOpen(open: boolean): void {
+    if (!this.quickCarPopoverEl) return;
+    if (open) {
+      this.renderQuickCarPopover();
+    }
+    this.quickCarPopoverEl.classList.toggle('hidden', !open);
+    this.hubSwitchCarBtn?.classList.toggle('open', open);
+    this.hubSwitchCarBtn?.setAttribute('aria-expanded', String(open));
+  }
+
+  private renderQuickCarPopover(): void {
+    if (!this.quickCarPopoverEl) return;
+    const baseUrl = import.meta.env.BASE_URL;
+    const itemsHtml = CAR_SPECS.map((car, idx) => {
+      const owned = liveProfile ? liveProfile.isCarOwned(car.id) : true;
+      if (!owned) return '';
+      const curLoadout = cosmeticManager.getLoadout(car.id);
+      const curMech = performanceManager.getLoadout(car.id, curLoadout);
+      const curEval = evaluateCarPerformance(car, curLoadout, curMech);
+      const active = idx === this.selectedCar;
+      return `
+        <button type="button" class="qcp-row ${active ? 'active' : ''}" data-car-idx="${idx}" role="option" aria-selected="${active}">
+          <img class="qcp-thumb" src="${baseUrl}images/cars/${car.id}.webp" alt="" />
+          <div class="qcp-meta">
+            <span class="qcp-name">${car.name}</span>
+            <span class="car-rank-pill" data-rank="${curEval.carClass}">${curEval.carClass} ${curEval.pi}</span>
+          </div>
+          ${active ? `<span class="qcp-check">${uiIcon('check', 13)}</span>` : ''}
+        </button>
+      `;
+    }).join('');
+    this.quickCarPopoverEl.innerHTML = `
+      <div class="qcp-list">${itemsHtml}</div>
+      <button type="button" class="qcp-foot-btn" id="btn-qcp-open-garage">
+        <span>${t('hubDrawerTitle')}</span> ${uiIcon('chevronRight', 12)}
+      </button>
+    `;
+    this.quickCarPopoverEl.querySelectorAll<HTMLButtonElement>('.qcp-row').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const idx = Number(btn.dataset.carIdx);
+        if (!Number.isNaN(idx) && idx !== this.selectedCar) {
+          this.selectedCar = idx;
+          this.syncCarSelectionUI();
+          this.updateSelectionReadout();
+          this.callbacks.onSelectCar(idx);
+          this.renderQuickCarPopover();
+        }
+      });
+    });
+    this.quickCarPopoverEl.querySelector('#btn-qcp-open-garage')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setQuickCarPopoverOpen(false);
+      this.openMyGarage();
+    });
   }
 
   private setGarageDrawerOpen(open: boolean, notifyShell = true): void {
@@ -1347,7 +1423,7 @@ export class MenuUI {
           : meta.route.direction === 'reverse'
             ? t('catReverse')
             : i18n.getDifficultyLabel(tr.difficulty);
-    this.heroBadgeEl.className = `card-badge ${diffClass}`;
+    this.heroBadgeEl.className = `hub-track-diff-txt ${diffClass}`;
     if (this.heroSubEl) this.heroSubEl.textContent = this.getRouteSub(meta);
     if (this.heroFavBtn) {
       this.heroFavBtn.innerHTML = uiIcon(isFav ? 'starFill' : 'star', 14);
@@ -1363,13 +1439,14 @@ export class MenuUI {
       this.heroBiomeTagEl.style.setProperty('--biome-accent', tr.accentColorHex);
     }
     if (this.hubAllTracksTxtEl) {
-      const fullTxt = i18n.isZh ? `全部 ${this.routeMetas.length} 赛道` : `All ${this.routeMetas.length} Tracks`;
-      this.hubAllTracksTxtEl.innerHTML = `${uiIcon('map', 12)} <span class="cta-full">${fullTxt}</span><span class="cta-short">${t('hubAllTracksShort')}</span> ${uiIcon('chevronRight', 12)}`;
+      const fullTxt = i18n.isZh ? `切换全部 ${this.routeMetas.length} 条赛道` : `All ${this.routeMetas.length} Circuits`;
+      const shortTxt = i18n.isZh ? `全部 ${this.routeMetas.length} 赛道` : `${this.routeMetas.length} Tracks`;
+      this.hubAllTracksTxtEl.innerHTML = `<span class="cta-full">${fullTxt}</span><span class="cta-short">${shortTxt}</span> ${uiIcon('chevronRight', 12)}`;
     }
 
     if (this.heroSvgEl) {
       this.heroSvgEl.innerHTML = this.renderBlueprintSvgHtml(meta, 4.4);
-      this.heroSvgEl.style.filter = `drop-shadow(0 0 8px ${tr.accentColorHex}99)`;
+      this.heroSvgEl.style.filter = `drop-shadow(0 0 10px ${tr.accentColorHex}cc) drop-shadow(0 2px 6px rgba(0,0,0,0.85))`;
     }
 
     const medal = this.getRouteMedalIcon(meta);
@@ -1383,8 +1460,10 @@ export class MenuUI {
     const estLabel = t('estTimeMin', { m: meta.route.estimatedMinutes });
     this.heroQuickChipsEl.innerHTML = `
       <span class="hero-len-num">${lenLabel}</span>
-      <span class="hero-stat-extra hero-stat-time">${uiIcon('clock', 11)} ${estLabel}</span>
-      <span class="hero-stat-extra hero-stat-bank">${uiIcon('angle', 11)} ${tr.maxBankDeg}°</span>
+      <span class="hero-dot">·</span>
+      <span class="hero-stat-extra hero-stat-time">${estLabel}</span>
+      <span class="hero-dot hero-stat-time">·</span>
+      <span class="hero-stat-extra hero-stat-bank">${tr.maxBankDeg}°</span>
     `;
 
     const lapWord = i18n.formatLapPill(this.selectedLaps);

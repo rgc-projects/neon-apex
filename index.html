@@ -76,7 +76,7 @@
     <!-- Main Menu Overlay — AAA 3D Showroom Hub -->
     <div id="menu-overlay" class="overlay active hub-menu-overlay">
       <div class="menu-body hub-body">
-        <!-- Top-Left Frameless Magazine-Style Active Vehicle Hero + Tactical Chamfered Switch Button -->
+        <!-- Top-Left Frameless Magazine-Style Active Vehicle Hero + Airy Ghost Quick Switcher -->
         <div class="hub-top-left-stack">
           <div id="hub-active-car-card" class="hub-active-car-hero" role="button" tabindex="0">
             <div class="hub-car-eyebrow">
@@ -93,44 +93,16 @@
               <span id="hub-car-mastery" class="hub-car-mastery">★ Lv.1</span>
             </div>
           </div>
-          <button id="btn-hub-switch-car" class="apex-btn apex-btn-accent hub-switch-car-btn" type="button">
+          <button id="btn-hub-switch-car" class="hub-switch-car-btn" type="button" aria-expanded="false" aria-controls="hub-quick-car-popover">
             <span id="ico-hub-switch-car" class="btn-ico-slot"></span>
             <span data-i18n="hubSwitchCarBtn">切换车辆</span>
+            <span id="ico-hub-switch-caret" class="hub-switch-caret"></span>
           </button>
+          <div id="hub-quick-car-popover" class="hub-quick-car-popover hidden" role="listbox" aria-label="Quick Switch Vehicle"></div>
         </div>
 
-        <!-- Bottom-Left Hybrid Blueprint Active Track Card + Utility Strip (Adaptive Desktop vs Mobile Landscape!) -->
-        <section id="hub-left-dock" class="hub-left-dock">
-          <div id="btn-open-catalog" class="hub-track-strip" role="button" tabindex="0" data-i18n-title="btnCatalogTitle">
-            <div id="hero-poster-host" class="hub-track-poster-bg"></div>
-            <div class="hub-track-banner-scrim"></div>
-            <div class="hub-track-v6-inner">
-              <div class="hub-track-v6-head">
-                <div id="hero-track-name" class="hero-track-name">霓虹湾岸高速</div>
-                <span id="hero-track-badge" class="card-badge">中等</span>
-                <div class="hub-track-arrows">
-                  <button id="btn-prev-track" class="hub-track-step-btn" type="button" aria-label="Previous Track"></button>
-                  <button id="btn-next-track" class="hub-track-step-btn" type="button" aria-label="Next Track"></button>
-                </div>
-              </div>
-              <div class="hub-track-v6-body">
-                <div class="hub-track-bp-stage" id="hero-blueprint-box" aria-hidden="true">
-                  <svg id="hero-track-svg" class="hero-track-svg" viewBox="0 0 100 80"></svg>
-                </div>
-                <div class="hub-track-v6-specs">
-                  <div id="hero-quick-chips" class="hero-quick-chips"></div>
-                  <span id="hub-all-tracks-cta" class="hub-all-tracks-cta">
-                    <span id="hub-all-tracks-txt">全部 27 赛道</span>
-                  </span>
-                </div>
-              </div>
-            </div>
-            <span id="hero-biome-tag" class="hidden"></span>
-            <span id="hero-track-sub" class="hidden"></span>
-            <span id="track-total-count" class="hidden">27</span>
-            <span id="showcase-track-name" class="hidden">霓虹湾岸高速</span>
-          </div>
-
+        <!-- Bottom-Left Quiet Utility Bar -->
+        <section id="hub-left-dock" class="hub-util-dock">
           <div class="hub-util-row">
             <button id="btn-menu-audio" class="hub-util-btn" type="button" data-i18n-title="btnAudioTitle" title="切换静音 (M)">
               <span class="icon"></span>
@@ -155,7 +127,7 @@
           </div>
         </section>
 
-        <!-- Bottom-Right Sleek Race Launch Anchor (Golden Mobile Thumb Zone!) -->
+        <!-- Bottom-Center Race Launch Anchor (Classic Triad: Left Car | Center Start | Right Track) -->
         <section id="hub-race-card" class="hub-race-card">
           <div class="hub-action-row">
             <button
@@ -176,6 +148,37 @@
               <span class="launch-text" data-i18n="startRace">立即开赛</span>
               <span id="launch-sub" class="launch-sub hidden">3 圈 · 6 台赛车</span>
             </button>
+          </div>
+        </section>
+
+        <!-- Bottom-Right Luxury Editorial Scenic + Floating Blueprint Track Card (Zero Nested Boxes!) -->
+        <section id="hub-track-dock" class="hub-track-dock">
+          <div id="btn-open-catalog" class="hub-track-strip" role="button" tabindex="0" data-i18n-title="btnCatalogTitle">
+            <div id="hero-poster-host" class="hub-track-poster-bg"></div>
+            <div class="hub-track-banner-scrim"></div>
+            <div class="hub-track-art-inner">
+              <div class="hub-track-art-info">
+                <div class="hub-track-art-top">
+                  <span id="hero-track-badge" class="hub-track-diff-txt">中等</span>
+                  <div class="hub-track-arrows">
+                    <button id="btn-prev-track" class="hub-track-step-btn" type="button" aria-label="Previous Track"></button>
+                    <button id="btn-next-track" class="hub-track-step-btn" type="button" aria-label="Next Track"></button>
+                  </div>
+                </div>
+                <div id="hero-track-name" class="hero-track-name">霓虹湾岸高速</div>
+                <div id="hero-quick-chips" class="hero-quick-chips"></div>
+                <span id="hub-all-tracks-cta" class="hub-all-tracks-link">
+                  <span id="hub-all-tracks-txt">全部 27 赛道</span>
+                </span>
+              </div>
+              <div class="hub-track-bp-float" id="hero-blueprint-box" aria-hidden="true">
+                <svg id="hero-track-svg" class="hero-track-svg" viewBox="0 0 100 80"></svg>
+              </div>
+            </div>
+            <span id="hero-biome-tag" class="hidden"></span>
+            <span id="hero-track-sub" class="hidden"></span>
+            <span id="track-total-count" class="hidden">27</span>
+            <span id="showcase-track-name" class="hidden">霓虹湾岸高速</span>
           </div>
         </section>
 
