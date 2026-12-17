@@ -2,6 +2,9 @@ import { CameraMode } from '../types';
 import {
   cloneLayoutConfig,
   createDefaultHudLayoutConfig,
+  HUD_DEFAULT_EDGE_INSET,
+  HUD_MAX_EDGE_INSET,
+  HUD_MIN_EDGE_INSET,
   HudCustomSlotId,
   HudLayoutConfig,
   HudLayoutId,
@@ -40,6 +43,7 @@ export interface ControlSettings {
   steerSensitivity: number; // 0.7..1.4
   buttonScale: number;      // 0.8..1.25
   buttonOpacity: number;    // 0.45..1.0
+  edgeInsetPx: number;      // 0..56 full-screen bezel safe margin
   haptics: boolean;
   defaultCamera: CameraMode;
   aiDifficulty: AIDifficulty;
@@ -169,13 +173,14 @@ export function createDefaultSettings(): GameSettings {
   return {
     graphics: buildPresetGraphics(preset, false),
     controls: {
-      steerMode: 'joystick',
+      steerMode: isMobileDevice() ? 'buttons' : 'joystick',
       steeringAssist: 'standard',
       speedAssist: false,
       autoThrottle: true,
       steerSensitivity: 1.0,
       buttonScale: 1.0,
       buttonOpacity: 0.92,
+      edgeInsetPx: isMobileDevice() ? HUD_DEFAULT_EDGE_INSET : 0,
       haptics: true,
       defaultCamera: 'CHASE',
       aiDifficulty: 'pro',
@@ -250,6 +255,9 @@ export class SettingsManager {
         controls: {
           ...def.controls,
           ...(parsed.controls ?? {}),
+          edgeInsetPx: Number.isFinite(Number(parsed.controls?.edgeInsetPx))
+            ? Math.max(HUD_MIN_EDGE_INSET, Math.min(HUD_MAX_EDGE_INSET, Math.round(Number(parsed.controls?.edgeInsetPx))))
+            : def.controls.edgeInsetPx,
           showGhost: parsed.controls?.showGhost ?? true,
           hudLayout: normalizeHudLayoutConfig(parsed.controls?.hudLayout),
         },

@@ -36,6 +36,9 @@ export const HUD_MIN_HIT_PAD = 0;
 export const HUD_MAX_HIT_PAD = 34;
 export const HUD_MIN_STEER_GAP = 6;
 export const HUD_MAX_STEER_GAP = 32;
+export const HUD_MIN_EDGE_INSET = 0;
+export const HUD_MAX_EDGE_INSET = 56;
+export const HUD_DEFAULT_EDGE_INSET = 24;
 export const HUD_SAFE_EDGE_MARGIN = 8;
 export const HUD_MIN_TOUCH_TARGET = 48;
 export const HUD_MIN_SEPARATION_PX = 6;
@@ -156,13 +159,13 @@ const PRESET_DEFINITIONS: Record<HudLayoutPresetId, HudLayoutProfile> = {
     name: '经典双拇指',
     updatedAtMs: 0,
     controls: {
-      joystick:     { anchor: 'BL', u: 0.024, v: 0.036, scale: 1.0,  opacity: 0.92, hitPad: 24 },
-      steerButtons: { anchor: 'BL', u: 0.022, v: 0.044, scale: 1.0,  opacity: 0.92, hitPad: 20, gapPx: 14 },
-      drift:        { anchor: 'BR', u: 0.018, v: 0.032, scale: 1.0,  opacity: 0.92, hitPad: 24 },
-      nitro:        { anchor: 'BR', u: 0.030, v: 0.345, scale: 1.0,  opacity: 0.92, hitPad: 24 },
-      brake:        { anchor: 'BR', u: 0.165, v: 0.020, scale: 1.0,  opacity: 0.92, hitPad: 22 },
-      gas:          { anchor: 'BR', u: 0.155, v: 0.310, scale: 1.0,  opacity: 0.92, hitPad: 22 },
-      topTools:     { anchor: 'TR', u: 0.010, v: 0.012, scale: 1.0,  opacity: 0.95, hitPad: 6 },
+      joystick:     { anchor: 'BL', u: 0.035, v: 0.048, scale: 1.0,  opacity: 0.90, hitPad: 24 },
+      steerButtons: { anchor: 'BL', u: 0.032, v: 0.055, scale: 1.04, opacity: 0.90, hitPad: 22, gapPx: 16 },
+      drift:        { anchor: 'BR', u: 0.030, v: 0.045, scale: 1.04, opacity: 0.92, hitPad: 24 },
+      nitro:        { anchor: 'BR', u: 0.045, v: 0.390, scale: 1.02, opacity: 0.92, hitPad: 24 },
+      brake:        { anchor: 'BR', u: 0.168, v: 0.042, scale: 1.0,  opacity: 0.90, hitPad: 22 },
+      gas:          { anchor: 'BR', u: 0.175, v: 0.375, scale: 1.0,  opacity: 0.90, hitPad: 22 },
+      topTools:     { anchor: 'TR', u: 0.008, v: 0.010, scale: 1.0,  opacity: 0.94, hitPad: 6 },
     },
   },
   manual_pro: {
@@ -170,13 +173,13 @@ const PRESET_DEFINITIONS: Record<HudLayoutPresetId, HudLayoutProfile> = {
     name: '竞技手动油门',
     updatedAtMs: 0,
     controls: {
-      joystick:     { anchor: 'BL', u: 0.030, v: 0.042, scale: 1.02, opacity: 0.9,  hitPad: 24 },
-      steerButtons: { anchor: 'BL', u: 0.024, v: 0.048, scale: 1.04, opacity: 0.92, hitPad: 22, gapPx: 18 },
-      gas:          { anchor: 'BR', u: 0.018, v: 0.030, scale: 1.12, opacity: 0.94, hitPad: 26 },
-      nitro:        { anchor: 'BR', u: 0.022, v: 0.350, scale: 1.06, opacity: 0.94, hitPad: 26 },
-      drift:        { anchor: 'BR', u: 0.165, v: 0.030, scale: 1.02, opacity: 0.92, hitPad: 24 },
-      brake:        { anchor: 'BR', u: 0.172, v: 0.345, scale: 0.96, opacity: 0.88, hitPad: 22 },
-      topTools:     { anchor: 'TR', u: 0.010, v: 0.012, scale: 1.0,  opacity: 0.95, hitPad: 6 },
+      joystick:     { anchor: 'BL', u: 0.036, v: 0.048, scale: 1.02, opacity: 0.90, hitPad: 24 },
+      steerButtons: { anchor: 'BL', u: 0.032, v: 0.055, scale: 1.06, opacity: 0.90, hitPad: 22, gapPx: 18 },
+      gas:          { anchor: 'BR', u: 0.028, v: 0.045, scale: 1.10, opacity: 0.92, hitPad: 24 },
+      nitro:        { anchor: 'BR', u: 0.036, v: 0.390, scale: 1.04, opacity: 0.92, hitPad: 24 },
+      drift:        { anchor: 'BR', u: 0.165, v: 0.045, scale: 1.04, opacity: 0.92, hitPad: 24 },
+      brake:        { anchor: 'BR', u: 0.178, v: 0.385, scale: 0.98, opacity: 0.88, hitPad: 22 },
+      topTools:     { anchor: 'TR', u: 0.008, v: 0.010, scale: 1.0,  opacity: 0.94, hitPad: 6 },
     },
   },
   claw_4f: {
@@ -184,16 +187,28 @@ const PRESET_DEFINITIONS: Record<HudLayoutPresetId, HudLayoutProfile> = {
     name: '四指竞速',
     updatedAtMs: 0,
     controls: {
-      joystick:     { anchor: 'BL', u: 0.028, v: 0.040, scale: 1.02, opacity: 0.88, hitPad: 24 },
-      steerButtons: { anchor: 'BL', u: 0.024, v: 0.045, scale: 1.06, opacity: 0.92, hitPad: 22, gapPx: 16 },
-      brake:        { anchor: 'BL', u: 0.025, v: 0.580, scale: 1.06, opacity: 0.92, hitPad: 24 },
-      nitro:        { anchor: 'BR', u: 0.025, v: 0.580, scale: 1.08, opacity: 0.94, hitPad: 26 },
-      drift:        { anchor: 'BR', u: 0.022, v: 0.036, scale: 1.12, opacity: 0.92, hitPad: 26 },
-      gas:          { anchor: 'BR', u: 0.175, v: 0.042, scale: 1.02, opacity: 0.92, hitPad: 24 },
-      topTools:     { anchor: 'TR', u: 0.010, v: 0.012, scale: 0.95, opacity: 0.92, hitPad: 6 },
+      joystick:     { anchor: 'BL', u: 0.035, v: 0.048, scale: 1.02, opacity: 0.88, hitPad: 24 },
+      steerButtons: { anchor: 'BL', u: 0.032, v: 0.055, scale: 1.06, opacity: 0.90, hitPad: 22, gapPx: 16 },
+      brake:        { anchor: 'BL', u: 0.195, v: 0.630, scale: 1.04, opacity: 0.90, hitPad: 24 },
+      nitro:        { anchor: 'BR', u: 0.200, v: 0.630, scale: 1.06, opacity: 0.92, hitPad: 24 },
+      drift:        { anchor: 'BR', u: 0.030, v: 0.045, scale: 1.08, opacity: 0.92, hitPad: 24 },
+      gas:          { anchor: 'BR', u: 0.172, v: 0.050, scale: 1.02, opacity: 0.90, hitPad: 24 },
+      topTools:     { anchor: 'TR', u: 0.008, v: 0.010, scale: 1.0,  opacity: 0.94, hitPad: 6 },
     },
   },
 };
+
+const MIRROR_ANCHOR: Record<HudAnchor, HudAnchor> = { BL: 'BR', BR: 'BL', TL: 'TR', TR: 'TL' };
+
+/** Mirror all driving controls horizontally (Left-Handed / Right-Handed instant swap), keeping topTools intact. */
+export function mirrorLayoutProfile(profile: HudLayoutProfile): HudLayoutProfile {
+  const next = cloneLayoutProfile(profile);
+  for (const id of HUD_CONTROL_IDS) {
+    if (id === 'topTools') continue;
+    next.controls[id].anchor = MIRROR_ANCHOR[next.controls[id].anchor];
+  }
+  return next;
+}
 
 export function getPresetLayout(id: HudLayoutPresetId): HudLayoutProfile {
   return cloneLayoutProfile(PRESET_DEFINITIONS[id]);
@@ -473,10 +488,10 @@ export function detectControlOverlaps(
   return conflicts;
 }
 
-export function readViewportMetrics(): ViewportMetrics {
+export function readViewportMetrics(extraEdgeInsetPx = 0): ViewportMetrics {
   const width = Math.max(320, window.innerWidth || document.documentElement.clientWidth || 1280);
   const height = Math.max(240, window.innerHeight || document.documentElement.clientHeight || 720);
-  // Probe CSS env(safe-area-inset-*) cleanly via temporary computed style on :root custom properties if exposed
+  // Probe CSS env(safe-area-inset-*) cleanly via hidden probe element
   const probe = document.getElementById('hud-safe-probe');
   let safeLeft = 0;
   let safeRight = 0;
@@ -488,6 +503,12 @@ export function readViewportMetrics(): ViewportMetrics {
     safeRight = parseFloat(cs.paddingRight) || 0;
     safeTop = parseFloat(cs.paddingTop) || 0;
     safeBottom = parseFloat(cs.paddingBottom) || 0;
+  }
+  const inset = clamp(Math.round(extraEdgeInsetPx || 0), HUD_MIN_EDGE_INSET, HUD_MAX_EDGE_INSET);
+  if (inset > 0) {
+    safeLeft = Math.max(safeLeft, inset);
+    safeRight = Math.max(safeRight, inset);
+    safeBottom = Math.max(safeBottom, Math.round(inset * 0.45));
   }
   return { width, height, safeLeft, safeRight, safeTop, safeBottom };
 }

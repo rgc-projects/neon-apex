@@ -37,6 +37,10 @@ export default defineConfig({
       ignored: ['**/android/**'],
     },
   },
+  esbuild: {
+    legalComments: 'none',
+    drop: ['debugger'],
+  },
   build: {
     target: 'es2022',
     sourcemap: false,

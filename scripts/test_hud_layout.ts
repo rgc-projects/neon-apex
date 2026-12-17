@@ -8,6 +8,7 @@ import {
   HUD_MIN_TOUCH_TARGET,
   HUD_PRESET_IDS,
   HUD_SAFE_EDGE_MARGIN,
+  mirrorLayoutProfile,
   placementToRect,
   rectToPlacement,
   type ViewportMetrics,
@@ -154,4 +155,19 @@ for (const presetId of HUD_PRESET_IDS) {
   assert.equal(clean.hudLayouts, undefined);
 }
 
-console.log('[PASS] test_hud_layout: all presets, safe-area clamps, NAH1 share codes, Profile V2 merge & NAP2 backup passed!');
+// 5. Left/Right hand mirror & claw_4f telemetry clearance on 20:9 full-screen landscape
+{
+  const mirrored = mirrorLayoutProfile(getPresetLayout('classic'));
+  assert.equal(mirrored.controls.steerButtons.anchor, 'BR');
+  assert.equal(mirrored.controls.drift.anchor, 'BL');
+  assert.equal(mirrored.controls.topTools.anchor, 'TR');
+  const vp = VIEWPORTS.pixel7Landscape;
+  const claw = getPresetLayout('claw_4f');
+  const brakeR = placementToRect('brake', claw.controls.brake, vp, 1);
+  const nitroR = placementToRect('nitro', claw.controls.nitro, vp, 1);
+  // Brake must clear Minimap right edge (~128px) and Nitro must clear Speedometer left edge (~765px)
+  assert.ok(brakeR.left >= 135, `claw_4f brake overlaps minimap: left=${brakeR.left}`);
+  assert.ok(nitroR.left + nitroR.width <= 760, `claw_4f nitro overlaps speedo: right=${nitroR.left + nitroR.width}`);
+}
+
+console.log('[PASS] test_hud_layout: all presets, safe-area clamps, mirror, telemetry clearance, NAH1 share codes, Profile V2 merge & NAP2 backup passed!');

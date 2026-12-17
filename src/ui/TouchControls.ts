@@ -70,6 +70,7 @@ export class TouchControls {
   private customLayoutOverride: HudLayoutProfile | null = null;
   private activeGlobalScale = 1.0;
   private activeGlobalOpacity = 0.92;
+  private activeEdgeInsetPx = 0;
   private readonly activeHitPads: Record<RightActionKey, number> = {
     drift: 34,
     nitro: 34,
@@ -240,6 +241,7 @@ export class TouchControls {
     this.hapticsEnabled = ctrl.haptics;
     this.activeGlobalScale = ctrl.buttonScale;
     this.activeGlobalOpacity = ctrl.buttonOpacity;
+    this.activeEdgeInsetPx = ctrl.edgeInsetPx ?? 0;
     this.activeLayoutConfig = ctrl.hudLayout;
 
     // Visual scale & opacity applied smoothly via CSS custom properties
@@ -322,6 +324,7 @@ export class TouchControls {
     if (this.hudRightTools) {
       this.hudRightTools.classList.remove('custom-placed');
       this.hudRightTools.style.left = '';
+      this.hudRightTools.style.right = '';
       this.hudRightTools.style.top = '';
       this.hudRightTools.style.opacity = '';
       this.hudRightTools.style.transform = '';
@@ -330,8 +333,7 @@ export class TouchControls {
 
   public applyHudLayout(): void {
     const profile = this.customLayoutOverride ?? resolveActiveHudLayout(this.activeLayoutConfig);
-    const useNativeClassic = !this.customLayoutOverride && this.activeLayoutConfig.activeId === 'classic';
-    if (!this.enabled || useNativeClassic) {
+    if (!this.enabled) {
       this.clearCustomInlineStyles();
       return;
     }
@@ -339,7 +341,7 @@ export class TouchControls {
     this.container.classList.add('custom-layout');
     document.body.classList.add('hud-custom-layout');
 
-    const vp = readViewportMetrics();
+    const vp = readViewportMetrics(this.activeEdgeInsetPx);
     const opacityRatio = clamp(this.activeGlobalOpacity / 0.92, 0.5, 1.15);
 
     const applyActionBtn = (key: RightActionKey, el: HTMLElement) => {
@@ -394,16 +396,22 @@ export class TouchControls {
     this.joystickBase.style.width = `${joyRect.width}px`;
     this.joystickBase.style.height = `${joyRect.height}px`;
 
-    // Top quick tools bar (pause is always kept accessible)
+    // Top quick tools bar (pause is always kept accessible and right-anchored to prevent clipping)
     if (this.hudRightTools) {
       const topP = profile.controls.topTools;
       const measured = {
-        width: this.hudRightTools.offsetWidth || 260,
-        height: this.hudRightTools.offsetHeight || 34,
+        width: this.hudRightTools.offsetWidth || 136,
+        height: this.hudRightTools.offsetHeight || 32,
       };
       const topRect = placementToRect('topTools', topP, vp, 1, measured);
       this.hudRightTools.classList.add('custom-placed');
-      this.hudRightTools.style.left = `${topRect.left}px`;
+      if (topP.anchor === 'TR' || topP.anchor === 'BR') {
+        this.hudRightTools.style.left = 'auto';
+        this.hudRightTools.style.right = `${Math.max(vp.safeRight + 8, vp.width - (topRect.left + topRect.width))}px`;
+      } else {
+        this.hudRightTools.style.right = 'auto';
+        this.hudRightTools.style.left = `${topRect.left}px`;
+      }
       this.hudRightTools.style.top = `${topRect.top}px`;
       this.hudRightTools.style.opacity = clamp(topP.opacity, 0.45, 1).toFixed(2);
       this.hudRightTools.style.transform = topP.scale === 1 ? '' : `scale(${topP.scale.toFixed(2)})`;

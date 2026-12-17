@@ -70,6 +70,31 @@ body.hud-custom-layout .hud-right-tools.custom-placed {
   transform-origin: top right;
 }
 
+/* Streamline in-race top-right toolbar on touch devices: keep Reset, Camera, Pause only (prevents right-edge clipping) */
+body.touch-mode #btn-hud-touch,
+body.touch-mode #btn-hud-autogas,
+body.touch-mode #btn-hud-tilt,
+body.touch-mode #btn-hud-fullscreen,
+body.touch-mode #btn-hud-audio {
+  display: none !important;
+}
+
+.hud-ed-ghost {
+  position: absolute;
+  pointer-events: none;
+  border: 1px dashed rgba(56, 189, 248, 0.35);
+  border-radius: 10px;
+  background: rgba(14, 165, 233, 0.06);
+  color: rgba(125, 211, 252, 0.55);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
 body.hud-custom-layout .hud-top {
   position: relative;
 }

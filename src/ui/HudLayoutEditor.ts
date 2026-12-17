@@ -26,6 +26,7 @@ import {
   HudLayoutPresetId,
   HudLayoutProfile,
   isCustomSlotId,
+  mirrorLayoutProfile,
   normalizePlacement,
   placementToRect,
   readViewportMetrics,
@@ -334,12 +335,16 @@ export class HudLayoutEditor {
     return custom?.name || (id === 'custom_1' ? t('hudLayoutCustom1') : t('hudLayoutCustom2'));
   }
 
+  private readEditorViewport() {
+    return readViewportMetrics(settingsManager.settings.controls.edgeInsetPx ?? 0);
+  }
+
   private computeVisibleRects(): {
     rects: ComputedControlRect[];
     overlaps: Set<HudControlId>;
     vp: ReturnType<typeof readViewportMetrics>;
   } {
-    const vp = readViewportMetrics();
+    const vp = this.readEditorViewport();
     const globalScale = settingsManager.settings.controls.buttonScale;
     const visibleIds = getVisibleControlIds(this.previewSteerMode, this.previewAutoThrottle);
     const rects = visibleIds.map((cid) =>
@@ -405,6 +410,7 @@ export class HudLayoutEditor {
         <span style="font-size:10.5px;color:#94a3b8;">${t('hudEdHint')}</span>
         <div class="hud-ed-pill-group">
           <button type="button" class="hud-ed-btn ${this.snapGrid ? 'active' : ''}" id="hud-ed-grid">${t('hudEdGrid')}</button>
+          <button type="button" class="hud-ed-btn" id="hud-ed-mirror">⇄ ${t('hudEdMirror')}</button>
           <button type="button" class="hud-ed-btn" id="hud-ed-undo" ${this.undoStack.length ? '' : 'disabled'}>↶ ${t('hudEdUndo')}</button>
           <button type="button" class="hud-ed-btn" id="hud-ed-redo" ${this.redoStack.length ? '' : 'disabled'}>↷ ${t('hudEdRedo')}</button>
           <button type="button" class="hud-ed-btn" id="hud-ed-share">🔗 ${t('hudEdShare')}</button>
@@ -431,6 +437,14 @@ export class HudLayoutEditor {
       this.snapGrid = !this.snapGrid;
       this.gridEl.classList.toggle('grid-off', !this.snapGrid);
       this.renderTopbar();
+    });
+    this.topbarEl.querySelector('#hud-ed-mirror')?.addEventListener('click', () => {
+      this.callbacks.onAnyInteract?.();
+      const before = cloneLayoutProfile(this.draftProfile);
+      this.draftProfile = mirrorLayoutProfile(this.draftProfile);
+      this.commitDraftChange(before);
+      this.callbacks.onNotify?.(t('hudEdMirrored'));
+      this.renderAll();
     });
     this.topbarEl.querySelector('#hud-ed-undo')?.addEventListener('click', () => this.undo());
     this.topbarEl.querySelector('#hud-ed-redo')?.addEventListener('click', () => this.redo());
@@ -472,6 +486,24 @@ export class HudLayoutEditor {
     this.safeFrameEl.style.height = `${Math.max(40, vp.height - vp.safeTop - vp.safeBottom - HUD_SAFE_EDGE_MARGIN * 2)}px`;
 
     this.canvasEl.replaceChildren();
+
+    // Non-interactive HUD telemetry safe-zone ghost guides (Minimap & Speedometer) so users avoid overlapping info panels
+    const compact = vp.height <= 540;
+    const ghosts: { label: string; left: number; top: number; w: number; h: number }[] = [
+      { label: 'MINIMAP', left: Math.max(12, vp.safeLeft), top: compact ? 54 : 68, w: compact ? 104 : 148, h: compact ? 92 : 124 },
+      { label: 'SPEED / NITRO', left: vp.width - Math.max(12, vp.safeRight) - (compact ? 124 : 180), top: compact ? 48 : 64, w: compact ? 124 : 180, h: compact ? 114 : 156 },
+    ];
+    for (const g of ghosts) {
+      const el = document.createElement('div');
+      el.className = 'hud-ed-ghost';
+      el.style.left = `${Math.round(g.left)}px`;
+      el.style.top = `${Math.round(g.top)}px`;
+      el.style.width = `${g.w}px`;
+      el.style.height = `${g.h}px`;
+      el.textContent = g.label;
+      this.canvasEl.append(el);
+    }
+
     for (const r of rects) {
       const node = document.createElement('div');
       node.className = 'hud-ed-node';
@@ -528,7 +560,7 @@ export class HudLayoutEditor {
       this.callbacks.onAnyInteract?.();
       this.selectedControl = cid;
 
-      const vp = readViewportMetrics();
+      const vp = this.readEditorViewport();
       const globalScale = settingsManager.settings.controls.buttonScale;
       const curRect = placementToRect(cid, this.draftProfile.controls[cid], vp, globalScale);
       this.dragState = {
@@ -558,7 +590,7 @@ export class HudLayoutEditor {
       if (!this.dragState.moved && Math.hypot(dx, dy) < 3) return;
       this.dragState.moved = true;
 
-      const vp = readViewportMetrics();
+      const vp = this.readEditorViewport();
       const globalScale = settingsManager.settings.controls.buttonScale;
       const prev = this.draftProfile.controls[cid];
       let nextLeft = this.dragState.origLeft + dx;
@@ -627,7 +659,7 @@ export class HudLayoutEditor {
     const cid = this.selectedControl;
     if (!cid) return;
     const before = cloneLayoutProfile(this.draftProfile);
-    const vp = readViewportMetrics();
+    const vp = this.readEditorViewport();
     const globalScale = settingsManager.settings.controls.buttonScale;
     const prev = this.draftProfile.controls[cid];
     const rect = placementToRect(cid, prev, vp, globalScale);
@@ -644,7 +676,7 @@ export class HudLayoutEditor {
     }
     this.inspectorEl.classList.remove('hidden');
 
-    const vp = readViewportMetrics();
+    const vp = this.readEditorViewport();
     const globalScale = settingsManager.settings.controls.buttonScale;
     const p = this.draftProfile.controls[cid];
     const rect = placementToRect(cid, p, vp, globalScale);

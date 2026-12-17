@@ -2200,6 +2200,7 @@ export class GameEngine {
     this.resultsUI.setVisible(false);
     this.pauseOverlay.classList.add('hidden');
     this.hud.setVisible(true);
+    this.touchControls.applyHudLayout();
     this.hud.showCountdown(null);
     this.hud.setCameraLabel(this.cameraController.mode);
     this.cameraController.resetSnap();

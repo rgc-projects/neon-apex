@@ -560,6 +560,17 @@ export class SettingsUI {
           <input id="sl-opacity" class="set-range" type="range" min="45" max="100" step="5" value="${Math.round(c.buttonOpacity * 100)}" />
         </div>
 
+        <div class="set-row set-slider-row">
+          <div class="set-slider-head">
+            <div class="set-row-info">
+              <span class="set-row-title">${t('optEdgeInset')}</span>
+              <span class="set-row-desc">${t('optEdgeInsetDesc')}</span>
+            </div>
+            <span class="set-slider-val mono" id="val-edge-inset">${Math.round(c.edgeInsetPx ?? 0)}px</span>
+          </div>
+          <input id="sl-edge-inset" class="set-range" type="range" min="0" max="56" step="4" value="${Math.round(c.edgeInsetPx ?? 0)}" />
+        </div>
+
         ${
           this.callbacks.onOpenControlsGuide
             ? `<div class="set-row set-row-inline">
@@ -658,6 +669,17 @@ export class SettingsUI {
       this.syncRangeFills();
       this.suppressRender = true;
       settingsManager.updateControls({ buttonOpacity: val / 100 });
+      this.suppressRender = false;
+    });
+
+    const slEdge = this.bodyEl.querySelector<HTMLInputElement>('#sl-edge-inset');
+    slEdge?.addEventListener('input', () => {
+      const val = Number(slEdge.value);
+      const lbl = this.bodyEl.querySelector('#val-edge-inset');
+      if (lbl) lbl.textContent = `${val}px`;
+      this.syncRangeFills();
+      this.suppressRender = true;
+      settingsManager.updateControls({ edgeInsetPx: val });
       this.suppressRender = false;
     });
   }
