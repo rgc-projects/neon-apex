@@ -148,35 +148,6 @@ body,
   background: radial-gradient(circle at 50% 48%, rgba(0, 0, 0, 0) 26%, rgba(3, 5, 16, 0.50) 100%);
 }
 
-#menu-overlay.active .menu-header,
-#menu-overlay.active .panel-left,
-#menu-overlay.active .panel-right,
-#menu-overlay.active .menu-center-bottom,
-#menu-overlay.active .menu-footer {
-  pointer-events: auto;
-}
-
-body.native-app #btn-menu-fullscreen,
-body.native-app #btn-menu-touch {
-  display: none !important;
-}
-
-.brand-title {
-  font-size: clamp(30px, 3.8vw, 48px);
-  font-weight: 900;
-  font-style: italic;
-  letter-spacing: 4px;
-  line-height: 1;
-  color: #ffffff;
-  text-shadow: 0 0 24px rgba(0, 242, 255, 0.52);
-}
-
-.brand-title span {
-  color: var(--magenta);
-  text-shadow: 0 0 28px rgba(255, 42, 157, 0.72);
-  margin-left: 6px;
-}
-
 .panel-heading {
   display: flex;
   align-items: center;
@@ -4649,7 +4620,7 @@ body.garage-open #menu-overlay {
 }
 .garage-overlay button, #garage-drive-bar button { min-height: 36px; border-radius: 7px; letter-spacing: 0; }
 .garage-right-dock {
-  position: absolute; top: var(--top); right: var(--right);
+  position: absolute; bottom: var(--bottom); top: auto; right: var(--right);
   width: var(--right-dock); max-height: calc(100% - var(--top) - var(--bottom));
   pointer-events: auto;
   display: flex; flex-direction: column; gap: 10px;
@@ -4686,14 +4657,40 @@ body.garage-open #menu-overlay {
 .garage-cam-bar {
   position: absolute; left: var(--stage-left); right: var(--stage-right); bottom: var(--bottom);
   width: max-content; margin: auto; max-width: calc(100% - var(--stage-left) - var(--stage-right));
-  display: flex; align-items: center; justify-content: flex-start;
-  pointer-events: auto; padding: 5px; gap: 4px; border-radius: 9px; background: #080f20ed;
-  border: 1px solid #30516b; overflow-x: auto; scrollbar-width: none;
+  display: flex; align-items: center; justify-content: center;
+  pointer-events: auto; padding: 5px; gap: 5px; border-radius: 10px;
+  background: rgba(8, 15, 32, 0.9); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(48, 81, 107, 0.85); box-shadow: 0 12px 30px rgba(2, 6, 23, 0.6);
+  overflow: visible; z-index: 26;
 }
-.garage-cam-bar::-webkit-scrollbar { display: none; }
-.garage-cam-btn { flex: none; padding: 5px 8px; border: 1px solid #33485e; background: #101b30; color: #e2e8f0; font-size: 11px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.gcb-drop-wrap { position: relative; display: flex; flex: none; }
+.garage-cam-btn {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  padding: 5px 10px; border-radius: 6px; border: 1px solid rgba(148, 179, 214, 0.24);
+  background: rgba(16, 27, 48, 0.9); color: #e2e8f0; font-size: 11.5px; font-weight: 700;
+  cursor: pointer; white-space: nowrap; transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
 .garage-cam-btn:hover, .garage-cam-btn.active { border-color: #00f2ff; background: #144251; color: #fff; }
-.garage-cam-btn.rev { border-color: #ba7841; background: #44291d; color: #fed7aa; }
+.garage-cam-btn.rev { border-color: rgba(251, 146, 60, 0.55); background: rgba(74, 38, 20, 0.9); color: #fed7aa; }
+.garage-cam-btn.rev:hover { border-color: #fb923c; background: rgba(112, 52, 22, 0.95); color: #fff; }
+.gcb-caret { opacity: 0.72; transition: transform 0.16s ease; }
+.gcb-trigger.active .gcb-caret { transform: rotate(180deg); color: var(--cyan); opacity: 1; }
+.gcb-popover {
+  position: absolute; bottom: calc(100% + 8px); left: 0; min-width: 124px;
+  padding: 5px; border-radius: 9px; display: flex; flex-direction: column; gap: 3px;
+  background: rgba(7, 13, 28, 0.96); border: 1px solid rgba(34, 229, 255, 0.45);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.72); z-index: 40;
+}
+.gcb-popover.align-right { left: auto; right: 0; }
+.gcb-pop-opt {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; min-height: 30px !important; padding: 5px 9px; border-radius: 6px;
+  border: 1px solid transparent; background: transparent; color: #dbe8fa;
+  font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap; text-align: left;
+}
+.gcb-pop-opt:hover { background: rgba(34, 229, 255, 0.12); color: #fff; }
+.gcb-pop-opt.active { background: rgba(20, 66, 81, 0.85); border-color: rgba(34, 229, 255, 0.55); color: #fff; }
+.gcb-lbl-short { display: none; }
 .garage-v2-drawer { width: var(--drawer); padding: 10px; }
 .garage-v2-modes { grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; }
 .garage-v2-workspace { grid-template-rows:minmax(0,1fr); }
@@ -4784,12 +4781,12 @@ body.garage-driving .hud-top,body.garage-driving .hud-keybinds,body.garage-drivi
   .garage-actions-primary { gap: 4px; }
   .garage-actions button, #garage-drive-bar button { padding: 4px 5px; font-size: 10px; min-height: 30px; gap: 3px; }
   .gcs-thumb, .gcs-idx { display: none; }
-  .gcs-step { width: 24px; }
-  .gcs-center { padding: 3px 6px; gap: 5px; }
-  .gcs-name { font-size: 12.5px; }
-  .garage-reset-btn { padding: 0 7px; }
-  .garage-cam-bar { gap: 3px; padding: 4px; }
-  .garage-cam-btn { padding: 3px 5px; font-size: 10px; }
+  .gcs-step { width: 22px; }
+  .gcs-center { padding: 3px 5px; gap: 4px; }
+  .gcs-name { font-size: 11.5px; }
+  .garage-reset-btn { padding: 0 6px; }
+  .garage-cam-bar { gap: 4px; padding: 4px; }
+  .garage-cam-btn { padding: 4px 7px; font-size: 10.5px; gap: 4px; }
   .tune-row { padding: 5px 8px 2px; }
   .tune-row small { font-size: 10px; }
 }
@@ -4801,8 +4798,9 @@ body.garage-driving .hud-top,body.garage-driving .hud-keybinds,body.garage-drivi
   }
   .garage-drawer { height: 42vh; max-height: 42dvh; gap: 5px; padding: 7px; }
   .garage-cam-bar { top: var(--top); bottom: auto; width: auto; max-width: calc(100% - 2 * var(--left)); }
+  .gcb-popover { bottom: auto; top: calc(100% + 6px); }
   .garage-right-dock {
-    top: calc(var(--top) + 42px); right: var(--right); left: var(--left);
+    top: calc(var(--top) + 42px); bottom: auto; right: var(--right); left: var(--left);
     width: auto; max-height: none; padding: 7px 9px; gap: 6px;
   }
   .vp-rows { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; row-gap: 4px; }
@@ -4832,21 +4830,12 @@ body.garage-driving .rotate-hint-banner { display:none !important; }
   #menu-overlay .brand-tag { display:none; }
   .menu-cr-pill { white-space:nowrap; }
   .menu-body::before { min-height:128px; flex:1 1 230px; }
-  .garage-cam-bar { display:grid; grid-template-columns:repeat(11,minmax(0,1fr)); gap:2px; }
-  .garage-cam-btn { padding:1px; white-space:normal; overflow-wrap:anywhere; line-height:1.1; }
+  .garage-cam-bar { gap: 3px; padding: 4px; }
+  .garage-cam-btn { padding: 4px 6px; font-size: 10.5px; gap: 3px; }
 }
-
-.garage-cam-btn span:last-child { display:none; }
-@media (max-width:940px) {
-  .garage-cam-btn span:first-child { display:none; }
-  .garage-cam-btn span:last-child { display:inline; }
-  .garage-cam-btn { min-width:34px; }
-}
-@media (max-width:940px) and (orientation:landscape) {
-  .garage-cam-btn { min-width:44px; font-size:11px; }
-}
-@media (max-width:380px) and (orientation:portrait) {
-  .garage-cam-bar { display:flex; }
+@media (max-width:440px) {
+  .gcb-lbl-full { display: none; }
+  .gcb-lbl-short { display: inline; }
 }
 
 /* ==================== PHASE C: CAR SHOP & ACHIEVEMENTS ==================== */
@@ -5310,8 +5299,6 @@ body.dealership-open #menu-overlay { transition: none; opacity: 0; visibility: h
 .hub-car-head, .hub-car-meta { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .hub-car-mastery { color: var(--gold); font-weight: 700; }
 @keyframes hubPulseDot { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.25); opacity: 0.72; } }
-.hub-util-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.hub-util-btn { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; transition: border-color 0.15s ease, color 0.15s ease; }
 .hub-race-card { pointer-events: auto; display: flex; flex-direction: column; }
 .my-garage-drawer { position: absolute; left: 0; right: 0; bottom: 0; z-index: 25; pointer-events: auto; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 -16px 46px rgba(2, 6, 23, 0.72); animation: hubDrawerUp 0.2s cubic-bezier(0.16, 1, 0.3, 1); }
 .my-garage-drawer.hidden { display: none; }
@@ -5490,57 +5477,6 @@ body.dealership-open #menu-overlay { transition: none; opacity: 0; visibility: h
   background: rgba(15, 23, 42, 0.88);
   border-color: rgba(0, 242, 255, 0.48);
 }
-
-.dealer-bottom-dock {
-  pointer-events: auto;
-  flex-shrink: 0;
-}
-.dealer-car-strip {
-  display: flex;
-  align-items: stretch;
-  gap: 10px;
-  overflow-x: auto;
-  padding: 4px 2px 2px;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(251, 191, 36, 0.42) transparent;
-}
-.dealer-card {
-  flex: 0 0 198px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 9px 11px;
-  border-radius: 13px;
-  background: linear-gradient(165deg, rgba(10, 17, 38, 0.88), rgba(5, 9, 22, 0.82));
-  border: 1px solid rgba(148, 163, 184, 0.26);
-  backdrop-filter: blur(10px);
-  color: #f8fafc;
-  text-align: left;
-  cursor: pointer;
-  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
-}
-.dealer-card:hover {
-  transform: translateY(-2px);
-  border-color: rgba(251, 191, 36, 0.65);
-}
-.dealer-card.active {
-  border-color: #fde047;
-  background: linear-gradient(165deg, rgba(120, 53, 15, 0.42), rgba(8, 15, 34, 0.92));
-  box-shadow: 0 0 22px rgba(251, 191, 36, 0.28);
-}
-.dealer-card-img {
-  width: 100%;
-  height: 58px;
-  object-fit: contain;
-  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.55));
-}
-.dealer-card-name {
-  font-size: 12.5px;
-  font-weight: 900;
-  color: #ffffff;
-  white-space: nowrap;
-}
 .dealer-empty {
   width: 100%;
   padding: 18px;
@@ -5554,11 +5490,9 @@ body.dealership-open #menu-overlay { transition: none; opacity: 0; visibility: h
 }
 
 @media (max-width: 1024px) and (orientation: landscape), (max-height: 540px) {
-  .hub-util-btn .label { display: none; }
 }
 @media (max-width: 760px) and (orientation: portrait) {
   .hub-menu-overlay .hub-body { display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; padding-top: 30vh; }
-  .hub-util-btn .label { display: none; }
 }
 
 /* ==================== AAA RACING UI v5.0: LOCKED SHELL, TACTICAL BUTTONS, BALANCED LOBBY & SIDE-SPLIT SHOWROOM ==================== */
@@ -5747,18 +5681,25 @@ body.garage-driving .app-shell-bar { display: none !important; }
     linear-gradient(180deg, rgba(4, 8, 20, 0.42) 0%, rgba(4, 8, 20, 0) 24%, rgba(4, 8, 20, 0) 74%, rgba(4, 8, 20, 0.56) 100%) !important;
 }
 #menu-overlay:has(#my-garage-drawer:not(.hidden)) .hub-top-left-stack,
+#menu-overlay:has(#my-garage-drawer:not(.hidden)) #hub-car-dock,
 #menu-overlay:has(#my-garage-drawer:not(.hidden)) #hub-race-card,
-#menu-overlay:has(#my-garage-drawer:not(.hidden)) #hub-left-dock,
 #menu-overlay:has(#my-garage-drawer:not(.hidden)) #hub-track-dock {
   opacity: 0; pointer-events: none;
 }
 
-/* Top-Left: Heroic Frameless Magazine Car Title + Always-Open Collapsible Car Switcher */
+/* Top-Left: Heroic Frameless Magazine Car Title (Clean Skyline Anchor) */
 .hub-top-left-stack {
-  position: absolute; top: 4px; left: 0; bottom: 42px; z-index: 30; pointer-events: none;
-  display: flex; flex-direction: column; align-items: flex-start; gap: 7px;
+  position: absolute; top: 4px; left: 0; z-index: 30; pointer-events: none;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
 }
 .hub-top-left-stack > * { pointer-events: auto; }
+
+/* Bottom-Left Grounded Base (地基): Always-Open Collapsible Car Switcher */
+.hub-car-dock {
+  position: absolute; left: 0; bottom: 0; top: 112px; z-index: 30; pointer-events: none;
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 6px;
+}
+.hub-car-dock > * { pointer-events: auto; }
 .hub-active-car-hero {
   display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
   cursor: pointer; user-select: none; padding: 0 2px;
@@ -5838,28 +5779,21 @@ body.garage-driving .app-shell-bar { display: none !important; }
 .qcp-meta .car-rank-pill { margin-top: 0; font-size: 9.5px; padding: 1px 5px; }
 .qcp-check { color: var(--cyan); display: inline-flex; flex-shrink: 0; }
 .qcp-foot-btn {
-  display: flex; align-items: center; justify-content: center; gap: 4px;
-  padding: 6px 8px; border-radius: 6px; border: none;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  background: transparent; color: #9fb8d8; font-size: 11.5px; font-weight: 700;
-  cursor: pointer; transition: color 0.14s ease, background 0.14s ease;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 36px; padding: 0 12px; margin-top: 2px;
+  border-radius: 3px; clip-path: var(--clip-bevel-sm);
+  border: 1px solid rgba(34, 229, 255, 0.36); border-left: 3px solid var(--cyan);
+  background: linear-gradient(110deg, rgba(16, 62, 92, 0.68), rgba(12, 24, 46, 0.88));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  color: #e6f7ff; font-size: 12.5px; font-weight: 800; letter-spacing: 0.03em;
+  cursor: pointer; flex-shrink: 0;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
 }
-.qcp-foot-btn:hover { color: var(--cyan); background: rgba(34, 229, 255, 0.08); }
-
-/* Bottom-Left: Quiet Whisper-Light Utility Bar */
-.hub-util-dock {
-  position: absolute; left: 0; bottom: 0; pointer-events: auto;
-  display: flex; align-items: center;
+.qcp-foot-btn:hover {
+  color: #fff; border-color: rgba(34, 229, 255, 0.82);
+  background: linear-gradient(110deg, rgba(22, 86, 124, 0.86), rgba(16, 36, 66, 0.94));
+  box-shadow: 0 4px 16px rgba(34, 229, 255, 0.24);
 }
-.hub-util-dock .hub-util-row { flex-wrap: nowrap; gap: 5px; }
-.hub-util-btn {
-  height: 32px; padding: 0 10px; border-radius: 6px;
-  background: rgba(10, 18, 36, 0.42);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-  color: rgba(205, 220, 240, 0.84); font-size: 12px; font-weight: 600;
-}
-.hub-util-btn:hover { border-color: rgba(34, 229, 255, 0.55); color: #fff; background: rgba(16, 36, 62, 0.65); }
 
 /* Bottom-Center: Strictly Centered Race Setup Pill ABOVE Strictly Dead-Center Launch CTA! */
 .hub-race-card {
@@ -5895,10 +5829,10 @@ body.garage-driving .app-shell-bar { display: none !important; }
 .hub-launch-btn .launch-text { font-size: 20px; font-weight: 800; letter-spacing: 0.1em; }
 .hub-launch-btn .launch-sub { display: none; }
 
-/* Right Column: Symmetric Always-Open Collapsible Blueprint & Track Quick-Selector */
+/* Bottom-Right Grounded Base (地基): Symmetric Always-Open Collapsible Blueprint & Track Quick-Selector */
 .hub-track-dock {
   position: absolute; right: 0; bottom: 0; top: 52px; z-index: 30; pointer-events: none;
-  display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-start; gap: 6px;
+  display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-end; gap: 6px;
 }
 .hub-track-dock > * { pointer-events: auto; }
 .hub-track-header-row {
@@ -6275,7 +6209,7 @@ body.garage-driving .app-shell-bar { display: none !important; }
 }
 
 .my-garage-right {
-  grid-column: 3;
+  grid-column: 3; align-self: end;
   pointer-events: auto;
   display: flex; flex-direction: column; gap: 12px;
   padding: 14px 16px; border-radius: 12px;
@@ -6348,7 +6282,7 @@ body.garage-driving .app-shell-bar { display: none !important; }
 .dealer-stage-spacer { pointer-events: none; }
 
 .dealership-overlay .dealer-spec-card {
-  width: 100% !important; max-height: 100%;
+  width: 100% !important; max-height: 100%; align-self: end;
   border-radius: 12px;
   background: rgba(8, 14, 29, 0.9);
   border: 1px solid rgba(255, 202, 85, 0.28);
@@ -6443,22 +6377,20 @@ body.garage-driving .app-shell-bar { display: none !important; }
   #menu-overlay.hub-menu-overlay {
     padding: calc(var(--shell-h) + env(safe-area-inset-top) + 8px) max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)) !important;
   }
-  .hub-top-left-stack { top: 0; bottom: 34px; gap: 4px; }
+  .hub-top-left-stack { top: 0; gap: 2px; }
+  .hub-car-dock { top: 76px; bottom: 0; gap: 4px; }
   .hub-car-eyebrow { font-size: 9.5px; }
   .hub-active-car-hero .hub-car-name { font-size: clamp(23px, 2.7vw, 29px); }
   .hub-active-car-hero .hub-car-meta { font-size: 11px; gap: 5px; }
   .hub-switch-car-btn { height: 25px; padding: 0 9px; font-size: 10.5px; gap: 4px; }
-  .hub-quick-car-popover { width: clamp(182px, 21vw, 210px); padding: 4px; gap: 3px; }
+  .hub-quick-car-popover { width: clamp(182px, 21vw, 210px); max-height: calc(100% - 29px); padding: 4px; gap: 3px; }
   .qcp-list { gap: 3px; }
   .qcp-row { padding: 3px 5px; gap: 5px; }
   .qcp-thumb { width: 40px; height: 24px; }
   .qcp-name { font-size: 11px; }
-  .qcp-foot-btn { padding: 4px 6px; font-size: 10.5px; }
+  .qcp-foot-btn { min-height: 29px; padding: 0 8px; font-size: 11px; gap: 4px; }
 
-  /* Symmetric Triad Mobile Landscape: Left Car List | Dead-Center Start | Right Track Blueprint & List */
-  .hub-util-dock .hub-util-row { gap: 4px; }
-  .hub-util-btn { height: 26px; padding: 0 7px; }
-
+  /* Grounded Symmetric Triad Mobile Landscape: Left Car Base | Dead-Center Start | Right Track Base */
   .hub-race-card { gap: 5px; }
   .hub-setup-pill { height: 24px; padding: 0 11px; gap: 5px; }
   .hub-setup-summary { font-size: 10.5px; }
@@ -6600,8 +6532,12 @@ body.garage-driving .app-shell-bar { display: none !important; }
     padding: calc(var(--shell-h) + env(safe-area-inset-top) + 8px) 12px max(12px, env(safe-area-inset-bottom)) 12px !important;
   }
   .hub-top-left-stack {
-    position: relative; top: auto; left: auto; bottom: auto; width: 100%; order: 1;
+    position: relative; top: auto; left: auto; width: 100%; order: 1;
     flex-direction: row; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .hub-car-dock {
+    position: relative; left: auto; bottom: auto; top: auto; width: 100%; order: 2;
+    flex-direction: row; align-items: center; justify-content: space-between;
   }
   .hub-car-eyebrow { display: none; }
   .hub-active-car-hero { flex: 1; min-width: 0; gap: 2px; padding: 0; }
@@ -6610,16 +6546,14 @@ body.garage-driving .app-shell-bar { display: none !important; }
   .hub-active-car-hero .hub-car-mastery, .hub-active-car-hero .hub-car-sep { display: none; }
   .hub-switch-car-btn { height: 30px; padding: 0 10px; font-size: 11.5px; flex-shrink: 0; }
   .hub-quick-car-popover {
-    position: absolute; bottom: calc(100% + 8px); right: 0; width: 240px; max-height: 250px; z-index: 50;
+    position: absolute; bottom: calc(100% + 8px); left: 0; width: 248px; max-height: 260px; z-index: 50;
   }
-  .hub-track-dock { position: static; top: auto; width: 100%; order: 2; align-items: stretch; }
+  .hub-track-dock { position: static; top: auto; bottom: auto; width: 100%; order: 3; align-items: stretch; }
   .hub-track-header-row { justify-content: space-between; width: 100%; }
   .hub-quick-track-panel { width: 100%; max-height: none; }
   .hub-quick-track-list { display: none; }
   .hub-track-art-inner { padding: 10px 12px; gap: 8px; }
   .hub-track-bp-float { width: 64px; height: 50px; }
-  .hub-util-dock { position: static; width: 100%; order: 3; justify-content: center; }
-  .hub-util-dock .hub-util-row { display: flex !important; flex-direction: row !important; justify-content: center; gap: 8px; }
   .hub-race-card { position: static; left: auto; transform: none; width: 100%; order: 4; }
   .hub-launch-btn { width: 100%; }
   .hub-body > .race-setup-sheet { position: fixed; left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); transform: none; width: auto; max-height: 68vh; overflow-y: auto; z-index: 75; }

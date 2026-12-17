@@ -146,6 +146,8 @@ export class GarageUI {
 
   private openState = false;
   private carMenuOpen = false;
+  private activeCamPreset: GarageCameraPreset = 'front34';
+  private camBarMenu: 'cam' | 'bg' | null = null;
   private toast = document.createElement('div');
   private toastTimer = 0;
   private activeMode: WorkshopMode = 'performance';
@@ -212,10 +214,14 @@ export class GarageUI {
     this.root.appendChild(this.toast);
 
     document.addEventListener('pointerdown', (e) => {
-      if (!this.carMenuOpen) return;
       const target = e.target as Node | null;
-      if (target && (this.carDropdownEl.contains(target) || this.carSwitchHostEl.contains(target))) return;
-      this.setCarMenuOpen(false);
+      if (this.carMenuOpen && !(target && (this.carDropdownEl.contains(target) || this.carSwitchHostEl.contains(target)))) {
+        this.setCarMenuOpen(false);
+      }
+      if (this.camBarMenu && !(target && this.camBarEl.contains(target))) {
+        this.camBarMenu = null;
+        this.renderCameraBar();
+      }
     });
 
     this.resetBtn.addEventListener('click', () => {
@@ -504,8 +510,9 @@ export class GarageUI {
         const firstCat = CATEGORIES.find((c) => c.mode === m.id);
         if (firstCat) {
           this.activeCategory = firstCat.id;
+          this.activeCamPreset = firstCat.cam;
           this.callbacks.onCameraPreset(firstCat.cam);
-          this.camBarEl.querySelector('#btn-garage-auto-spin')?.classList.toggle('active', this.callbacks.isAutoRotate());
+          this.renderCameraBar();
         }
         this.renderModes();
         this.renderCategoryRail();
@@ -534,8 +541,9 @@ export class GarageUI {
         this.bodyEl.scrollTop = 0;
         this.renderCategoryRail();
         this.renderBody();
+        this.activeCamPreset = cat.cam;
         this.callbacks.onCameraPreset(cat.cam);
-        this.camBarEl.querySelector('#btn-garage-auto-spin')?.classList.toggle('active', this.callbacks.isAutoRotate());
+        this.renderCameraBar();
       });
       this.catRailEl.appendChild(btn);
     }
@@ -929,8 +937,9 @@ export class GarageUI {
           this.renderBody();
           this.bodyEl.scrollTop = 0;
           this.catRailEl.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
-          this.callbacks.onCameraPreset(cat.cam);
-        this.camBarEl.querySelector('#btn-garage-auto-spin')?.classList.toggle('active', this.callbacks.isAutoRotate());
+          this.activeCamPreset = cat.cam;
+        this.callbacks.onCameraPreset(cat.cam);
+        this.renderCameraBar();
         });
         row.append(badge, link);
       }
@@ -963,37 +972,67 @@ export class GarageUI {
   }
 
   private renderCameraBar(): void {
-    const presets: { id: GarageCameraPreset; label: string }[] = [
-      { id: 'front34', label: t('garageCamFront') },
-      { id: 'rear34', label: t('garageCamRear') },
-      { id: 'side', label: t('garageCamSide') },
-      { id: 'low', label: t('garageCamLow') },
+    const cleanLbl = (s: string) => s.replace(/^[^\p{L}\p{N}]+/u, '').trim() || s;
+    const presets: { id: GarageCameraPreset; label: string; short: string }[] = [
+      { id: 'front34', label: t('garageCamFront'), short: t('cam_front34') },
+      { id: 'rear34', label: t('garageCamRear'), short: t('cam_rear34') },
+      { id: 'side', label: t('garageCamSide'), short: t('cam_side') },
+      { id: 'low', label: t('garageCamLow'), short: t('cam_low') },
     ];
+    const curBg = this.callbacks.getBackdrop();
+    const bgModes: { id: ShowroomBackdropMode; label: string; short: string }[] = [
+      { id: 'bay', label: cleanLbl(t('garageStageBay')), short: t('cam_bay') },
+      { id: 'dark', label: cleanLbl(t('garageStageDark')), short: t('cam_dark') },
+      { id: 'light', label: cleanLbl(t('garageStageLight')), short: t('cam_light') },
+      { id: 'track', label: cleanLbl(t('garageStageTrack')), short: t('cam_track') },
+    ];
+    const activeCam = presets.find((p) => p.id === this.activeCamPreset) ?? presets[0];
+    const activeBg = bgModes.find((b) => b.id === curBg) ?? bgModes[0];
     this.camBarEl.innerHTML = '';
 
-    const label = (btn: HTMLButtonElement, full: string, short: string) => {
-      btn.title = full;
-      btn.setAttribute('aria-label', full);
-      btn.innerHTML = '<span>' + full + '</span><span>' + short + '</span>';
-    };
-    for (const p of presets) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'garage-cam-btn';
-      label(btn, p.label, t(`cam_${p.id}`));
-      btn.addEventListener('click', () => {
-        this.callbacks.onCameraPreset(p.id);
-        this.renderCameraBar();
-      });
-      this.camBarEl.appendChild(btn);
+    // 1. Camera Angle Popover Trigger (Zero-Overflow Grouped Showroom Control)
+    const camWrap = document.createElement('div');
+    camWrap.className = 'gcb-drop-wrap';
+    const camTrigger = document.createElement('button');
+    camTrigger.type = 'button';
+    camTrigger.id = 'btn-garage-cam-menu';
+    camTrigger.className = `garage-cam-btn gcb-trigger ${this.camBarMenu === 'cam' ? 'active' : ''}`;
+    camTrigger.innerHTML = `${uiIcon('camera', 13)}<span class="gcb-lbl-full">${activeCam.label}</span><span class="gcb-lbl-short">${activeCam.short}</span>${uiIcon('chevronDown', 11, 'gcb-caret')}`;
+    camTrigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.camBarMenu = this.camBarMenu === 'cam' ? null : 'cam';
+      this.renderCameraBar();
+    });
+    camWrap.appendChild(camTrigger);
+    if (this.camBarMenu === 'cam') {
+      const pop = document.createElement('div');
+      pop.className = 'gcb-popover';
+      for (const p of presets) {
+        const opt = document.createElement('button');
+        opt.type = 'button';
+        opt.className = `gcb-pop-opt ${this.activeCamPreset === p.id ? 'active' : ''}`;
+        opt.innerHTML = `<span>${p.label}</span>${this.activeCamPreset === p.id ? uiIcon('check', 12) : ''}`;
+        opt.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.activeCamPreset = p.id;
+          this.camBarMenu = null;
+          this.callbacks.onCameraPreset(p.id);
+          this.renderCameraBar();
+        });
+        pop.appendChild(opt);
+      }
+      camWrap.appendChild(pop);
     }
+    this.camBarEl.appendChild(camWrap);
 
+    // 2. Direct 1-Tap Showroom Actions: Auto Spin / Wheel Spin / Rev Engine
     const spinBtn = document.createElement('button');
     spinBtn.type = 'button';
     spinBtn.id = 'btn-garage-auto-spin';
     spinBtn.className = `garage-cam-btn ${this.callbacks.isAutoRotate() ? 'active' : ''}`;
-    label(spinBtn, t('garageAutoSpin'), t('cam_spin'));
+    spinBtn.innerHTML = `${uiIcon('reset', 13)}<span class="gcb-lbl-full">${cleanLbl(t('garageAutoSpin'))}</span><span class="gcb-lbl-short">${t('cam_spin')}</span>`;
     spinBtn.addEventListener('click', () => {
+      this.camBarMenu = null;
       const on = this.callbacks.onToggleAutoRotate();
       spinBtn.classList.toggle('active', on);
     });
@@ -1004,40 +1043,61 @@ export class GarageUI {
     wheelBtn.id = 'btn-garage-wheel-spin';
     const wheelsSpinning = this.callbacks.isWheelSpinEnabled();
     wheelBtn.className = `garage-cam-btn ${wheelsSpinning ? 'active' : ''}`;
-    label(wheelBtn, wheelsSpinning ? t('garageWheelSpinOn') : t('garageWheelSpinOff'), t('cam_wheel'));
+    const wheelLbl = cleanLbl(wheelsSpinning ? t('garageWheelSpinOn') : t('garageWheelSpinOff'));
+    wheelBtn.innerHTML = `${uiIcon('wheel', 13)}<span class="gcb-lbl-full">${wheelLbl}</span><span class="gcb-lbl-short">${t('cam_wheel')}</span>`;
     wheelBtn.addEventListener('click', () => {
+      this.camBarMenu = null;
       const on = this.callbacks.onToggleWheelSpin();
       wheelBtn.classList.toggle('active', on);
-      label(wheelBtn, on ? t('garageWheelSpinOn') : t('garageWheelSpinOff'), t('cam_wheel'));
+      const nextLbl = cleanLbl(on ? t('garageWheelSpinOn') : t('garageWheelSpinOff'));
+      wheelBtn.innerHTML = `${uiIcon('wheel', 13)}<span class="gcb-lbl-full">${nextLbl}</span><span class="gcb-lbl-short">${t('cam_wheel')}</span>`;
     });
     this.camBarEl.appendChild(wheelBtn);
 
     const revBtn = document.createElement('button');
     revBtn.type = 'button';
     revBtn.className = 'garage-cam-btn rev';
-    label(revBtn, t('garageRevEngine'), t('cam_rev'));
-    revBtn.addEventListener('click', () => this.callbacks.onRevPreview());
+    revBtn.innerHTML = `${uiIcon('flame', 13)}<span class="gcb-lbl-full">${cleanLbl(t('garageRevEngine'))}</span><span class="gcb-lbl-short">${t('cam_rev')}</span>`;
+    revBtn.addEventListener('click', () => {
+      this.camBarMenu = null;
+      this.callbacks.onRevPreview();
+    });
     this.camBarEl.appendChild(revBtn);
 
-    const curBg = this.callbacks.getBackdrop();
-    const bgModes: { id: ShowroomBackdropMode; label: string }[] = [
-      { id: 'bay', label: t('garageStageBay') },
-      { id: 'dark', label: t('garageStageDark') },
-      { id: 'light', label: t('garageStageLight') },
-      { id: 'track', label: t('garageStageTrack') },
-    ];
-    for (const bg of bgModes) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `garage-cam-btn ${curBg === bg.id ? 'active' : ''}`;
-      btn.dataset.garageBg = bg.id;
-      label(btn, bg.label, t(`cam_${bg.id}`));
-      btn.addEventListener('click', () => {
-        this.callbacks.onBackdropChange(bg.id);
-        this.renderCameraBar();
-      });
-      this.camBarEl.appendChild(btn);
+    // 3. Studio Backdrop Popover Trigger
+    const bgWrap = document.createElement('div');
+    bgWrap.className = 'gcb-drop-wrap';
+    const bgTrigger = document.createElement('button');
+    bgTrigger.type = 'button';
+    bgTrigger.id = 'btn-garage-bg-menu';
+    bgTrigger.className = `garage-cam-btn gcb-trigger ${this.camBarMenu === 'bg' ? 'active' : ''}`;
+    bgTrigger.innerHTML = `${uiIcon('sun', 13)}<span class="gcb-lbl-full">${activeBg.label}</span><span class="gcb-lbl-short">${activeBg.short}</span>${uiIcon('chevronDown', 11, 'gcb-caret')}`;
+    bgTrigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.camBarMenu = this.camBarMenu === 'bg' ? null : 'bg';
+      this.renderCameraBar();
+    });
+    bgWrap.appendChild(bgTrigger);
+    if (this.camBarMenu === 'bg') {
+      const pop = document.createElement('div');
+      pop.className = 'gcb-popover align-right';
+      for (const bg of bgModes) {
+        const opt = document.createElement('button');
+        opt.type = 'button';
+        opt.className = `gcb-pop-opt ${curBg === bg.id ? 'active' : ''}`;
+        opt.dataset.garageBg = bg.id;
+        opt.innerHTML = `<span>${bg.label}</span>${curBg === bg.id ? uiIcon('check', 12) : ''}`;
+        opt.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.camBarMenu = null;
+          this.callbacks.onBackdropChange(bg.id);
+          this.renderCameraBar();
+        });
+        pop.appendChild(opt);
+      }
+      bgWrap.appendChild(pop);
     }
+    this.camBarEl.appendChild(bgWrap);
   }
 
   private makeSection(title: string): HTMLElement {

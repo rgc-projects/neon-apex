@@ -16,6 +16,7 @@ import type { HudLayoutId } from '../settings/TouchHudLayout';
 import { CameraMode } from '../types';
 
 import { closeSaveTab, renderSaveTab } from './components/SaveTab';
+import { nativeBridge } from '../platform/NativeBridge';
 
 export type SettingsTab = 'graphics' | 'controls' | 'audio' | 'language' | 'save';
 
@@ -25,6 +26,9 @@ export interface SettingsUICallbacks {
   onMuteToggle: (muted: boolean) => void;
   getMuted: () => boolean;
   onOpenHudLayoutEditor?: (slot?: HudLayoutId) => void;
+  onOpenControlsGuide?: () => void;
+  onToggleFullscreen?: () => void;
+  isFullscreen?: () => boolean;
   onNotify?: (msg: string) => void;
   onAnyInteract?: () => void;
 }
@@ -300,6 +304,17 @@ export class SettingsUI {
           </div>
           ${this.switchHtml('sw-show-fps', g.showFps)}
         </div>
+        ${
+          !nativeBridge.isNative && document.fullscreenEnabled && this.callbacks.onToggleFullscreen
+            ? `<div class="set-row set-row-inline">
+          <div class="set-row-info">
+            <span class="set-row-title">${t('btnFullscreen')}</span>
+            <span class="set-row-desc">${t('btnFullscreenTitle')}</span>
+          </div>
+          ${this.switchHtml('sw-web-fullscreen', Boolean(this.callbacks.isFullscreen?.()))}
+        </div>`
+            : ''
+        }
       </div>
     `;
 
@@ -336,6 +351,13 @@ export class SettingsUI {
     this.bodyEl.querySelector('#sw-show-fps')?.addEventListener('click', () => {
       this.callbacks.onAnyInteract?.();
       settingsManager.updateGraphics({ showFps: !settingsManager.settings.graphics.showFps });
+    });
+    this.bodyEl.querySelector('#sw-web-fullscreen')?.addEventListener('click', () => {
+      this.callbacks.onAnyInteract?.();
+      this.callbacks.onToggleFullscreen?.();
+      window.setTimeout(() => {
+        if (this.isOpen() && this.activeTab === 'graphics') this.renderGraphicsTab();
+      }, 120);
     });
   }
 
@@ -495,6 +517,17 @@ export class SettingsUI {
           </div>
           <input id="sl-opacity" class="set-range" type="range" min="45" max="100" step="5" value="${Math.round(c.buttonOpacity * 100)}" />
         </div>
+
+        ${
+          this.callbacks.onOpenControlsGuide
+            ? `<div class="set-row set-row-inline">
+          <div class="set-row-info">
+            <span class="set-row-title">${t('btnControlsTitle')}</span>
+          </div>
+          <button type="button" id="btn-settings-guide" class="set-auto-btn">${t('btnControls')}</button>
+        </div>`
+            : ''
+        }
       </div>
     `;
 
@@ -515,6 +548,11 @@ export class SettingsUI {
       this.callbacks.onAnyInteract?.();
       this.close();
       this.callbacks.onOpenHudLayoutEditor?.();
+    });
+    this.bodyEl.querySelector('#btn-settings-guide')?.addEventListener('click', () => {
+      this.callbacks.onAnyInteract?.();
+      this.close();
+      this.callbacks.onOpenControlsGuide?.();
     });
     this.bindSeg('hudLayoutPreset', (v) => {
       const id = v as HudLayoutId;

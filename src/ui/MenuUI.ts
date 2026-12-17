@@ -107,11 +107,7 @@ export class MenuUI {
   private readonly showcaseTrackName = document.getElementById('showcase-track-name')!;
   private readonly rewardMulPillEl = document.getElementById('menu-reward-mul-pill');
   private readonly launchSubEl = document.getElementById('launch-sub')!;
-  private readonly langBtn = document.getElementById('btn-menu-lang')!;
   private readonly settingsBtn = document.getElementById('btn-menu-settings');
-  private readonly fullscreenBtn = document.getElementById('btn-menu-fullscreen')!;
-  private readonly audioBtn = document.getElementById('btn-menu-audio')!;
-  private readonly touchBtn = document.getElementById('btn-menu-touch')!;
   private readonly driftNitroBtn = document.getElementById('btn-menu-drift-nitro')!;
   private readonly driftNitroStateEl = document.getElementById('drift-nitro-state')!;
   private readonly overdriveBtn = document.getElementById('btn-menu-overdrive')!;
@@ -122,7 +118,6 @@ export class MenuUI {
   private readonly modsPopover = document.getElementById('race-mods-popover');
   private readonly modsCloseBtn = document.getElementById('btn-close-mods');
   private readonly modsCountEl = document.getElementById('mods-active-count');
-  private readonly controlsBtn = document.getElementById('btn-menu-controls')!;
   private readonly controlsModal = document.getElementById('controls-modal')!;
   private readonly closeControlsBtn = document.getElementById('btn-close-controls')!;
   private readonly startBtn = document.getElementById('btn-start-race')!;
@@ -475,7 +470,6 @@ export class MenuUI {
     });
 
     // Header actions & race switches
-    this.langBtn.addEventListener('click', () => this.callbacks.onToggleLang());
     this.settingsBtn?.addEventListener('click', () => this.callbacks.onOpenSettings());
     this.startBtn.addEventListener('click', () => {
       const car = CAR_SPECS[this.selectedCar];
@@ -492,15 +486,6 @@ export class MenuUI {
         return;
       }
       this.callbacks.onStartRace();
-    });
-    this.fullscreenBtn.addEventListener('click', () => this.callbacks.onToggleFullscreen());
-    this.audioBtn.addEventListener('click', () => {
-      const muted = this.callbacks.onToggleAudio();
-      this.setMuted(muted);
-    });
-    this.touchBtn.addEventListener('click', () => {
-      const on = this.callbacks.onToggleTouch();
-      this.setTouchEnabled(on);
     });
     this.driftNitroBtn.addEventListener('click', () => {
       const on = this.callbacks.onToggleDriftNitro();
@@ -528,10 +513,6 @@ export class MenuUI {
       if (!target) return;
       if (this.modsPopover.contains(target) || this.modsTriggerBtn?.contains(target)) return;
       this.setModsPopoverOpen(false);
-    });
-    this.controlsBtn.addEventListener('click', () => {
-      this.setModsPopoverOpen(false);
-      this.controlsModal.classList.remove('hidden');
     });
     this.closeControlsBtn.addEventListener('click', () => {
       this.controlsModal.classList.add('hidden');
@@ -677,11 +658,6 @@ export class MenuUI {
     const setIco = (el: Element | null | undefined, name: Parameters<typeof uiIcon>[0], size = 14) => {
       if (el) el.innerHTML = uiIcon(name, size);
     };
-    setIco(this.controlsBtn.querySelector('.icon'), 'keyboard', 14);
-    setIco(this.langBtn.querySelector('.icon'), 'globe', 14);
-    setIco(this.touchBtn.querySelector('.icon'), 'touch', 14);
-    setIco(this.fullscreenBtn.querySelector('.icon'), 'fullscreen', 14);
-    setIco(this.audioBtn.querySelector('.icon'), 'volume', 14);
     setIco(this.hubSetupIcoEl, 'sliders', 15);
     setIco(document.getElementById('ico-hub-switch-car'), 'swap', 13);
     setIco(document.getElementById('ico-hub-switch-caret'), 'chevronDown', 12);
@@ -721,6 +697,11 @@ export class MenuUI {
     this.closeCatalog(false);
     this.achievementsModal.close();
     this.setGarageDrawerOpen(true, true);
+  }
+
+  public openControlsGuide(): void {
+    this.setModsPopoverOpen(false);
+    this.controlsModal.classList.remove('hidden');
   }
 
   public openAchievements(): void {
@@ -830,7 +811,7 @@ export class MenuUI {
     this.quickCarPopoverEl.innerHTML = `
       <div class="qcp-list">${itemsHtml}</div>
       <button type="button" class="qcp-foot-btn" id="btn-qcp-open-garage">
-        <span>${t('hubDrawerTitle')}</span> ${uiIcon('chevronRight', 12)}
+        ${uiIcon('garage', 13)} <span>${t('hubDrawerTitle')}</span> ${uiIcon('chevronRight', 13)}
       </button>
     `;
     this.quickCarPopoverEl.querySelectorAll<HTMLButtonElement>('.qcp-row').forEach((btn) => {
@@ -1204,22 +1185,14 @@ export class MenuUI {
 
   public setMuted(muted: boolean): void {
     this.currentMuted = muted;
-    this.audioBtn.querySelector('.icon')!.innerHTML = uiIcon(muted ? 'volumeMute' : 'volume', 14);
-    this.audioBtn.querySelector('.label')!.textContent = muted ? t('btnAudioOff') : t('btnAudioOn');
-    this.audioBtn.classList.toggle('muted', muted);
   }
 
   public setTouchEnabled(enabled: boolean): void {
     this.currentTouch = enabled;
-    this.touchBtn.querySelector('.label')!.textContent = enabled ? t('btnTouchOn') : t('btnTouchOff');
-    this.touchBtn.classList.toggle('active-toggle', enabled);
   }
 
   public setFullscreen(isFull: boolean): void {
     this.currentFullscreen = isFull;
-    this.fullscreenBtn.querySelector('.icon')!.innerHTML = uiIcon('fullscreen', 14);
-    this.fullscreenBtn.querySelector('.label')!.textContent = isFull ? t('btnExitFullscreen') : t('btnFullscreen');
-    this.fullscreenBtn.classList.toggle('active-toggle', isFull);
   }
 
   public setDriftNitroEnabled(enabled: boolean): void {
@@ -1502,9 +1475,9 @@ export class MenuUI {
       this.heroBiomeTagEl.style.setProperty('--biome-accent', tr.accentColorHex);
     }
     if (this.hubAllTracksTxtEl) {
-      const fullTxt = i18n.isZh ? `切换全部 ${this.routeMetas.length} 条赛道` : `All ${this.routeMetas.length} Circuits`;
+      const fullTxt = i18n.isZh ? `全部 ${this.routeMetas.length} 条赛道` : `All ${this.routeMetas.length} Circuits`;
       const shortTxt = i18n.isZh ? `全部 ${this.routeMetas.length} 赛道` : `${this.routeMetas.length} Tracks`;
-      this.hubAllTracksTxtEl.innerHTML = `<span class="cta-full">${fullTxt}</span><span class="cta-short">${shortTxt}</span> ${uiIcon('chevronRight', 12)}`;
+      this.hubAllTracksTxtEl.innerHTML = `${uiIcon('map', 13)} <span class="cta-full">${fullTxt}</span><span class="cta-short">${shortTxt}</span> ${uiIcon('chevronRight', 13)}`;
     }
 
     if (this.heroSvgEl) {

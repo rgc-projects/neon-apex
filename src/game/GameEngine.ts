@@ -382,6 +382,13 @@ export class GameEngine {
       onOpenHudLayoutEditor: (slot) => {
         this.hudLayoutEditor.open(slot);
       },
+      onOpenControlsGuide: () => {
+        this.menuUI.openControlsGuide();
+      },
+      onToggleFullscreen: () => {
+        void this.touchControls.toggleFullscreen();
+      },
+      isFullscreen: () => Boolean(document.fullscreenElement),
       onNotify: (msg) => this.hud.pushCallout(msg, 'cyan'),
     });
 
@@ -2450,7 +2457,7 @@ export class GameEngine {
         ? Math.min(1.42, Math.max(1.12, (width * 0.62) / gapW))
         : Math.min(1.22, Math.max(1.02, (width * 0.58) / gapW));
       this.cameraController.setShowroomZoomFactor(zoomFactor);
-      cam.setViewOffset(width, height, centerShiftX, height <= 540 ? 10 : 12, width, height);
+      cam.setViewOffset(width, height, centerShiftX, height <= 540 ? 12 : 14, width, height);
     } else if (dealerOpen || myGarageOpen) {
       // Side-Split Showroom (My Garage / Dealership): center car cleanly inside open gap with responsive zoom-out!
       const leftSel = dealerOpen ? '.dealer-left-rail' : '.my-garage-left';
@@ -2465,7 +2472,7 @@ export class GameEngine {
         ? Math.min(1.38, Math.max(1.16, (width * 0.68) / gapW))
         : Math.min(1.12, Math.max(1.0, (width * 0.62) / gapW));
       this.cameraController.setShowroomZoomFactor(zoomFactor);
-      cam.setViewOffset(width, height, centerShiftX, height <= 540 ? -4 : -8, width, height);
+      cam.setViewOffset(width, height, centerShiftX, height <= 540 ? 8 : 10, width, height);
     } else {
       // Lobby: adapt cleanly when Left Car List & Right Track Panel are open vs collapsed,
       // AND nudge vertical framing slightly up so the full glowing turntable sits cleanly ABOVE Launch CTA!
