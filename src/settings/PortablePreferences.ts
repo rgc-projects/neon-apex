@@ -37,11 +37,9 @@ export function bindPortablePreferences(repo: ProfileRepository) {
       if (value === 'tilt' && typeof DeviceOrientationEvent === 'undefined') value = 'joystick';
       if (value !== previous[key]) Object.assign(controls, { [key]: value });
     }
-    if (snap.hudLayouts) {
-      const nextHud = extractHudLayoutConfig(repo);
-      if (!same(nextHud, previous.hudLayout)) {
-        controls.hudLayout = nextHud;
-      }
+    const nextHud = extractHudLayoutConfig(repo);
+    if (!same(nextHud, previous.hudLayout)) {
+      controls.hudLayout = nextHud;
     }
     applying = true;
     try {

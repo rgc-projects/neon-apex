@@ -12,7 +12,7 @@ import {
   SteeringAssistMode,
   SteerMode,
 } from '../settings/SettingsManager';
-import type { HudLayoutId } from '../settings/TouchHudLayout';
+import { escapeHtml, type HudLayoutId } from '../settings/TouchHudLayout';
 import { CameraMode } from '../types';
 
 import { closeSaveTab, renderSaveTab } from './components/SaveTab';
@@ -506,7 +506,7 @@ export class SettingsUI {
             )
               .map(
                 (o) =>
-                  `<button type="button" class="seg-btn ${(c.hudLayout?.activeId ?? 'classic') === o.value ? 'active' : ''}" data-val="${o.value}">${o.label}</button>`
+                  `<button type="button" class="seg-btn ${(c.hudLayout?.activeId ?? 'classic') === o.value ? 'active' : ''}" data-val="${o.value}">${escapeHtml(o.label)}</button>`
               )
               .join('')}
           </div>

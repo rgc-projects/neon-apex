@@ -205,6 +205,40 @@ export function drawDistanceToFar(mode: DrawDistanceMode): number {
 type SettingsChangeSection = 'graphics' | 'controls' | 'audio' | 'all';
 type SettingsListener = (settings: GameSettings, section: SettingsChangeSection) => void;
 
+const VALID_STEER_MODES: readonly SteerMode[] = ['joystick', 'buttons', 'tilt'];
+const VALID_ASSIST_MODES: readonly SteeringAssistMode[] = ['standard', 'sport', 'manual'];
+const VALID_AI_DIFFS: readonly AIDifficulty[] = ['rookie', 'pro', 'expert', 'apex'];
+const VALID_CAMS: readonly CameraMode[] = ['CHASE', 'HOOD'];
+
+function clampNum(raw: unknown, min: number, max: number, fallback: number): number {
+  const n = typeof raw === 'number' ? raw : Number(raw);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
+
+export function normalizeControlSettings(
+  raw: Partial<ControlSettings> | undefined,
+  fallback: ControlSettings
+): ControlSettings {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  return {
+    steerMode: VALID_STEER_MODES.includes(src.steerMode as SteerMode) ? (src.steerMode as SteerMode) : fallback.steerMode,
+    steeringAssist: VALID_ASSIST_MODES.includes(src.steeringAssist as SteeringAssistMode)
+      ? (src.steeringAssist as SteeringAssistMode)
+      : fallback.steeringAssist,
+    speedAssist: typeof src.speedAssist === 'boolean' ? src.speedAssist : fallback.speedAssist,
+    autoThrottle: typeof src.autoThrottle === 'boolean' ? src.autoThrottle : fallback.autoThrottle,
+    steerSensitivity: clampNum(src.steerSensitivity, 0.7, 1.4, fallback.steerSensitivity),
+    buttonScale: clampNum(src.buttonScale, 0.8, 1.25, fallback.buttonScale),
+    buttonOpacity: clampNum(src.buttonOpacity, 0.45, 1.0, fallback.buttonOpacity),
+    edgeInsetPx: Math.round(clampNum(src.edgeInsetPx, HUD_MIN_EDGE_INSET, HUD_MAX_EDGE_INSET, fallback.edgeInsetPx)),
+    haptics: typeof src.haptics === 'boolean' ? src.haptics : fallback.haptics,
+    defaultCamera: VALID_CAMS.includes(src.defaultCamera as CameraMode) ? (src.defaultCamera as CameraMode) : fallback.defaultCamera,
+    aiDifficulty: VALID_AI_DIFFS.includes(src.aiDifficulty as AIDifficulty) ? (src.aiDifficulty as AIDifficulty) : fallback.aiDifficulty,
+    showGhost: typeof src.showGhost === 'boolean' ? src.showGhost : fallback.showGhost,
+    hudLayout: normalizeHudLayoutConfig(src.hudLayout ?? fallback.hudLayout),
+  };
+}
+
 export class SettingsManager {
   private data: GameSettings;
   private readonly listeners = new Set<SettingsListener>();
@@ -233,12 +267,7 @@ export class SettingsManager {
             graphics: isMobileDevice()
               ? { ...def.graphics, brightness: migratedBrightness, showFps: migratedShowFps }
               : { ...def.graphics, ...(legacy.graphics ?? {}), brightness: migratedBrightness },
-            controls: {
-              ...def.controls,
-              ...(legacy.controls ?? {}),
-              showGhost: legacy.controls?.showGhost ?? true,
-              hudLayout: normalizeHudLayoutConfig(legacy.controls?.hudLayout),
-            },
+            controls: normalizeControlSettings(legacy.controls, def.controls),
             audio: { ...def.audio, ...(legacy.audio ?? {}) },
           };
         }
@@ -252,15 +281,7 @@ export class SettingsManager {
         : 1.0;
       return {
         graphics: mergedGraphics,
-        controls: {
-          ...def.controls,
-          ...(parsed.controls ?? {}),
-          edgeInsetPx: Number.isFinite(Number(parsed.controls?.edgeInsetPx))
-            ? Math.max(HUD_MIN_EDGE_INSET, Math.min(HUD_MAX_EDGE_INSET, Math.round(Number(parsed.controls?.edgeInsetPx))))
-            : def.controls.edgeInsetPx,
-          showGhost: parsed.controls?.showGhost ?? true,
-          hudLayout: normalizeHudLayoutConfig(parsed.controls?.hudLayout),
-        },
+        controls: normalizeControlSettings(parsed.controls, def.controls),
         audio: { ...def.audio, ...(parsed.audio ?? {}) },
       };
     } catch {
@@ -314,11 +335,7 @@ export class SettingsManager {
   }
 
   public updateControls(patch: Partial<ControlSettings>): void {
-    const nextControls: ControlSettings = { ...this.data.controls, ...patch };
-    if (patch.hudLayout !== undefined) {
-      nextControls.hudLayout = normalizeHudLayoutConfig(patch.hudLayout);
-    }
-    this.data.controls = nextControls;
+    this.data.controls = normalizeControlSettings({ ...this.data.controls, ...patch }, this.data.controls);
     this.emit('controls');
   }
 

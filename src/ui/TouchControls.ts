@@ -3,11 +3,13 @@ import { nativeBridge } from '../platform/NativeBridge';
 import { ControlSettings, settingsManager, SteerMode } from '../settings/SettingsManager';
 import {
   createDefaultHudLayoutConfig,
+  getVisibleControlIds,
   HudLayoutConfig,
   HudLayoutProfile,
   placementToRect,
   readViewportMetrics,
   resolveActiveHudLayout,
+  resolveLayoutRects,
 } from '../settings/TouchHudLayout';
 import { InputState, RacerHUDTelemetry } from '../types';
 import { clamp } from '../utils/math';
@@ -343,10 +345,17 @@ export class TouchControls {
 
     const vp = readViewportMetrics(this.activeEdgeInsetPx);
     const opacityRatio = clamp(this.activeGlobalOpacity / 0.92, 0.5, 1.15);
+    const measuredTopTools = this.hudRightTools
+      ? { width: this.hudRightTools.offsetWidth || 136, height: this.hudRightTools.offsetHeight || 32 }
+      : undefined;
+    const visibleIds = getVisibleControlIds(this.steerMode, this.autoThrottle);
+    const resolvedMap = new Map(
+      resolveLayoutRects(profile, visibleIds, vp, this.activeGlobalScale, measuredTopTools).map((r) => [r.id, r])
+    );
 
     const applyActionBtn = (key: RightActionKey, el: HTMLElement) => {
       const p = profile.controls[key];
-      const rect = placementToRect(key, p, vp, this.activeGlobalScale);
+      const rect = resolvedMap.get(key) ?? placementToRect(key, p, vp, this.activeGlobalScale);
       el.style.left = `${rect.left}px`;
       el.style.top = `${rect.top}px`;
       el.style.width = `${rect.width}px`;
@@ -363,7 +372,7 @@ export class TouchControls {
 
     // Left steering buttons (with user-tuned gap)
     const steerP = profile.controls.steerButtons;
-    const steerRect = placementToRect('steerButtons', steerP, vp, this.activeGlobalScale);
+    const steerRect = resolvedMap.get('steerButtons') ?? placementToRect('steerButtons', steerP, vp, this.activeGlobalScale);
     const scaledGap = Math.max(4, Math.round((steerP.gapPx ?? 14) * steerP.scale * this.activeGlobalScale));
     const singleW = Math.max(48, Math.floor((steerRect.width - scaledGap) / 2));
     this.steerButtonsWrap.style.left = `${steerRect.left}px`;
@@ -380,7 +389,7 @@ export class TouchControls {
 
     // Left joystick / tilt-drift pad: size touch zone generously around placed joystick without colliding with top-left Claw buttons
     const joyP = profile.controls.joystick;
-    const joyRect = placementToRect('joystick', joyP, vp, this.activeGlobalScale);
+    const joyRect = resolvedMap.get('joystick') ?? placementToRect('joystick', joyP, vp, this.activeGlobalScale);
     const zonePad = Math.max(32, joyP.hitPad + 24);
     const zoneLeft = Math.max(0, joyRect.left - zonePad);
     const zoneTop = Math.max(0, joyRect.top - zonePad);
@@ -399,11 +408,7 @@ export class TouchControls {
     // Top quick tools bar (pause is always kept accessible and right-anchored to prevent clipping)
     if (this.hudRightTools) {
       const topP = profile.controls.topTools;
-      const measured = {
-        width: this.hudRightTools.offsetWidth || 136,
-        height: this.hudRightTools.offsetHeight || 32,
-      };
-      const topRect = placementToRect('topTools', topP, vp, 1, measured);
+      const topRect = resolvedMap.get('topTools') ?? placementToRect('topTools', topP, vp, 1, measuredTopTools);
       this.hudRightTools.classList.add('custom-placed');
       if (topP.anchor === 'TR' || topP.anchor === 'BR') {
         this.hudRightTools.style.left = 'auto';

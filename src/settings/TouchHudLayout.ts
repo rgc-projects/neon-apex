@@ -117,6 +117,16 @@ export function sanitizeSlotName(name: string, fallback: string): string {
   return cleaned || fallback;
 }
 
+/** Escape untrusted text (e.g. imported HUD slot names) before interpolating into innerHTML templates. */
+export function escapeHtml(text: string): string {
+  return String(text ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
 export function clonePlacement(p: HudControlPlacement): HudControlPlacement {
   return p.gapPx !== undefined ? { ...p } : { anchor: p.anchor, u: p.u, v: p.v, scale: p.scale, opacity: p.opacity, hitPad: p.hitPad };
 }
@@ -363,7 +373,15 @@ export function getControlRenderedSize(
   measuredTopTools?: { width: number; height: number }
 ): { width: number; height: number } {
   const base = getControlBaseSize(id, vp, placement.gapPx ?? 14, measuredTopTools);
-  const s = clamp(placement.scale * (id === 'topTools' ? 1 : globalScale), 0.65, 1.55);
+  const availW = Math.max(220, vp.width - vp.safeLeft - vp.safeRight - 2 * HUD_SAFE_EDGE_MARGIN);
+  const availH = Math.max(200, vp.height - vp.safeTop - vp.safeBottom - 2 * HUD_SAFE_EDGE_MARGIN);
+  const tightFit =
+    id === 'topTools'
+      ? 1
+      : availW < 640 || availH < 340
+        ? clamp(Math.min(availW / 680, availH / 360), 0.62, 1)
+        : 1;
+  const s = clamp(placement.scale * (id === 'topTools' ? 1 : globalScale) * tightFit, 0.62, 1.55);
   const minDim = id === 'topTools' ? 30 : HUD_MIN_TOUCH_TARGET;
   const width = Math.max(minDim, Math.round(base.width * s));
   const height = Math.max(minDim, Math.round(base.height * s));
@@ -486,6 +504,124 @@ export function detectControlOverlaps(
     }
   }
   return conflicts;
+}
+
+/**
+ * Compute overlap-free layout rectangles across ALL aspect ratios (including small 16:9 640x360,
+ * 125% global scale, large edgeInsetPx, L/R mirror, and 390x844 portrait).
+ * Respects safe-area bounds and >= 48x48px touch targets strictly.
+ */
+export function resolveLayoutRects(
+  profile: HudLayoutProfile,
+  visibleIds: readonly HudControlId[],
+  vp: ViewportMetrics,
+  globalScale = 1,
+  measuredTopTools?: { width: number; height: number }
+): ComputedControlRect[] {
+  const isPortrait = vp.height > vp.width;
+  const minLeft = vp.safeLeft + HUD_SAFE_EDGE_MARGIN;
+  const maxRight = Math.max(minLeft + HUD_MIN_TOUCH_TARGET, vp.width - vp.safeRight - HUD_SAFE_EDGE_MARGIN);
+  const minTop = vp.safeTop + HUD_SAFE_EDGE_MARGIN;
+  const maxBottom = Math.max(minTop + HUD_MIN_TOUCH_TARGET, vp.height - vp.safeBottom - HUD_SAFE_EDGE_MARGIN);
+  const gap = HUD_MIN_SEPARATION_PX + 2;
+
+  const rects = visibleIds.map((id) =>
+    placementToRect(id, profile.controls[id], vp, globalScale, id === 'topTools' ? measuredTopTools : undefined)
+  );
+  const byId = new Map<HudControlId, ComputedControlRect>(rects.map((r) => [r.id, r]));
+
+  const clampRect = (r: ComputedControlRect) => {
+    r.left = Math.round(clamp(r.left, minLeft, Math.max(minLeft, maxRight - r.width)));
+    r.top = Math.round(clamp(r.top, minTop, Math.max(minTop, maxBottom - r.height)));
+    r.cx = r.left + r.width * 0.5;
+    r.cy = r.top + r.height * 0.5;
+  };
+
+  // On narrow Portrait screens, arrange right-hand action buttons in a clean vertical column above Drift
+  // so steering (left) and actions (right) NEVER collide horizontally.
+  if (isPortrait) {
+    const steer = byId.get('steerButtons') ?? byId.get('joystick');
+    const drift = byId.get('drift');
+    const mirrored = Boolean(steer && steer.placement.anchor === 'BR');
+    const actionIds: HudControlId[] = ['drift', 'nitro', 'brake', 'gas'];
+    const actions = actionIds.map((id) => byId.get(id)).filter((r): r is ComputedControlRect => Boolean(r));
+    if (steer && actions.length > 0) {
+      const steerTargetLeft = mirrored ? maxRight - steer.width : minLeft;
+      steer.left = steerTargetLeft;
+      steer.top = maxBottom - steer.height - 6;
+      clampRect(steer);
+
+      let cursorBottom = maxBottom - 6;
+      for (const act of actions) {
+        act.left = mirrored ? minLeft : maxRight - act.width;
+        act.top = cursorBottom - act.height;
+        clampRect(act);
+        cursorBottom = act.top - gap;
+      }
+      if (drift) clampRect(drift);
+    }
+  }
+
+  // Deterministic iterative separation solver for extreme landscape scales/insets (e.g. 640x360 @ 125% + inset 56px)
+  const priority: Record<HudControlId, number> = {
+    topTools: 10,
+    steerButtons: 9,
+    joystick: 9,
+    drift: 8,
+    gas: 7,
+    nitro: 6,
+    brake: 5,
+  };
+
+  for (let pass = 0; pass < 16; pass++) {
+    const conflicts = detectControlOverlaps(rects, HUD_MIN_SEPARATION_PX);
+    if (conflicts.length === 0) break;
+    for (const [idA, idB] of conflicts) {
+      const a = byId.get(idA)!;
+      const b = byId.get(idB)!;
+      // Move the lower-priority control cleanly out of the higher-priority control's bounding box
+      const [fixed, mover] = priority[a.id] >= priority[b.id] ? [a, b] : [b, a];
+      const oxLeft = fixed.left - (mover.left + mover.width + gap);
+      const oxRight = fixed.left + fixed.width + gap - mover.left;
+      const oyUp = fixed.top - (mover.top + mover.height + gap);
+      const oyDown = fixed.top + fixed.height + gap - mover.top;
+
+      // Evaluate orthogonal + diagonal escape positions against ALL sibling controls
+      const candidates: Array<{ left: number; top: number }> = [
+        { left: mover.left, top: mover.top + oyUp },
+        { left: mover.left + oxLeft, top: mover.top },
+        { left: mover.left + oxRight, top: mover.top },
+        { left: mover.left, top: mover.top + oyDown },
+        { left: mover.left + oxLeft, top: mover.top + oyUp },
+        { left: mover.left + oxRight, top: mover.top + oyUp },
+        { left: mover.left + oxLeft, top: mover.top + oyDown },
+        { left: mover.left + oxRight, top: mover.top + oyDown },
+      ];
+      let best = candidates[0];
+      let bestScore = Infinity;
+      for (const c of candidates) {
+        const cLeft = Math.round(clamp(c.left, minLeft, Math.max(minLeft, maxRight - mover.width)));
+        const cTop = Math.round(clamp(c.top, minTop, Math.max(minTop, maxBottom - mover.height)));
+        let hitCount = 0;
+        for (const other of rects) {
+          if (other === mover) continue;
+          const ox = cLeft < other.left + other.width + HUD_MIN_SEPARATION_PX && cLeft + mover.width + HUD_MIN_SEPARATION_PX > other.left;
+          const oy = cTop < other.top + other.height + HUD_MIN_SEPARATION_PX && cTop + mover.height + HUD_MIN_SEPARATION_PX > other.top;
+          if (ox && oy) hitCount++;
+        }
+        const dist = Math.hypot(cLeft - mover.left, cTop - mover.top) + hitCount * 10000;
+        if (dist < bestScore) {
+          bestScore = dist;
+          best = { left: cLeft, top: cTop };
+        }
+      }
+      mover.left = best.left;
+      mover.top = best.top;
+      clampRect(mover);
+    }
+  }
+
+  return rects;
 }
 
 export function readViewportMetrics(extraEdgeInsetPx = 0): ViewportMetrics {

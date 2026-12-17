@@ -7,6 +7,7 @@ import {
   decodeHudLayoutShareCode,
   detectControlOverlaps,
   encodeHudLayoutShareCode,
+  escapeHtml,
   getPresetLayout,
   getVisibleControlIds,
   HUD_CONTROL_IDS,
@@ -228,14 +229,18 @@ export class HudLayoutEditor {
     if (isCustomSlotId(this.draftConfig.activeId)) {
       return this.draftConfig.activeId;
     }
-    // Forking a preset automatically switches to custom_1 (or custom_2 if custom_1 already customized & user prefers)
-    const target: HudCustomSlotId = 'custom_1';
+    // Pick an empty custom slot first so editing a preset never silently clobbers custom_1 when custom_2 is free
+    const target: HudCustomSlotId = !this.draftConfig.customSlots.custom_1
+      ? 'custom_1'
+      : !this.draftConfig.customSlots.custom_2
+        ? 'custom_2'
+        : 'custom_1';
     const existingName = this.draftConfig.customSlots[target]?.name;
     this.draftConfig.activeId = target;
     this.draftProfile = cloneLayoutProfile({
       ...this.draftProfile,
       id: target,
-      name: existingName || t('hudLayoutCustom1'),
+      name: existingName || (target === 'custom_1' ? t('hudLayoutCustom1') : t('hudLayoutCustom2')),
       updatedAtMs: Date.now(),
     });
     this.draftConfig.customSlots[target] = cloneLayoutProfile(this.draftProfile);
@@ -395,7 +400,7 @@ export class HudLayoutEditor {
           ${slotButtons
             .map(
               (id) =>
-                `<button type="button" class="hud-ed-btn ${activeId === id ? 'active' : ''}" data-slot="${id}">${this.slotLabel(id)}</button>`
+                `<button type="button" class="hud-ed-btn ${activeId === id ? 'active' : ''}" data-slot="${id}">${escapeHtml(this.slotLabel(id))}</button>`
             )
             .join('')}
         </div>
@@ -819,7 +824,7 @@ export class HudLayoutEditor {
         isCustom
           ? `<div style="display:flex;align-items:center;gap:6px;">
                <span style="font-size:11px;color:#94a3b8;white-space:nowrap;">${t('hudEdSlotName')}</span>
-               <input id="hud-ed-slot-name" class="hud-ed-share-box" maxlength="20" value="${this.draftProfile.name.replace(/"/g, '&quot;')}" />
+               <input id="hud-ed-slot-name" class="hud-ed-share-box" maxlength="20" value="${escapeHtml(this.draftProfile.name)}" />
              </div>`
           : ''
       }

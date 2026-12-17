@@ -62,10 +62,12 @@ import { i18n, t } from '../i18n/i18n';
 import { nativeBridge } from '../platform/NativeBridge';
 import { computeAssistMask, CURRENT_RULESET, recordsManager } from '../records/RecordsManager';
 import {
+  AIDifficulty,
   drawDistanceToFar,
   GraphicsSettings,
   isMobileDevice,
   settingsManager,
+  SteeringAssistMode,
   SteerMode,
 } from '../settings/SettingsManager';
 import type { HudLayoutProfile } from '../settings/TouchHudLayout';
@@ -200,6 +202,12 @@ export class GameEngine {
   private showcaseRevTimer = 0;
   private garageWheelSpin = false;
   private assistTaintedDuringRun = false;
+  private raceDifficultySnapshot: AIDifficulty | null = null;
+  private raceSteeringAssistSnapshot: SteeringAssistMode | null = null;
+  private raceAssistMask = 0;
+  private raceArcadeModsEverActive = false;
+  private raceSpeedAssistEverActive = false;
+  private raceAutoThrottleEverActive = false;
   private overrunPopCooldown = 0;
   private elapsed = 0;
   private lastTime = performance.now();
@@ -406,9 +414,7 @@ export class GameEngine {
           this.playerRacer.steeringAssist = s.controls.steeringAssist;
           this.playerRacer.speedAssist = Boolean(s.controls.speedAssist);
           if (this.state === 'RACING' || this.state === 'COUNTDOWN' || this.state === 'PAUSED') {
-            if (s.controls.speedAssist || s.controls.steeringAssist !== 'manual' || (this.touchControls.enabled && s.controls.autoThrottle)) {
-              this.assistTaintedDuringRun = true;
-            }
+            this.recordRunAssistUsage();
           }
         }
         this.cameraController.setMode(s.controls.defaultCamera);
@@ -1203,6 +1209,10 @@ export class GameEngine {
       setTimeout(() => this.bootSplashEl?.remove(), 500);
     }
 
+    if (liveProfile && !liveProfile.healthy) {
+      this.hud.pushCallout(t('garageSaveFailed'), 'magenta');
+    }
+
     // Staggered idle pre-warming of remaining chassis geometry caches so first race start is instant
     this.scheduleIdleChassisPrewarm();
   }
@@ -1227,6 +1237,8 @@ export class GameEngine {
         .then(() => {
           if (this.state === 'MENU' && !this.contextLost) {
             CarModel.prewarmChassis(spec);
+          } else {
+            idx = Math.max(0, idx - 1);
           }
         })
         .catch(() => undefined)
@@ -1393,16 +1405,20 @@ export class GameEngine {
 
         if (g.bloom !== 'off') {
           const bloomScale = g.bloom === 'soft' ? 0.5 : mobile ? 0.65 : 1.0;
+          const bloomW = Math.max(1, Math.floor(w * bloomScale));
+          const bloomH = Math.max(1, Math.floor(h * bloomScale));
           const strength = g.bloom === 'soft' ? 0.2 : 0.26;
           const radius = g.bloom === 'soft' ? 0.28 : 0.34;
           const threshold = g.bloom === 'soft' ? 0.92 : 0.9;
           this.bloomPass = new UnrealBloomPass(
-            new THREE.Vector2(Math.max(1, Math.floor(w * bloomScale)), Math.max(1, Math.floor(h * bloomScale))),
+            new THREE.Vector2(bloomW, bloomH),
             strength,
             radius,
             threshold
           );
           this.composer.addPass(this.bloomPass);
+          // EffectComposer.addPass() calls pass.setSize(w*dpr, h*dpr); re-apply scaled bloom buffer!
+          this.bloomPass.setSize(bloomW, bloomH);
         }
 
         this.composer.addPass(new OutputPass());
@@ -1411,6 +1427,7 @@ export class GameEngine {
           this.smaaPass = new SMAAPass(Math.max(1, Math.floor(w * dpr)), Math.max(1, Math.floor(h * dpr)));
           this.composer.addPass(this.smaaPass);
         }
+        this.sceneCompiled = false;
       }
     } else if (this.composer) {
       this.composer.setPixelRatio(dpr);
@@ -1975,7 +1992,15 @@ export class GameEngine {
       }
     }
     this.session = policy;
+    const startCtrl = settingsManager.settings.controls;
+    this.raceDifficultySnapshot = startCtrl.aiDifficulty ?? 'pro';
+    this.raceSteeringAssistSnapshot = startCtrl.steeringAssist ?? 'standard';
     this.assistTaintedDuringRun = false;
+    this.raceAssistMask = 0;
+    this.raceArcadeModsEverActive = false;
+    this.raceSpeedAssistEverActive = false;
+    this.raceAutoThrottleEverActive = false;
+    this.recordRunAssistUsage();
     this.settlementId = 'run_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,10);
     this.garageUI?.close();
     this.dealershipUI?.close(false);
@@ -2218,6 +2243,31 @@ export class GameEngine {
     this.pauseDriftNitroBtn.style.borderColor = this.allowDriftNitro ? '#00ff9d' : '';
   }
 
+  private recordRunAssistUsage(): void {
+    const c = settingsManager.settings.controls;
+    const speedOn = Boolean(c.speedAssist);
+    const arcadeOn = this.allowDriftNitro || this.enableStraightOverdrive || this.enableHyperNitro;
+    const touchAutoGas = Boolean(this.touchControls?.enabled) && Boolean(c.autoThrottle);
+    const mask = computeAssistMask({
+      speedAssist: speedOn,
+      allowDriftNitro: this.allowDriftNitro,
+      enableStraightOverdrive: this.enableStraightOverdrive,
+      enableHyperNitro: this.enableHyperNitro,
+    });
+    this.raceAssistMask |= mask;
+    if (arcadeOn) this.raceArcadeModsEverActive = true;
+    if (speedOn) this.raceSpeedAssistEverActive = true;
+    if (touchAutoGas) this.raceAutoThrottleEverActive = true;
+    if (speedOn || arcadeOn || c.steeringAssist !== 'manual' || touchAutoGas) {
+      this.assistTaintedDuringRun = true;
+    }
+    if (c.steeringAssist === 'standard') {
+      this.raceSteeringAssistSnapshot = 'standard';
+    } else if (c.steeringAssist === 'sport' && this.raceSteeringAssistSnapshot === 'manual') {
+      this.raceSteeringAssistSnapshot = 'sport';
+    }
+  }
+
   private toggleDriftNitro(): boolean {
     this.allowDriftNitro = !this.allowDriftNitro;
     try {
@@ -2227,6 +2277,9 @@ export class GameEngine {
     }
     for (const r of this.racers) {
       r.allowDriftNitro = this.allowDriftNitro;
+    }
+    if (this.state === 'RACING' || this.state === 'COUNTDOWN' || this.state === 'PAUSED') {
+      this.recordRunAssistUsage();
     }
     this.syncPauseDriftNitroLabel();
     if (this.state === 'RACING' || this.state === 'PAUSED') {
@@ -2259,6 +2312,9 @@ export class GameEngine {
         r.overdriveStage = 0;
       }
     }
+    if (this.state === 'RACING' || this.state === 'COUNTDOWN' || this.state === 'PAUSED') {
+      this.recordRunAssistUsage();
+    }
     this.syncPauseOverdriveLabel();
     if (this.state === 'RACING' || this.state === 'PAUSED') {
       this.hud.pushCallout(
@@ -2290,6 +2346,9 @@ export class GameEngine {
         r.hyperZoneRemaining = 0;
         r.hyperZoneTotal = 0;
       }
+    }
+    if (this.state === 'RACING' || this.state === 'COUNTDOWN' || this.state === 'PAUSED') {
+      this.recordRunAssistUsage();
     }
     this.trackBuild?.setHyperZonesVisible(this.enableHyperNitro);
     this.hud.setHyperZonesVisible(this.enableHyperNitro);
@@ -2869,7 +2928,7 @@ export class GameEngine {
         if (r.finished && this.state === 'RACING') this.enterFinishSlowMo();
       } else {
         const ai = this.aiDrivers.get(r.id)!;
-        const aiDiff = settingsManager.settings.controls.aiDifficulty ?? 'pro';
+        const aiDiff = this.raceDifficultySnapshot ?? settingsManager.settings.controls.aiDifficulty ?? 'pro';
         const { input, paceScale } = ai.computeInput(simDt, r, this.racers, player, this.spline, aiDiff, player.raceTime);
         r.step(simDt, input, this.spline, paceScale);
         distSq = r.worldPos.distanceToSquared(camPos);
@@ -3184,12 +3243,20 @@ export class GameEngine {
       ? evaluateSectorMedal(route, playerFinish, p.completedDrifts, p.heavyWallHits)
       : { medal: null, licensePassed: false };
 
-    const assistMask = computeAssistMask({
+    const liveAssistMask = computeAssistMask({
       speedAssist: Boolean(settingsManager.settings.controls.speedAssist),
       allowDriftNitro: this.allowDriftNitro,
       enableStraightOverdrive: this.enableStraightOverdrive,
       enableHyperNitro: this.enableHyperNitro,
     });
+    const assistMask = (this.raceAssistMask ?? 0) | liveAssistMask;
+    const settledDifficulty = this.raceDifficultySnapshot ?? settingsManager.settings.controls.aiDifficulty;
+    const settledSteeringAssist = this.raceSteeringAssistSnapshot ?? settingsManager.settings.controls.steeringAssist;
+    const settledSpeedAssist = Boolean(this.raceSpeedAssistEverActive || settingsManager.settings.controls.speedAssist);
+    const settledArcadeMods = Boolean(
+      this.raceArcadeModsEverActive || this.allowDriftNitro || this.enableStraightOverdrive || this.enableHyperNitro
+    );
+    const settledAutoThrottle = Boolean(this.raceAutoThrottleEverActive || settingsManager.settings.controls.autoThrottle);
     const finalLaps = isSoloSector ? 1 : p.totalLaps;
 
     const policy = this.session;
@@ -3202,11 +3269,11 @@ export class GameEngine {
       route.mode === 'license' && recordsManager.isLicensePassed(route.id);
 
     const assistBonus = calculateAssistBonus({
-      steeringAssist: settingsManager.settings.controls.steeringAssist,
-      speedAssist: Boolean(settingsManager.settings.controls.speedAssist),
-      autoThrottle: Boolean(settingsManager.settings.controls.autoThrottle),
+      steeringAssist: settledSteeringAssist,
+      speedAssist: settledSpeedAssist,
+      autoThrottle: settledAutoThrottle,
       isTouchActive: Boolean(this.touchControls?.enabled),
-      arcadeModsActive: this.allowDriftNitro || this.enableStraightOverdrive || this.enableHyperNitro,
+      arcadeModsActive: settledArcadeMods,
       assistTainted: this.assistTaintedDuringRun,
     });
 
@@ -3225,8 +3292,8 @@ export class GameEngine {
         medal,
         checkpointTimes: this.sectorProgress?.recordedCheckpointTimes ?? [],
         carId: p.spec.id,
-        assistProfile: settingsManager.settings.controls.steeringAssist,
-        speedAssist: Boolean(settingsManager.settings.controls.speedAssist),
+        assistProfile: settledSteeringAssist,
+        speedAssist: settledSpeedAssist,
         assistMask,
         isStock: this.raceIsStock,
         tuningId,
@@ -3291,7 +3358,7 @@ export class GameEngine {
           ? currencyManager.awardRacePayout({
               distanceKm,
               rank: p.rank,
-              difficulty: settingsManager.settings.controls.aiDifficulty,
+              difficulty: settledDifficulty,
               raceMode: route.mode,
               driftMeters: Math.max(p.longestDriftMeters, p.completedDrifts * 60),
               completedDrifts: p.completedDrifts,
@@ -3328,8 +3395,8 @@ export class GameEngine {
             completedDrifts: p.completedDrifts,
             medal,
             licensePassed,
-            difficulty: settingsManager.settings.controls.aiDifficulty,
-            steeringAssist: settingsManager.settings.controls.steeringAssist,
+            difficulty: settledDifficulty,
+            steeringAssist: settledSteeringAssist,
             assistMask,
             isStock: this.raceIsStock,
           })

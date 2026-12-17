@@ -3,6 +3,7 @@ import {
   decodeHudLayoutShareCode,
   detectControlOverlaps,
   encodeHudLayoutShareCode,
+  escapeHtml,
   getPresetLayout,
   getVisibleControlIds,
   HUD_MIN_TOUCH_TARGET,
@@ -11,6 +12,7 @@ import {
   mirrorLayoutProfile,
   placementToRect,
   rectToPlacement,
+  resolveLayoutRects,
   type ViewportMetrics,
 } from '../src/settings/TouchHudLayout';
 import {
@@ -170,4 +172,50 @@ for (const presetId of HUD_PRESET_IDS) {
   assert.ok(nitroR.left + nitroR.width <= 760, `claw_4f nitro overlaps speedo: right=${nitroR.left + nitroR.width}`);
 }
 
-console.log('[PASS] test_hud_layout: all presets, safe-area clamps, mirror, telemetry clearance, NAH1 share codes, Profile V2 merge & NAP2 backup passed!');
+// 6. P0-02 HTML escaping & P0-03 full 2,268-combination zero-overlap solver (640x360, 125%, inset 56px, mirror, 390x844 portrait)
+{
+  assert.equal(escapeHtml('<img src=x onerror=alert(1)>'), '&lt;img src=x onerror=alert(1)&gt;');
+  const MATRIX_VPS: Record<string, ViewportMetrics> = {
+    small16x9: { width: 640, height: 360, safeLeft: 0, safeRight: 0, safeTop: 0, safeBottom: 0 },
+    phone195x9: { width: 780, height: 360, safeLeft: 0, safeRight: 0, safeTop: 0, safeBottom: 0 },
+    phone20x9: { width: 800, height: 360, safeLeft: 0, safeRight: 0, safeTop: 0, safeBottom: 0 },
+    phone21x9: { width: 840, height: 360, safeLeft: 0, safeRight: 0, safeTop: 0, safeBottom: 0 },
+    pixel7: { width: 915, height: 412, safeLeft: 0, safeRight: 0, safeTop: 0, safeBottom: 0 },
+    tablet: { width: 1024, height: 768, safeLeft: 0, safeRight: 0, safeTop: 0, safeBottom: 0 },
+    portrait390: { width: 390, height: 844, safeLeft: 0, safeRight: 0, safeTop: 0, safeBottom: 0 },
+  };
+  let cases = 0;
+  for (const [vpName, rawVp] of Object.entries(MATRIX_VPS)) {
+    for (const presetId of HUD_PRESET_IDS) {
+      for (const inset of [0, 24, 56]) {
+        const vp: ViewportMetrics = {
+          ...rawVp,
+          safeLeft: Math.max(rawVp.safeLeft, inset),
+          safeRight: Math.max(rawVp.safeRight, inset),
+          safeBottom: Math.max(rawVp.safeBottom, Math.round(inset * 0.45)),
+        };
+        for (const scale of [0.8, 1.0, 1.25]) {
+          for (const mirrored of [false, true]) {
+            const prof = mirrored ? mirrorLayoutProfile(getPresetLayout(presetId)) : getPresetLayout(presetId);
+            for (const steerMode of ['joystick', 'buttons', 'tilt'] as const) {
+              for (const autoThrottle of [true, false]) {
+                cases++;
+                const ids = getVisibleControlIds(steerMode, autoThrottle);
+                const rects = resolveLayoutRects(prof, ids, vp, scale, { width: 120, height: 28 });
+                const overlaps = detectControlOverlaps(rects);
+                assert.equal(
+                  overlaps.length,
+                  0,
+                  `Matrix fail #${cases} ${presetId}@${vpName} inset=${inset} scale=${scale} mirror=${mirrored} steer=${steerMode} auto=${autoThrottle}: ${JSON.stringify(overlaps)}`
+                );
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  assert.equal(cases, 2268);
+}
+
+console.log('[PASS] test_hud_layout: all presets, safe-area clamps, mirror, telemetry clearance, 2268-case matrix, XSS escape, NAH1 share codes, Profile V2 merge & NAP2 backup passed!');

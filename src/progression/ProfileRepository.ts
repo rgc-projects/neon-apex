@@ -117,8 +117,16 @@ export class ProfileRepository implements StorageLike {
     }
     for (const slotId of HUD_CUSTOM_SLOT_IDS) {
       const nextSlot = cfg.customSlots[slotId];
-      if (!nextSlot) continue;
       const oldReg = cur.slots?.[slotId];
+      if (!nextSlot) {
+        if (oldReg && cur.slots) {
+          const nextSlots = { ...cur.slots };
+          delete nextSlots[slotId];
+          cur.slots = Object.keys(nextSlots).length ? nextSlots : undefined;
+          changed = true;
+        }
+        continue;
+      }
       if (oldReg && same(oldReg.value, nextSlot)) continue;
       cur.slots = {
         ...(cur.slots ?? {}),

@@ -70,6 +70,23 @@ body.hud-custom-layout .hud-right-tools.custom-placed {
   transform-origin: top right;
 }
 
+@media (max-width: 680px) and (orientation: portrait) {
+  body.hud-custom-layout .hud-right-tools.custom-placed {
+    position: static !important;
+    width: 100% !important;
+    left: auto !important;
+    right: auto !important;
+    top: auto !important;
+    transform: none !important;
+  }
+  body.hud-custom-layout .hud-center-telemetry {
+    position: static;
+    left: auto;
+    top: auto;
+    transform: none;
+  }
+}
+
 /* Streamline in-race top-right toolbar on touch devices: keep Reset, Camera, Pause only (prevents right-edge clipping) */
 body.touch-mode #btn-hud-touch,
 body.touch-mode #btn-hud-autogas,

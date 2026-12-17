@@ -6151,12 +6151,17 @@ body.native-app .hub-desktop-keys, body.touch-mode .hub-desktop-keys { display: 
 
 /* ==================== 5. SIDE-SPLIT UNOBSTRUCTED SHOWROOM: CAR DEALERSHIP ==================== */
 .dealership-overlay {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
   top: calc(var(--shell-h) + env(safe-area-inset-top)) !important;
+  z-index: 32;
+  pointer-events: none;
   padding: 14px max(24px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)) !important;
   display: grid !important;
   grid-template-columns: clamp(242px, 19vw, 284px) minmax(0, 1fr) clamp(280px, 21.5vw, 330px) !important;
   gap: 14px;
   align-items: center;
+  background: radial-gradient(circle at 38% 50%, rgba(4, 9, 22, 0) 30%, rgba(3, 7, 18, 0.48) 100%);
 }
 .dealership-overlay.hidden { display: none !important; }
 
@@ -6407,8 +6412,8 @@ body.native-app .hub-desktop-keys, body.touch-mode .hub-desktop-keys { display: 
   }
   .dealer-left-rail { padding: 7px; gap: 5px; }
   .dealer-rail-head { gap: 4px; }
-  .dealer-left-rail .dealer-filter-row { padding: 2px; gap: 2px; }
-  .dealer-left-rail .dealer-filter-btn { padding: 2.5px 5px; font-size: 10px; }
+  .dealer-left-rail .dealer-filter-row { padding: 2px; gap: 1px; }
+  .dealer-left-rail .dealer-filter-btn { flex: 1 1 auto; text-align: center; padding: 2.5px 2px; font-size: 9.5px; white-space: nowrap; }
   .dealer-left-rail .dealer-count-badge { font-size: 9.5px; padding: 1px 6px; }
   .dealer-left-rail .dealer-car-strip { gap: 5px; scroll-snap-type: y mandatory; }
   .dealer-left-rail .dealer-card {
