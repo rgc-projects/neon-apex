@@ -6390,9 +6390,9 @@ body.native-app .hub-desktop-keys, body.touch-mode .hub-desktop-keys { display: 
   .my-garage-left { padding: 7px; gap: 5px; }
   .my-garage-drawer .hub-owned-strip { gap: 5px; padding-right: 2px; }
   #car-cards.hub-owned-strip .vehicle-card.car-card {
-    flex: 1 1 0 !important; min-height: 48px !important;
+    flex: 0 0 auto !important; min-height: 50px !important;
     grid-template-columns: 52px minmax(0, 1fr) !important;
-    padding: 4px 6px !important; column-gap: 6px !important; row-gap: 2px !important;
+    padding: 6px 7px !important; column-gap: 6px !important; row-gap: 2px !important;
     scroll-snap-align: start;
   }
   #car-cards.hub-owned-strip .vehicle-card.car-card img { width: 50px !important; height: 30px !important; }
@@ -6417,8 +6417,8 @@ body.native-app .hub-desktop-keys, body.touch-mode .hub-desktop-keys { display: 
   .dealer-left-rail .dealer-count-badge { font-size: 9.5px; padding: 1px 6px; }
   .dealer-left-rail .dealer-car-strip { gap: 5px; scroll-snap-type: y mandatory; }
   .dealer-left-rail .dealer-card {
-    flex: 1 1 0; min-height: 48px;
-    grid-template-columns: 48px minmax(0, 1fr); gap: 6px; padding: 4px 6px;
+    flex: 0 0 auto; min-height: 50px;
+    grid-template-columns: 48px minmax(0, 1fr); gap: 6px; padding: 6px 7px;
     scroll-snap-align: start;
   }
   .dealer-left-rail .dealer-card-img { width: 46px; height: 28px; }
