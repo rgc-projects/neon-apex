@@ -2467,8 +2467,28 @@ export class GameEngine {
       this.cameraController.setShowroomZoomFactor(zoomFactor);
       cam.setViewOffset(width, height, centerShiftX, height <= 540 ? -4 : -8, width, height);
     } else {
-      this.cameraController.setShowroomZoomFactor(1.0);
-      cam.clearViewOffset();
+      // Lobby: adapt cleanly when Left Car List & Right Track Panel are open vs collapsed,
+      // AND nudge vertical framing slightly up so the full glowing turntable sits cleanly ABOVE Launch CTA!
+      const leftPop = document.getElementById('hub-quick-car-popover');
+      const rightPop = document.getElementById('hub-quick-track-panel');
+      const leftOpen = !!leftPop && !leftPop.classList.contains('hidden');
+      const rightOpen = !!rightPop && !rightPop.classList.contains('hidden');
+      if (leftOpen || rightOpen) {
+        const lRect = leftOpen ? leftPop.getBoundingClientRect() : null;
+        const rRect = rightOpen ? rightPop.getBoundingClientRect() : null;
+        const stageLeft = lRect && lRect.width > 0 ? lRect.right : 0;
+        const stageRight = rRect && rRect.width > 0 ? rRect.left : width;
+        const gapW = Math.max(240, stageRight - stageLeft);
+        const centerShiftX = width * 0.5 - (stageLeft + stageRight) * 0.5;
+        const zoomFactor = isCompactLandscape
+          ? Math.min(1.36, Math.max(1.16, (width * 0.66) / gapW))
+          : Math.min(1.14, Math.max(1.02, (width * 0.64) / gapW));
+        this.cameraController.setShowroomZoomFactor(zoomFactor);
+        cam.setViewOffset(width, height, centerShiftX, height <= 540 ? 22 : 28, width, height);
+      } else {
+        this.cameraController.setShowroomZoomFactor(isCompactLandscape ? 1.12 : 1.0);
+        cam.setViewOffset(width, height, 0, 28, width, height);
+      }
     }
   }
 

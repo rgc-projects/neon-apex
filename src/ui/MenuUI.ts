@@ -80,6 +80,10 @@ export class MenuUI {
   private readonly hubActiveCarCard = document.getElementById('hub-active-car-card');
   private readonly hubSwitchCarBtn = document.getElementById('btn-hub-switch-car');
   private readonly quickCarPopoverEl = document.getElementById('hub-quick-car-popover');
+  private readonly hubToggleTracksBtn = document.getElementById('btn-hub-toggle-tracks');
+  private readonly quickTrackPanelEl = document.getElementById('hub-quick-track-panel');
+  private readonly quickTrackListEl = document.getElementById('hub-quick-track-list');
+  private readonly openAtlasFootBtn = document.getElementById('btn-hub-open-atlas-foot');
   private readonly hubCarRankEl = document.getElementById('hub-car-rank');
   private readonly hubCarSubEl = document.getElementById('hub-car-sub');
   private readonly hubCarMasteryEl = document.getElementById('hub-car-mastery');
@@ -359,14 +363,19 @@ export class MenuUI {
       this.setModsPopoverOpen(false);
       this.toggleQuickCarPopover();
     });
-    document.addEventListener('pointerdown', (e) => {
-      if (!this.quickCarPopoverEl || this.quickCarPopoverEl.classList.contains('hidden')) return;
-      const target = e.target as Node | null;
-      if (target && (this.quickCarPopoverEl.contains(target) || this.hubSwitchCarBtn?.contains(target) || this.hubActiveCarCard?.contains(target))) {
-        return;
-      }
-      this.setQuickCarPopoverOpen(false);
+    this.hubToggleTracksBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setModsPopoverOpen(false);
+      this.toggleQuickTrackPanel();
     });
+    this.openAtlasFootBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.openCatalog();
+    });
+    // Default OPEN on Desktop & Mobile Landscape; on narrow Portrait collapse Car List while keeping Track Hero visible!
+    const isPortraitStart = window.innerWidth <= 760 && window.innerHeight > window.innerWidth;
+    this.setQuickCarPopoverOpen(!isPortraitStart, false);
+    this.setQuickTrackPanelOpen(true, false);
     this.closeGarageDrawerBtn?.addEventListener('click', () => this.setGarageDrawerOpen(false));
     this.drawerCustomizeBtn?.addEventListener('click', () => {
       this.setGarageDrawerOpen(false);
@@ -676,6 +685,8 @@ export class MenuUI {
     setIco(this.hubSetupIcoEl, 'sliders', 15);
     setIco(document.getElementById('ico-hub-switch-car'), 'swap', 13);
     setIco(document.getElementById('ico-hub-switch-caret'), 'chevronDown', 12);
+    setIco(document.getElementById('ico-hub-track-toggle'), 'map', 13);
+    setIco(document.getElementById('ico-hub-track-caret'), 'chevronDown', 12);
     setIco(document.getElementById('ico-drawer-customize'), 'wrench', 15);
     setIco(document.getElementById('ico-drawer-dealer'), 'shop', 15);
     const searchIco = document.querySelector('#circuit-catalog-modal .search-ico');
@@ -721,7 +732,6 @@ export class MenuUI {
 
   public closeAllSubPages(notifyLobby = false): void {
     this.setModsPopoverOpen(false);
-    this.setQuickCarPopoverOpen(false);
     this.setGarageDrawerOpen(false, false);
     this.closeCatalog(false);
     this.achievementsModal.close();
@@ -733,10 +743,10 @@ export class MenuUI {
 
   private toggleQuickCarPopover(): void {
     if (!this.quickCarPopoverEl) return;
-    this.setQuickCarPopoverOpen(this.quickCarPopoverEl.classList.contains('hidden'));
+    this.setQuickCarPopoverOpen(this.quickCarPopoverEl.classList.contains('hidden'), true);
   }
 
-  private setQuickCarPopoverOpen(open: boolean): void {
+  private setQuickCarPopoverOpen(open: boolean, notifyCamera = true): void {
     if (!this.quickCarPopoverEl) return;
     if (open) {
       this.renderQuickCarPopover();
@@ -744,6 +754,56 @@ export class MenuUI {
     this.quickCarPopoverEl.classList.toggle('hidden', !open);
     this.hubSwitchCarBtn?.classList.toggle('open', open);
     this.hubSwitchCarBtn?.setAttribute('aria-expanded', String(open));
+    if (notifyCamera) this.callbacks.onSubPageChange?.('lobby');
+  }
+
+  private toggleQuickTrackPanel(): void {
+    if (!this.quickTrackPanelEl) return;
+    this.setQuickTrackPanelOpen(this.quickTrackPanelEl.classList.contains('hidden'), true);
+  }
+
+  private setQuickTrackPanelOpen(open: boolean, notifyCamera = true): void {
+    if (!this.quickTrackPanelEl) return;
+    this.quickTrackPanelEl.classList.toggle('hidden', !open);
+    this.hubToggleTracksBtn?.classList.toggle('open', open);
+    this.hubToggleTracksBtn?.setAttribute('aria-expanded', String(open));
+    if (notifyCamera) this.callbacks.onSubPageChange?.('lobby');
+  }
+
+  private renderQuickTrackList(): void {
+    if (!this.quickTrackListEl || this.routeMetas.length === 0) return;
+    // Show clean standard circuits first (plus active route if it's reverse/sector so active is always highlighted!)
+    const activeMeta = this.routeMetas[this.selectedRouteIndex];
+    const list = this.routeMetas.filter((m) => m.route.kind === 'circuit' && m.route.direction === 'forward');
+    if (activeMeta && !list.some((m) => m.index === activeMeta.index)) {
+      list.unshift(activeMeta);
+    }
+    this.quickTrackListEl.innerHTML = list
+      .map((meta) => {
+        const active = meta.index === this.selectedRouteIndex;
+        const diffClass = this.diffClassFor(meta.config.difficulty);
+        const lenLabel = this.formatLen(meta.lengthMeters);
+        return `
+          <button type="button" class="qtp-row ${active ? 'active' : ''}" data-route-idx="${meta.index}" role="option" aria-selected="${active}" style="--track-accent:${meta.config.accentColorHex}">
+            <svg class="qtp-svg" viewBox="0 0 100 80">${this.renderBlueprintSvgHtml(meta, 5.2)}</svg>
+            <div class="qtp-info">
+              <span class="qtp-name">${this.getRouteTitle(meta)}</span>
+              <span class="qtp-sub">${lenLabel} · <em class="qtp-diff ${diffClass}">${i18n.getDifficultyLabel(meta.config.difficulty)}</em></span>
+            </div>
+            ${active ? `<span class="qcp-check">${uiIcon('check', 12)}</span>` : ''}
+          </button>
+        `;
+      })
+      .join('');
+    this.quickTrackListEl.querySelectorAll<HTMLButtonElement>('.qtp-row').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const idx = Number(btn.dataset.routeIdx);
+        if (!Number.isNaN(idx) && idx !== this.selectedRouteIndex) {
+          this.selectRouteByIndex(idx, true);
+        }
+      });
+    });
   }
 
   private renderQuickCarPopover(): void {
@@ -950,6 +1010,9 @@ export class MenuUI {
 
     if (this.routeMetas.length > 0) {
       this.updateSelectionReadout();
+    }
+    if (this.quickCarPopoverEl && !this.quickCarPopoverEl.classList.contains('hidden')) {
+      this.renderQuickCarPopover();
     }
   }
 
@@ -1465,6 +1528,7 @@ export class MenuUI {
       <span class="hero-dot hero-stat-time">·</span>
       <span class="hero-stat-extra hero-stat-bank">${tr.maxBankDeg}°</span>
     `;
+    this.renderQuickTrackList();
 
     const lapWord = i18n.formatLapPill(this.selectedLaps);
     const extraPills =
