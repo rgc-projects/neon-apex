@@ -179,17 +179,19 @@ export class GarageUI {
           <div id="garage-body" class="garage-body"></div>
         </div>
       </aside>
-      <div class="garage-stage-top">
-        <div class="garage-telemetry-bar">
-          <div id="garage-perf-strip"></div>
-          <div class="garage-actions">
+      <aside class="garage-right-dock glass-panel">
+        <div id="garage-perf-strip"></div>
+        <div class="garage-actions">
+          <div class="garage-actions-primary">
             <button id="btn-garage-buy-preview" type="button"></button>
             <button id="btn-garage-revert-preview" type="button"></button>
+          </div>
+          <div class="garage-actions-secondary">
             <button id="btn-garage-test-drive" type="button"></button>
             <button id="btn-garage-share" type="button"></button>
           </div>
         </div>
-      </div>
+      </aside>
       <div id="garage-cam-bar" class="garage-cam-bar"></div>
     `;
 

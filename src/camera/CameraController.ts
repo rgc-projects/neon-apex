@@ -27,6 +27,8 @@ export class CameraController {
   declare readonly restoreOrbit: (state: ReturnType<CameraController['captureOrbit']>) => void;
   private menuAutoRotate = true;
   private garageFocus = false;
+  private showroomZoomFactor = 1.0;
+  private showroomZoomTarget = 1.0;
   private targetOrbitAngle: number | null = null;
   private targetPitchOffset: number | null = null;
   private targetZoomScale: number | null = null;
@@ -63,6 +65,10 @@ export class CameraController {
         this.menuDragging = false;
       };
     }
+  }
+
+  public setShowroomZoomFactor(factor: number): void {
+    this.showroomZoomTarget = clamp(factor, 0.85, 1.55);
   }
 
   public setAspect(aspect: number): void {
@@ -199,10 +205,11 @@ export class CameraController {
   public snapMenuShowcase(showcaseOrigin: THREE.Vector3, showcaseQuat?: THREE.Quaternion): void {
     if (import.meta.env.DEV) this.studioLocked = false;
     this.menuOrbitVel = 0;
+    this.showroomZoomFactor = this.showroomZoomTarget;
     const isMobLandscape = this.isMobileViewport() && this.camera.aspect >= 1.35;
     const isMobPortrait = window.innerWidth < 760 && window.innerHeight > window.innerWidth;
     const baseDist = isMobPortrait ? (this.garageFocus ? 17.2 : 18.5) : isMobLandscape ? 6.9 : 8.4;
-    const dist = baseDist * this.menuZoomScale;
+    const dist = baseDist * this.menuZoomScale * this.showroomZoomFactor;
     const baseY = isMobPortrait ? 2.8 : isMobLandscape ? 2.15 : 2.45;
     const relY = Math.max(
       0.72,
@@ -258,10 +265,11 @@ export class CameraController {
         }
       }
     }
+    this.showroomZoomFactor = damp(this.showroomZoomFactor, this.showroomZoomTarget, 7.5, dt);
     const isMobLandscape = this.isMobileViewport() && this.camera.aspect >= 1.35;
     const isMobPortrait = window.innerWidth < 760 && window.innerHeight > window.innerWidth;
     const baseDist = isMobPortrait ? (this.garageFocus ? 17.2 : 18.5) : isMobLandscape ? 6.9 : 8.4;
-    const dist = baseDist * this.menuZoomScale;
+    const dist = baseDist * this.menuZoomScale * this.showroomZoomFactor;
     const baseY = isMobPortrait ? 2.8 : isMobLandscape ? 2.15 : 2.45;
     const relY = Math.max(
       0.72,

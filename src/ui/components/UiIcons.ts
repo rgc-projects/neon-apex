@@ -44,7 +44,8 @@ export type UiIconName =
   | 'wheel'
   | 'paint'
   | 'aero'
-  | 'speed';
+  | 'speed'
+  | 'swap';
 
 const PATHS: Record<UiIconName, string> = {
   home: '<path d="M3 10.5L12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-5.5h5V20"/>',
@@ -88,6 +89,7 @@ const PATHS: Record<UiIconName, string> = {
   paint: '<path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.6 0 2.5-.9 2.5-2.1 0-.7-.3-1.3-.7-1.7-.4-.5-.2-1.2.5-1.2h2.2a4 4 0 0 0 4-4c0-4.4-3.8-8-8.5-8z"/><circle cx="7.5" cy="11" r="1" fill="currentColor"/><circle cx="10" cy="7.5" r="1" fill="currentColor"/><circle cx="14.5" cy="7.5" r="1" fill="currentColor"/>',
   aero: '<path d="M3 15.5c4.5-6 10.5-8.5 18-8.5-2.5 3.5-5.5 6.5-10 8.5H3z"/><path d="M7 15.5v3.5M14 13.5v5.5"/>',
   speed: '<path d="M4.5 17.5a8.5 8.5 0 1 1 15 0"/><path d="M12 13l4.2-4.2"/><circle cx="12" cy="13" r="1.4" fill="currentColor"/>',
+  swap: '<path d="M7 16l-4-4 4-4"/><path d="M3 12h14"/><path d="M17 8l4 4-4 4"/><path d="M21 12H11"/>',
 };
 
 export function uiIcon(name: UiIconName, size = 16, className = ''): string {

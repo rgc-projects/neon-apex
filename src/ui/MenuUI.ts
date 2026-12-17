@@ -344,6 +344,17 @@ export class MenuUI {
       this.setModsPopoverOpen(false);
       this.toggleGarageDrawer();
     });
+    this.hubActiveCarCard?.addEventListener('keydown', (e) => {
+      if (e.code === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        this.setModsPopoverOpen(false);
+        this.toggleGarageDrawer();
+      }
+    });
+    document.getElementById('btn-hub-switch-car')?.addEventListener('click', () => {
+      this.setModsPopoverOpen(false);
+      this.toggleGarageDrawer();
+    });
     this.closeGarageDrawerBtn?.addEventListener('click', () => this.setGarageDrawerOpen(false));
     this.drawerCustomizeBtn?.addEventListener('click', () => {
       this.setGarageDrawerOpen(false);
@@ -393,9 +404,15 @@ export class MenuUI {
       });
     });
 
-    // Quick Prev/Next & Favorite on Active Hero Card (optional)
-    this.prevTrackBtn?.addEventListener('click', () => this.stepSelectedRoute(-1));
-    this.nextTrackBtn?.addEventListener('click', () => this.stepSelectedRoute(1));
+    // Quick Prev/Next & Favorite on Active Hero Card (stopPropagation so arrows cycle without opening Atlas)
+    this.prevTrackBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.stepSelectedRoute(-1);
+    });
+    this.nextTrackBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.stepSelectedRoute(1);
+    });
     this.heroFavBtn?.addEventListener('click', () => {
       this.toggleFavorite(this.routeMetas[this.selectedRouteIndex].route.id);
     });
@@ -645,6 +662,7 @@ export class MenuUI {
     setIco(this.fullscreenBtn.querySelector('.icon'), 'fullscreen', 14);
     setIco(this.audioBtn.querySelector('.icon'), 'volume', 14);
     setIco(this.hubSetupIcoEl, 'sliders', 15);
+    setIco(document.getElementById('ico-hub-switch-car'), 'swap', 14);
     setIco(document.getElementById('ico-drawer-customize'), 'wrench', 15);
     setIco(document.getElementById('ico-drawer-dealer'), 'shop', 15);
     const searchIco = document.querySelector('#circuit-catalog-modal .search-ico');
@@ -1345,12 +1363,13 @@ export class MenuUI {
       this.heroBiomeTagEl.style.setProperty('--biome-accent', tr.accentColorHex);
     }
     if (this.hubAllTracksTxtEl) {
-      this.hubAllTracksTxtEl.innerHTML = `<span>${t('trackSwapCta')}</span> ${uiIcon('chevronRight', 13)}`;
+      const fullTxt = i18n.isZh ? `全部 ${this.routeMetas.length} 赛道` : `All ${this.routeMetas.length} Tracks`;
+      this.hubAllTracksTxtEl.innerHTML = `${uiIcon('map', 12)} <span class="cta-full">${fullTxt}</span><span class="cta-short">${t('hubAllTracksShort')}</span> ${uiIcon('chevronRight', 12)}`;
     }
 
     if (this.heroSvgEl) {
-      this.heroSvgEl.innerHTML = this.renderBlueprintSvgHtml(meta, 4.2);
-      this.heroSvgEl.style.filter = `drop-shadow(0 0 8px ${tr.accentColorHex}88)`;
+      this.heroSvgEl.innerHTML = this.renderBlueprintSvgHtml(meta, 4.4);
+      this.heroSvgEl.style.filter = `drop-shadow(0 0 8px ${tr.accentColorHex}99)`;
     }
 
     const medal = this.getRouteMedalIcon(meta);
@@ -1361,7 +1380,12 @@ export class MenuUI {
     }
 
     const lenLabel = this.formatLen(meta.lengthMeters);
-    this.heroQuickChipsEl.innerHTML = `<span class="hero-len-num">${lenLabel}</span>`;
+    const estLabel = t('estTimeMin', { m: meta.route.estimatedMinutes });
+    this.heroQuickChipsEl.innerHTML = `
+      <span class="hero-len-num">${lenLabel}</span>
+      <span class="hero-stat-extra hero-stat-time">${uiIcon('clock', 11)} ${estLabel}</span>
+      <span class="hero-stat-extra hero-stat-bank">${uiIcon('angle', 11)} ${tr.maxBankDeg}°</span>
+    `;
 
     const lapWord = i18n.formatLapPill(this.selectedLaps);
     const extraPills =

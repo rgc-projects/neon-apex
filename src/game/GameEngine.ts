@@ -2429,16 +2429,46 @@ export class GameEngine {
     const width = window.innerWidth, height = window.innerHeight;
     const dealerOpen = !!this.dealershipUI?.isOpen();
     const myGarageOpen = this.appShell?.getActivePage() === 'garage';
+    const isCompactLandscape = width <= 1180 || height <= 560;
+
     if (width <= 760 && height > width && this.state === 'MENU') {
-      cam.setViewOffset(width, height, 0, height * (open ? .105 : dealerOpen ? .21 : myGarageOpen ? .22 : .2), width, height);
-    } else if ((dealerOpen || myGarageOpen) && !open) {
-      // Side-split showroom: car centered cleanly between Left Roster and Right Telemetry Card!
-      cam.setViewOffset(width, height, 10, height <= 540 ? -6 : -10, width, height);
-    } else if (!open) {
-      cam.clearViewOffset();
+      this.cameraController.setShowroomZoomFactor(open ? 0.92 : 1.0);
+      cam.setViewOffset(width, height, 0, height * (open ? .015 : dealerOpen ? .21 : myGarageOpen ? .22 : .2), width, height);
+      return;
+    }
+
+    if (open) {
+      // 3-Column Workshop: center car mathematically between Left Drawer & Right Telemetry Dock
+      const leftRect = document.querySelector('.garage-v2-drawer')?.getBoundingClientRect();
+      const rightRect = document.querySelector('.garage-right-dock')?.getBoundingClientRect();
+      const stageLeft = leftRect && leftRect.width > 0 ? leftRect.right : width * 0.28;
+      const stageRight = rightRect && rightRect.width > 0 ? rightRect.left : width * 0.78;
+      const gapW = Math.max(200, stageRight - stageLeft);
+      const centerShiftX = width * 0.5 - (stageLeft + stageRight) * 0.5;
+      // Pull camera back proportionally when the open center stage is narrower on mobile landscape!
+      const zoomFactor = isCompactLandscape
+        ? Math.min(1.42, Math.max(1.12, (width * 0.62) / gapW))
+        : Math.min(1.22, Math.max(1.02, (width * 0.58) / gapW));
+      this.cameraController.setShowroomZoomFactor(zoomFactor);
+      cam.setViewOffset(width, height, centerShiftX, height <= 540 ? 10 : 12, width, height);
+    } else if (dealerOpen || myGarageOpen) {
+      // Side-Split Showroom (My Garage / Dealership): center car cleanly inside open gap with responsive zoom-out!
+      const leftSel = dealerOpen ? '.dealer-left-rail' : '.my-garage-left';
+      const rightSel = dealerOpen ? '.dealer-spec-card' : '.my-garage-right';
+      const leftRect = document.querySelector(leftSel)?.getBoundingClientRect();
+      const rightRect = document.querySelector(rightSel)?.getBoundingClientRect();
+      const stageLeft = leftRect && leftRect.width > 0 ? leftRect.right : width * 0.22;
+      const stageRight = rightRect && rightRect.width > 0 ? rightRect.left : width * 0.76;
+      const gapW = Math.max(220, stageRight - stageLeft);
+      const centerShiftX = width * 0.5 - (stageLeft + stageRight) * 0.5;
+      const zoomFactor = isCompactLandscape
+        ? Math.min(1.38, Math.max(1.16, (width * 0.68) / gapW))
+        : Math.min(1.12, Math.max(1.0, (width * 0.62) / gapW));
+      this.cameraController.setShowroomZoomFactor(zoomFactor);
+      cam.setViewOffset(width, height, centerShiftX, height <= 540 ? -4 : -8, width, height);
     } else {
-      const stage = document.querySelector('.garage-stage-top')!.getBoundingClientRect();
-      cam.setViewOffset(width, height, (width - stage.left - stage.right) / 2, height <= 540 ? -18 : -22, width, height);
+      this.cameraController.setShowroomZoomFactor(1.0);
+      cam.clearViewOffset();
     }
   }
 
