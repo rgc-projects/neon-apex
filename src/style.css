@@ -193,14 +193,7 @@ body,
   scrollbar-color: rgba(0, 242, 255, 0.32) transparent;
 }
 
-.car-list::-webkit-scrollbar {
-  width: 4px;
-}
 
-.car-list::-webkit-scrollbar-thumb {
-  background: rgba(0, 242, 255, 0.32);
-  border-radius: 4px;
-}
 
 
 
@@ -4737,7 +4730,7 @@ body.garage-driving .hud-top,body.garage-driving .hud-keybinds,body.garage-drivi
   }
   .garage-overlay button { min-height: 30px; }
   .garage-v2-drawer { padding: 6px; gap: 5px; }
-  .garage-sub, .garage-title-wrap .accent-bar { display: none; }
+  .garage-sub { display: none; }
   .garage-icon-btn { padding: 4px 5px; }
   .garage-tab-btn { font-size: 10px; padding: 4px 1px; }
   .garage-v2-workspace { grid-template-columns: 46px minmax(0, 1fr); gap: 5px; }
@@ -5279,7 +5272,7 @@ body.dealership-open #menu-overlay { transition: none; opacity: 0; visibility: h
 .my-garage-drawer.hidden { display: none; }
 .garage-drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .garage-drawer-actions { display: flex; align-items: center; gap: 8px; }
-.garage-drawer-detail .specs-desc, .garage-drawer-detail .spec-desc { display: none; }
+.garage-drawer-detail .spec-desc { display: none; }
 .dealership-overlay.hidden { display: none; }
 .dealer-count-badge {
   padding: 2px 8px;
@@ -5409,13 +5402,7 @@ body.dealership-open #menu-overlay { transition: none; opacity: 0; visibility: h
   background: linear-gradient(125deg, #22d3ee, #34d399);
   box-shadow: 0 8px 22px rgba(34, 211, 238, 0.32);
 }
-.dealer-cta.secondary {
-  flex: 0 0 auto;
-  padding: 11px 14px;
-  color: #f8fafc;
-  background: rgba(15, 23, 42, 0.88);
-  border-color: rgba(0, 242, 255, 0.48);
-}
+.dealer-cta.secondary { flex: 0 0 auto; padding: 11px 14px; color: #f8fafc; border-color: rgba(0, 242, 255, 0.48); }
 .dealer-empty {
   width: 100%;
   padding: 18px;
@@ -5781,9 +5768,8 @@ body.garage-driving .app-shell-bar { display: none !important; }
 .wing-quick-row .quick-rec-btn { min-height: 29px; padding: 4px 8px; font-size: 11.5px; border-radius: 7px; }
 .hub-track-dock .cat-tabs-row {
   display: flex; align-items: center; gap: 4px; flex-shrink: 0;
-  overflow-x: auto; padding-bottom: 2px; scrollbar-width: none;
+  overflow-x: auto; padding-bottom: 0;
 }
-.hub-track-dock .cat-tabs-row::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
 .hub-track-dock .cat-chip {
   flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px;
   padding: 3px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700;
@@ -6577,3 +6563,6 @@ body.native-app .hub-desktop-keys, body.touch-mode .hub-desktop-keys { display: 
 #menu-overlay *::-webkit-scrollbar-thumb:hover, #circuit-catalog-modal *::-webkit-scrollbar-thumb:hover {
   background: rgba(34, 229, 255, 0.56);
 }
+#menu-overlay .cat-tabs-row, #dealership-overlay .dealer-filter-row { scrollbar-width: none !important; }
+#menu-overlay .cat-tabs-row::-webkit-scrollbar, #dealership-overlay .dealer-filter-row::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
+#btn-hud-cam { display: inline-flex; align-items: center; gap: 4px; }

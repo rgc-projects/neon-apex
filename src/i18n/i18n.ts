@@ -340,7 +340,7 @@ const ZH = {
   hudSteerButtons: '按键',
   hudTiltOn: '重力: 开',
   hudTiltOff: '重力',
-  hudCamChase: '追尾',
+  hudCamChase: '车尾',
   hudCamHood: '车头',
   hudStartRpmHint: '按住 <kbd>W</kbd> / <kbd>油门</kbd> 或 <kbd>氮气</kbd> 在绿区触发「完美起步」',
   hudWrongWay: '⚠ 逆行警告（按 R 复位）',

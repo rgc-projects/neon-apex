@@ -1,4 +1,5 @@
 import { i18n, t } from '../i18n/i18n';
+import { uiIcon } from './components/UiIcons';
 import { computeCheckpointTs } from '../race/RaceProgress';
 import { CameraMode, RaceRouteDef, RacerHUDTelemetry } from '../types';
 import { TrackSpline } from '../track/TrackSpline';
@@ -195,7 +196,7 @@ export class HUD {
 
   public setCameraLabel(mode: CameraMode): void {
     this.currentCamMode = mode;
-    this.camBtn.textContent = mode === 'CHASE' ? t('hudCamChase') : t('hudCamHood');
+    this.camBtn.innerHTML = `${uiIcon('camera', 13)}<span>${mode === 'CHASE' ? t('hudCamChase') : t('hudCamHood')}</span>`;
   }
 
   public setMutedLabel(muted: boolean): void {
