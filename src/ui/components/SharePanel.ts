@@ -11,6 +11,7 @@ import { BODY_KIT_OPTIONS, CAMBER_OPTIONS, EXHAUST_STYLE_OPTIONS, HEADLIGHT_TINT
 import './share.css';
 
 interface Actions {
+  saved?(build: Build): void;
   preview(build: Build): void;
   restore(): void;
   applied(build: Build, message: string): void;
@@ -179,7 +180,19 @@ export function openSharePanel(anchor: HTMLElement, current: Build, actions: Act
         ? { ...decoded.loadout, spoiler: existingVisual.spoiler, bodyKit: existingVisual.bodyKit, stance: existingVisual.stance }
         : { ...existingVisual, ...decoded.aero };
       const mech = 'mech' in decoded ? decoded.mech : performanceManager.getLoadout(carId,visual);
-      result.replaceChildren(quote({carId,visual,mech},label ?? t('mech' in decoded ? 'shareTune' : 'shareLivery')));
+      const imported = {carId,visual,mech};
+      result.replaceChildren(quote(imported,label ?? t('mech' in decoded ? 'shareTune' : 'shareLivery')));
+      const save = button(t('shareSave'), () => {
+        const builds = readBuilds(carId);
+        if (builds.length >= BUILD_LIMIT) return status(t('lookFull'));
+        const name = cleanBuildName(prompt(t('shareName'), `${t('lookDefault')} ${builds.length+1}`));
+        if (!name) return;
+        if (builds.some(b => b.name === name)) return status(t('shareDuplicate'));
+        if (!writeBuilds(carId,[...builds,{...imported,name}])) return status(t('garageSaveFailed'));
+        actions.saved?.(imported);
+        status(t('shareStored'));
+      });
+      result.append(save);
       body.scrollTop = 0;
     }
     field.oninput = () => update();
@@ -204,6 +217,7 @@ export function openSharePanel(anchor: HTMLElement, current: Build, actions: Act
       if (!clean) return name.focus();
       if (builds.some(b=>b.name===clean)) return status(t('shareDuplicate'));
       if (!writeBuilds(current.carId,[...builds,{...current,name:clean}])) return status(t('garageSaveFailed'));
+      actions.saved?.(current);
       select('shareSaved');
       status(t('shareStored'));
     })));

@@ -1,3 +1,4 @@
+import { StudioThumbnailRenderer } from '../vfx/StudioThumbnailRenderer';
 import { resolveEffectiveAudioProfile } from '../audio/AudioModStack';
 import { performanceManager } from '../progression/PerformanceManager';
 import { liveProfile } from '../progression/ProfileRepository';
@@ -179,6 +180,7 @@ export class GameEngine {
   private readonly showroomStage: ShowroomStage;
   private garageBackdropPref: ShowroomBackdropMode = 'bay';
   private garageDriveDraft?: { route: RaceRouteDef; visual: VehicleVisualLoadout; mech: VehicleMechanicalLoadout; restore?: () => void };
+  private readonly studio: StudioThumbnailRenderer;
   private showcaseCar: CarModel | null = null;
   private showcaseOrigin = new THREE.Vector3();
   private showcaseRingMesh: THREE.Mesh | null = null;
@@ -445,7 +447,9 @@ export class GameEngine {
     });
 
     // Wire UI
+    this.studio = new StudioThumbnailRenderer(this.renderer, this.scene);
     this.menuUI = new MenuUI({
+      studio: this.studio,
       onSelectCar: (idx) => {
         this.audio.unlock();
         this.selectedCarIndex = idx;
@@ -641,6 +645,7 @@ export class GameEngine {
     });
 
     this.garageUI = new GarageUI({
+      studio: this.studio,
       getSelectedCarIndex: () => this.selectedCarIndex,
       onSelectCar: (idx) => {
         this.audio.unlock();
@@ -3499,6 +3504,7 @@ export class GameEngine {
     this.skidMarks.dispose();
     this.disposePipeline();
     this.audio.dispose();
+    this.studio.dispose();
     this.renderer.dispose();
   }
 }

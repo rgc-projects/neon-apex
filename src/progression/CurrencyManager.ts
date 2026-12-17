@@ -661,3 +661,19 @@ export function formatCreditsCompact(cr: number, isZh = true): string {
   }
   return `${n.toLocaleString()} CR`;
 }
+
+/** Preserve equipped items in locked slots. Quick switching never invokes checkout. */
+export function ownedPresetVisual(current: VehicleVisualLoadout, requested: VehicleVisualLoadout,
+  unlocked: boolean, owns: (part: PricedPart) => boolean) {
+  const visual = { ...requested };
+  let partial = !unlocked;
+  if (!unlocked) visual.packId = current.packId;
+  for (const part of pricedParts(requested)) {
+    if (part.price && !owns(part)) {
+      const slot = part.slot as keyof VehicleVisualLoadout;
+      Object.assign(visual, { [slot]: current[slot] });
+      partial = true;
+    }
+  }
+  return { visual, partial };
+}

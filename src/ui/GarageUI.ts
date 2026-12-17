@@ -1,14 +1,12 @@
+import { lookGallery } from './components/LookPresets';
+import type { StudioThumbnailRenderer } from '../vfx/StudioThumbnailRenderer';
 import { liveryControls, paintChannel, presetCards } from './components/LiveryControls';
 import {
   garageCategoryIcon,
-  renderBodyKitThumb,
   renderCamberThumb,
-  renderExhaustThumb,
   renderHeadlightThumb,
   renderMechanicalThumb,
   renderPaintFinishOrb,
-  renderRimThumb,
-  renderSpoilerThumb,
   renderStanceThumb,
   renderTireStyleThumb,
   renderWindowTintThumb,
@@ -88,37 +86,37 @@ type CategoryId =
 interface CategoryDef {
   id: CategoryId;
   mode: WorkshopMode;
-  icon: string;
   labelKey: Parameters<typeof t>[0];
   cam: GarageCameraPreset;
 }
 
 const CATEGORIES: readonly CategoryDef[] = [
-  { id: 'engine', mode: 'performance', icon: '🔧', labelKey: 'slotEngine', cam: 'front34' },
-  { id: 'aspiration', mode: 'performance', icon: '🌀', labelKey: 'slotAspiration', cam: 'front34' },
-  { id: 'exhaust', mode: 'performance', icon: '🔥', labelKey: 'slotExhaust', cam: 'rear34' },
-  { id: 'tires', mode: 'performance', icon: '🛞', labelKey: 'slotTires', cam: 'side' },
-  { id: 'transmission', mode: 'performance', icon: '⚙', labelKey: 'slotTransmission', cam: 'front34' },
-  { id: 'nitro', mode: 'performance', icon: '⚡', labelKey: 'slotNitro', cam: 'rear34' },
-  { id: 'spoiler', mode: 'aero', icon: '🪽', labelKey: 'garageCatSpoiler', cam: 'rear34' },
-  { id: 'bodyKit', mode: 'aero', icon: '🛡', labelKey: 'garageCatBodyKit', cam: 'front34' },
-  { id: 'exhaustStyle', mode: 'aero', icon: '🔥', labelKey: 'garageCatPipes', cam: 'rear34' },
+  { id: 'engine', mode: 'performance', labelKey: 'slotEngine', cam: 'front34' },
+  { id: 'aspiration', mode: 'performance', labelKey: 'slotAspiration', cam: 'front34' },
+  { id: 'exhaust', mode: 'performance', labelKey: 'slotExhaust', cam: 'rear34' },
+  { id: 'tires', mode: 'performance', labelKey: 'slotTires', cam: 'side' },
+  { id: 'transmission', mode: 'performance', labelKey: 'slotTransmission', cam: 'front34' },
+  { id: 'nitro', mode: 'performance', labelKey: 'slotNitro', cam: 'rear34' },
+  { id: 'spoiler', mode: 'aero', labelKey: 'garageCatSpoiler', cam: 'rear34' },
+  { id: 'bodyKit', mode: 'aero', labelKey: 'garageCatBodyKit', cam: 'front34' },
+  { id: 'exhaustStyle', mode: 'aero', labelKey: 'garageCatPipes', cam: 'rear34' },
 
-  { id: 'rimStyle', mode: 'wheels', icon: '⚙', labelKey: 'garageCatRimStyle', cam: 'side' },
-  { id: 'rimColor', mode: 'wheels', icon: '🎨', labelKey: 'garageCatRimColor', cam: 'side' },
-  { id: 'tireStyle', mode: 'wheels', icon: '🏁', labelKey: 'garageCatTire', cam: 'side' },
-  { id: 'caliper', mode: 'wheels', icon: '🔴', labelKey: 'garageCatCaliper', cam: 'side' },
-  { id: 'stance', mode: 'wheels', icon: '📐', labelKey: 'garageCatStance', cam: 'low' },
+  { id: 'rimStyle', mode: 'wheels', labelKey: 'garageCatRimStyle', cam: 'side' },
+  { id: 'rimColor', mode: 'wheels', labelKey: 'garageCatRimColor', cam: 'side' },
+  { id: 'tireStyle', mode: 'wheels', labelKey: 'garageCatTire', cam: 'side' },
+  { id: 'caliper', mode: 'wheels', labelKey: 'garageCatCaliper', cam: 'side' },
+  { id: 'stance', mode: 'wheels', labelKey: 'garageCatStance', cam: 'low' },
 
-  { id: 'pack', mode: 'paint', icon: '🎨', labelKey: 'garageCatPack', cam: 'front34' },
-  { id: 'livery', mode: 'paint', icon: '🏁', labelKey: 'garageCatLivery', cam: 'front34' },
-  { id: 'finish', mode: 'paint', icon: '✨', labelKey: 'garageCatFinish', cam: 'front34' },
-  { id: 'glass', mode: 'paint', icon: '🪟', labelKey: 'garageCatGlass', cam: 'front34' },
-  { id: 'lights', mode: 'paint', icon: '💡', labelKey: 'garageCatLights', cam: 'front34' },
-  { id: 'fx', mode: 'paint', icon: '🌈', labelKey: 'garageCatFx', cam: 'low' },
+  { id: 'pack', mode: 'paint', labelKey: 'garageCatPack', cam: 'front34' },
+  { id: 'livery', mode: 'paint', labelKey: 'garageCatLivery', cam: 'front34' },
+  { id: 'finish', mode: 'paint', labelKey: 'garageCatFinish', cam: 'front34' },
+  { id: 'glass', mode: 'paint', labelKey: 'garageCatGlass', cam: 'front34' },
+  { id: 'lights', mode: 'paint', labelKey: 'garageCatLights', cam: 'front34' },
+  { id: 'fx', mode: 'paint', labelKey: 'garageCatFx', cam: 'low' },
 ];
 
 export interface GarageCallbacks {
+  studio: StudioThumbnailRenderer;
   getSelectedCarIndex: () => number;
   onSelectCar: (index: number) => void;
   onLoadoutChanged: (triggerRev?: boolean) => void;
@@ -280,6 +278,11 @@ export class GarageUI {
       const restore = () => show(current);
       openSharePanel(this.root.querySelector('.garage-drawer')!, current, {
         preview: show, restore,
+        saved: build => {
+          const spec = CAR_SPECS.find(c => c.id === build.carId)!;
+          this.callbacks.studio.preset(spec, build.visual, true);
+          this.renderBody();
+        },
         applied: (_, message) => {
           this.clearPreview(true);
           const newly = liveProfile?.evaluateAchievements() ?? [];
@@ -601,8 +604,6 @@ export class GarageUI {
     const active = this.getActiveLoadout();
     const activePack = cosmeticManager.getPackById(active.packId);
     const liveBaseHex = rgbToHex(active.primaryRgb ?? activePack.primaryColor ?? spec.primaryColor);
-    const liveRimHex = rgbToHex(active.rimRgb ?? 0xcbd5e1);
-    const liveCaliperHex = rgbToHex(active.caliperRgb ?? 0xe11d48);
     this.bodyEl.innerHTML = '';
 
     if (this.activeMode === 'tuning') return this.renderTuning();
@@ -617,13 +618,13 @@ export class GarageUI {
         const card = document.createElement('button');
         card.type = 'button';
         card.className = `garage-spoiler-card gp-card-row ${isActive ? 'active' : ''}`;
-        card.innerHTML = `
-          ${renderSpoilerThumb(opt.id)}
-          <div class="gp-card-main">
-            <div class="garage-spoiler-head">
+        card.innerHTML = `<div class="gp-card-top">
+          ${this.callbacks.studio.part(spec, active, 'spoiler', opt.id)}
+          <div class="gp-card-title-col">
               <span class="garage-spoiler-name">${i18n.isZh ? opt.nameZh : opt.nameEn}</span>
               ${this.renderPriceBadge(spec.id, 'spoiler', opt.id, isSaved && isActive, isActive && !isSaved)}
-            </div>
+            </div></div>
+          <div class="gp-card-foot">
             <div class="garage-spoiler-desc">${i18n.isZh ? opt.descZh : opt.descEn}</div>
             ${this.renderTradeoffPills(getSpoilerTradeoffTags(opt.id))}
           </div>
@@ -649,7 +650,7 @@ export class GarageUI {
             this.pickPurchasable('exhaustStyle', id, id === 'dual-side-exit' ? 'side' : 'rear34');
             this.callbacks.onExhaustPreview();
           },
-          (id) => renderExhaustThumb(id)
+          (id) => this.callbacks.studio.part(spec, active, 'exhaustStyle', id)
         )
       );
     } else if (this.activeCategory === 'bodyKit') {
@@ -662,13 +663,13 @@ export class GarageUI {
         const card = document.createElement('button');
         card.type = 'button';
         card.className = `garage-spoiler-card gp-card-row ${isActive ? 'active' : ''}`;
-        card.innerHTML = `
-          ${renderBodyKitThumb(kit.id)}
-          <div class="gp-card-main">
-            <div class="garage-spoiler-head">
+        card.innerHTML = `<div class="gp-card-top">
+          ${this.callbacks.studio.part(spec, active, 'bodyKit', kit.id)}
+          <div class="gp-card-title-col">
               <span class="garage-spoiler-name">${i18n.isZh ? kit.nameZh : kit.nameEn}</span>
               ${this.renderPriceBadge(spec.id, 'bodyKit', kit.id, isSaved && isActive, isActive && !isSaved)}
-            </div>
+            </div></div>
+          <div class="gp-card-foot">
             <div class="garage-spoiler-desc">${i18n.isZh ? kit.descZh : kit.descEn}</div>
             ${this.renderTradeoffPills(getBodyKitTradeoffTags(kit.id))}
           </div>
@@ -689,13 +690,13 @@ export class GarageUI {
         card.dataset.part = opt.id;
         card.type = 'button';
         card.className = `garage-spoiler-card gp-card-row ${isActive ? 'active' : ''}`;
-        card.innerHTML = `
-          ${renderRimThumb(opt.id, liveRimHex, liveCaliperHex)}
-          <div class="gp-card-main">
-            <div class="garage-spoiler-head">
+        card.innerHTML = `<div class="gp-card-top">
+          ${this.callbacks.studio.part(spec, active, 'rimStyle', opt.id)}
+          <div class="gp-card-title-col">
               <span class="garage-spoiler-name">${i18n.isZh ? opt.nameZh : opt.nameEn}</span>
               ${this.renderPriceBadge(spec.id, 'rimStyle', opt.id, isSaved && isActive, isActive && !isSaved)}
-            </div>
+            </div></div>
+          <div class="gp-card-foot">
             <div class="garage-spoiler-desc">${i18n.isZh ? opt.descZh : opt.descEn}</div>
           </div>
         `;
@@ -763,6 +764,11 @@ export class GarageUI {
         )
       );
     } else if (this.activeCategory === 'pack') {
+      if (isValidCarId(spec.id)) this.bodyEl.append(lookGallery(this.callbacks.studio, spec,
+        { carId: spec.id, visual: active, mech: this.getActiveMech() }, build => {
+          this.setPreview(build.visual, build.mech);
+          this.renderAll();
+        }, () => this.renderBody(), message => this.notify(message)));
       const presets = this.makeSection(t('liveryPresets'));
       presets.append(presetCards(active,patch => {
         this.setPreview({ ...this.getActiveLoadout(), ...patch },this.getActiveMech());
@@ -904,8 +910,8 @@ export class GarageUI {
         const pct = Math.round(n * 1000) / 10;
         return `<span class="garage-delta-tag ${pct > 0 ? 'pos' : 'neg'}">${label} ${pct > 0 ? '+' : ''}${pct}%</span>`;
       });
-      btn.innerHTML = `${thumb.html}<div class="gp-card-main"><div class="garage-spoiler-head"><span class="garage-spoiler-name">${name}</span>
-        ${this.renderPriceBadge(spec.id, slot, id, saved[slot] === id, active && saved[slot] !== id)}</div>
+      btn.innerHTML = `<div class="gp-card-top">${thumb.html}<div class="gp-card-title-col"><span class="garage-spoiler-name">${name}</span>
+        ${this.renderPriceBadge(spec.id, slot, id, saved[slot] === id, active && saved[slot] !== id)}</div></div><div class="gp-card-foot">
         ${tags.length ? '<div class="garage-tradeoff-row">' + tags.join('') + '</div>' : ''}</div>`;
       btn.addEventListener('click', () => {
         this.previewMech = sanitizeMechanicalLoadout({ ...mech, [slot]: id }, this.getActiveLoadout());
@@ -1222,8 +1228,11 @@ export class GarageUI {
           ? `<span class="garage-swatch-dot" style="background:${opt.swatchHex};box-shadow:0 0 8px ${opt.swatchHex}66"></span>`
           : '';
       btn.innerHTML = `
-        <span class="garage-compact-left">${thumb}<span class="garage-spoiler-name">${i18n.isZh ? opt.nameZh : opt.nameEn}</span></span>
-        ${this.renderPriceBadge(spec.id, slot, opt.id, isSaved && isActive, isActive && !isSaved)}
+        ${thumb}
+        <span class="garage-compact-body">
+          <span class="garage-spoiler-name">${i18n.isZh ? opt.nameZh : opt.nameEn}</span>
+          ${this.renderPriceBadge(spec.id, slot, opt.id, isSaved && isActive, isActive && !isSaved)}
+        </span>
       `;
       btn.addEventListener('click', () => onPick(opt.id));
       list.appendChild(btn);

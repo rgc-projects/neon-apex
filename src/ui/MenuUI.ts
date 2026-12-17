@@ -1,3 +1,5 @@
+import { renderLookStrips } from './components/LookPresets';
+import type { StudioThumbnailRenderer } from '../vfx/StudioThumbnailRenderer';
 import { createVehicleSelectorCard } from './components/VehicleSelectorCard';
 import { buildTrackPosterSvg, getTrackBiomeMeta } from './components/TrackPosterArt';
 import { uiIcon } from './components/UiIcons';
@@ -9,7 +11,7 @@ import { ACHIEVEMENTS } from '../progression/AchievementCatalog';
 import { DIFFICULTY_PROFILES } from '../ai/AILoadoutMatcher';
 import { getCarShopEntry } from '../progression/CarShop';
 import { cosmeticManager } from '../progression/CosmeticManager';
-import { calculateAssistBonus, currencyManager, formatCredits, formatCreditsCompact } from '../progression/CurrencyManager';
+import { calculateAssistBonus, ownedPresetVisual, currencyManager, formatCredits, formatCreditsCompact } from '../progression/CurrencyManager';
 import { masteryManager } from '../progression/MasteryManager';
 import { evaluateCarPerformance, getClassIndex, PERFORMANCE_CLASS_ORDER, type PerformanceClass } from '../progression/PerformanceCalculator';
 import { performanceManager } from '../progression/PerformanceManager';
@@ -25,6 +27,7 @@ import { RaceRouteDef, TrackConfig } from '../types';
 import { formatTime } from '../utils/math';
 
 export interface MenuCallbacks {
+  studio: StudioThumbnailRenderer;
   onSelectCar: (index: number) => void;
   onSelectTrack: (index: number) => void;
   onSelectRoute: (route: RaceRouteDef) => void;
@@ -1385,6 +1388,14 @@ export class MenuUI {
     const c = CAR_SPECS[this.selectedCar];
     const stockEval = evaluateCarPerformance(c, createDefaultLoadout(), createDefaultMechanicalLoadout());
     const curLoadout = cosmeticManager.getLoadout(c.id);
+    renderLookStrips(this.callbacks.studio, c, liveProfile?.isCarOwned(c.id) ?? true, curLoadout, requested => {
+      const { visual, partial } = ownedPresetVisual(curLoadout, requested, cosmeticManager.isUnlocked(requested.packId),
+        p => currencyManager.isOwned(c.id, p.slot, p.value));
+      if (!cosmeticManager.updateLoadout(c.id, visual)) return this.callbacks.onNotify?.(t('garageSaveFailed'));
+      this.callbacks.onSelectCar(this.selectedCar);
+      this.updateSelectionReadout();
+      if (partial) this.callbacks.onNotify?.(t('lookLocked'));
+    });
     const curMech = performanceManager.getLoadout(c.id, curLoadout);
     const curEval = evaluateCarPerformance(c, curLoadout, curMech);
 

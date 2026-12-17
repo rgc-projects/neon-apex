@@ -319,6 +319,15 @@ export class CarModel {
   }
 
   /** Swaps procedural tire sidewall lettering / FIA stripe rings across all 4 wheels */
+  /** Borrowed production wheel including the rotor, caliper and WheelBuilder rim.
+   * Only detach on a disposable studio model. CarModel owns all resources. */
+  public takeStudioWheel(): THREE.Group {
+    const rig = this.wheelRigs.find(w => w.isFront && w.side === 1)!;
+    const c = this.rimMat.color;
+    if (Math.max(c.r, c.g, c.b) < .055) c.addScalar(.045);
+    return rig.steerPivot.removeFromParent();
+  }
+
   public setTireStyle(style: TireStyleId, force = false): void {
     if (this.disposed) return;
     if (!force && this.activeTireStyle === style) return;
