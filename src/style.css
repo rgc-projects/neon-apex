@@ -6069,6 +6069,38 @@ body.native-app .hub-desktop-keys, body.touch-mode .hub-desktop-keys { display: 
   border-top: 2px solid var(--cyan);
   overflow: hidden;
 }
+.my-garage-left .garage-drawer-head {
+  display: flex; flex-direction: column; align-items: stretch; gap: 8px; flex-shrink: 0;
+}
+.garage-filter-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 3px;
+  padding: 3px; border-radius: 8px;
+  background: rgba(8, 14, 32, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  overflow-x: auto;
+}
+.garage-filter-btn {
+  flex: 1 1 auto; text-align: center;
+  padding: 4px 6px; border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent; color: #cbd5e1;
+  font-size: 11.5px; font-weight: 800;
+  cursor: pointer; white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.garage-filter-btn:hover { color: #ffffff; }
+.garage-filter-btn.active {
+  color: #041322;
+  background: linear-gradient(135deg, #22e5ff, #0ea5e9);
+  box-shadow: 0 0 12px rgba(34, 229, 255, 0.35);
+}
+.garage-empty-filter {
+  width: 100%; padding: 18px 12px; text-align: center;
+  font-size: 12px; line-height: 1.5; color: #94a3b8;
+  border-radius: 10px;
+  background: rgba(12, 20, 38, 0.65);
+  border: 1px dashed rgba(148, 163, 184, 0.28);
+}
 .my-garage-drawer .hub-owned-strip {
   display: flex !important;
   flex-direction: column !important;
@@ -6094,6 +6126,7 @@ body.native-app .hub-desktop-keys, body.touch-mode .hub-desktop-keys { display: 
   border: 1.5px solid rgba(167, 193, 231, 0.18) !important;
   text-align: left;
 }
+#car-cards.hub-owned-strip .vehicle-card.car-card.hidden { display: none !important; }
 #car-cards.hub-owned-strip .vehicle-card.car-card:hover { border-color: rgba(34, 229, 255, 0.52) !important; }
 #car-cards.hub-owned-strip .vehicle-card.car-card.selected {
   border-color: var(--cyan) !important;
@@ -6388,6 +6421,9 @@ body.native-app .hub-desktop-keys, body.touch-mode .hub-desktop-keys { display: 
   /* Adaptive Fluid Side-Split My Garage Landscape — Exact Twin Rail Width & Height with Dealership! */
   .my-garage-drawer { grid-template-columns: clamp(180px, 21.5vw, 214px) minmax(0, 1fr) clamp(188px, 23vw, 224px); gap: 8px; }
   .my-garage-left { padding: 7px; gap: 5px; }
+  .my-garage-left .garage-drawer-head { gap: 4px; }
+  .my-garage-left .garage-filter-row { padding: 2px; gap: 1px; }
+  .my-garage-left .garage-filter-btn { padding: 2.5px 2px; font-size: 9.5px; }
   .my-garage-drawer .hub-owned-strip { gap: 5px; padding-right: 2px; }
   #car-cards.hub-owned-strip .vehicle-card.car-card {
     flex: 0 0 auto !important; min-height: 50px !important;
@@ -6503,7 +6539,8 @@ body.native-app .hub-desktop-keys, body.touch-mode .hub-desktop-keys { display: 
     grid-template-rows: 1fr auto auto;
     align-items: end; gap: 8px;
   }
-  .my-garage-left { grid-row: 2; height: auto; max-height: 132px; padding: 8px; }
+  .my-garage-left { grid-row: 2; height: auto; max-height: 170px; padding: 8px; gap: 6px; }
+  .my-garage-left .garage-drawer-head { gap: 5px; }
   .my-garage-drawer .hub-owned-strip { flex-direction: row !important; overflow-x: auto !important; overflow-y: hidden !important; }
   #car-cards.hub-owned-strip .vehicle-card.car-card {
     width: 212px !important; min-width: 212px !important;
@@ -6568,6 +6605,6 @@ body.native-app .hub-desktop-keys, body.touch-mode .hub-desktop-keys { display: 
 #menu-overlay *::-webkit-scrollbar-thumb:hover, #circuit-catalog-modal *::-webkit-scrollbar-thumb:hover {
   background: rgba(34, 229, 255, 0.56);
 }
-#menu-overlay .cat-tabs-row, #dealership-overlay .dealer-filter-row { scrollbar-width: none !important; }
-#menu-overlay .cat-tabs-row::-webkit-scrollbar, #dealership-overlay .dealer-filter-row::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
+#menu-overlay .cat-tabs-row, #dealership-overlay .dealer-filter-row, #my-garage-drawer .garage-filter-row { scrollbar-width: none !important; }
+#menu-overlay .cat-tabs-row::-webkit-scrollbar, #dealership-overlay .dealer-filter-row::-webkit-scrollbar, #my-garage-drawer .garage-filter-row::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
 #btn-hud-cam { display: inline-flex; align-items: center; gap: 4px; }

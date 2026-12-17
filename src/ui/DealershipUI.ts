@@ -3,7 +3,7 @@ import { i18n, t } from '../i18n/i18n';
 import { getCarShopEntry } from '../progression/CarShop';
 import { cosmeticManager } from '../progression/CosmeticManager';
 import { currencyManager, formatCredits, formatCreditsCompact } from '../progression/CurrencyManager';
-import { evaluateCarPerformance, type PerformanceClass } from '../progression/PerformanceCalculator';
+import { evaluateCarPerformance, PERFORMANCE_CLASS_ORDER, type PerformanceClass } from '../progression/PerformanceCalculator';
 import { performanceManager } from '../progression/PerformanceManager';
 import { liveProfile } from '../progression/ProfileRepository';
 import { createDefaultLoadout, type CarId } from '../progression/VehicleVisualLoadout';
@@ -151,13 +151,34 @@ export class DealershipUI {
     this.renderStrip();
   }
 
+  private getCarEffectiveClass(idx: number): PerformanceClass {
+    const car = CAR_SPECS[idx];
+    const stockEval = evaluateCarPerformance(car, createDefaultLoadout(), createDefaultMechanicalLoadout());
+    if (!this.isOwned(car.id)) return stockEval.carClass;
+    const curLoadout = cosmeticManager.getLoadout(car.id);
+    const curMech = performanceManager.getLoadout(car.id, curLoadout);
+    return evaluateCarPerformance(car, curLoadout, curMech).carClass;
+  }
+
+  private getAvailableRankClasses(): PerformanceClass[] {
+    const set = new Set<PerformanceClass>(['A', 'S1', 'S2']);
+    CAR_SPECS.forEach((car, idx) => {
+      const stockEval = evaluateCarPerformance(car, createDefaultLoadout(), createDefaultMechanicalLoadout());
+      set.add(stockEval.carClass);
+      set.add(this.getCarEffectiveClass(idx));
+    });
+    return PERFORMANCE_CLASS_ORDER.filter((cls) => set.has(cls));
+  }
+
   private renderFilters(): void {
+    const rankClasses = this.getAvailableRankClasses();
+    if (this.activeFilter !== 'all' && this.activeFilter !== 'unowned' && !rankClasses.includes(this.activeFilter)) {
+      this.activeFilter = 'all';
+    }
     const defs: { id: DealerFilter; label: string }[] = [
       { id: 'all', label: t('dealerFilterAll') },
       { id: 'unowned', label: t('dealerFilterUnowned') },
-      { id: 'A', label: 'A' },
-      { id: 'S1', label: 'S1' },
-      { id: 'S2', label: 'S2' },
+      ...rankClasses.map((cls) => ({ id: cls as DealerFilter, label: cls })),
     ];
     this.filterRowEl.innerHTML = '';
     for (const d of defs) {
@@ -183,11 +204,10 @@ export class DealershipUI {
   private getFilteredIndices(): number[] {
     const out: number[] = [];
     CAR_SPECS.forEach((car, idx) => {
-      const stockEval = evaluateCarPerformance(car, createDefaultLoadout(), createDefaultMechanicalLoadout());
       if (this.activeFilter === 'all') out.push(idx);
       else if (this.activeFilter === 'unowned') {
         if (!this.isOwned(car.id)) out.push(idx);
-      } else if (stockEval.carClass === this.activeFilter) {
+      } else if (this.getCarEffectiveClass(idx) === this.activeFilter) {
         out.push(idx);
       }
     });

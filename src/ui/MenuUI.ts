@@ -11,7 +11,7 @@ import { getCarShopEntry } from '../progression/CarShop';
 import { cosmeticManager } from '../progression/CosmeticManager';
 import { calculateAssistBonus, currencyManager, formatCredits, formatCreditsCompact } from '../progression/CurrencyManager';
 import { masteryManager } from '../progression/MasteryManager';
-import { evaluateCarPerformance, getClassIndex } from '../progression/PerformanceCalculator';
+import { evaluateCarPerformance, getClassIndex, PERFORMANCE_CLASS_ORDER, type PerformanceClass } from '../progression/PerformanceCalculator';
 import { performanceManager } from '../progression/PerformanceManager';
 import { liveProfile } from '../progression/ProfileRepository';
 import { createDefaultLoadout, type CarId } from '../progression/VehicleVisualLoadout';
@@ -87,6 +87,9 @@ export class MenuUI {
   private readonly hubCarMasteryEl = document.getElementById('hub-car-mastery');
   private readonly garageDrawerEl = document.getElementById('my-garage-drawer');
   private readonly garageDrawerCountEl = document.getElementById('hub-drawer-count');
+  private readonly garageFilterRowEl = document.getElementById('garage-filter-row');
+  private garageRankFilter: 'all' | PerformanceClass = 'all';
+  private garageEmptyEl: HTMLDivElement | null = null;
   private readonly closeGarageDrawerBtn = document.getElementById('btn-close-garage-drawer');
   private readonly drawerCustomizeBtn = document.getElementById('btn-drawer-customize');
   private readonly drawerDealerBtn = document.getElementById('btn-drawer-dealer');
@@ -851,6 +854,7 @@ export class MenuUI {
     this.hubGarageBtn?.classList.toggle('active', open);
     this.hubActiveCarCard?.classList.toggle('open', open);
     if (open) {
+      this.garageRankFilter = 'all';
       this.syncCarShopStates();
       this.carListEl.querySelector('.selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
@@ -922,10 +926,72 @@ export class MenuUI {
     if (car) this.callbacks.onNotify?.(t('shopBoughtToast', { car: car.name }));
   }
 
+  private getGarageAvailableRankClasses(): PerformanceClass[] {
+    const set = new Set<PerformanceClass>(['A', 'S1', 'S2', 'X']);
+    CAR_SPECS.forEach((car) => {
+      const stockEval = evaluateCarPerformance(car, createDefaultLoadout(), createDefaultMechanicalLoadout());
+      set.add(stockEval.carClass);
+      const curLoadout = cosmeticManager.getLoadout(car.id);
+      const curMech = performanceManager.getLoadout(car.id, curLoadout);
+      set.add(evaluateCarPerformance(car, curLoadout, curMech).carClass);
+    });
+    return PERFORMANCE_CLASS_ORDER.filter((cls) => set.has(cls));
+  }
+
+  private renderGarageRankFilters(): void {
+    if (!this.garageFilterRowEl) return;
+    const rankClasses = this.getGarageAvailableRankClasses();
+    if (this.garageRankFilter !== 'all' && !rankClasses.includes(this.garageRankFilter)) {
+      this.garageRankFilter = 'all';
+    }
+    const defs: { id: 'all' | PerformanceClass; label: string }[] = [
+      { id: 'all', label: t('dealerFilterAll') },
+      ...rankClasses.map((cls) => ({ id: cls as 'all' | PerformanceClass, label: cls })),
+    ];
+    this.garageFilterRowEl.innerHTML = '';
+    for (const d of defs) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.role = 'tab';
+      btn.className = `garage-filter-btn ${this.garageRankFilter === d.id ? 'active' : ''}`;
+      btn.setAttribute('aria-selected', String(this.garageRankFilter === d.id));
+      btn.textContent = d.label;
+      btn.addEventListener('click', () => {
+        if (this.garageRankFilter === d.id) return;
+        this.garageRankFilter = d.id;
+        // Dynamically select the first matching owned car if current selection falls outside the filtered class
+        const matched: number[] = [];
+        CAR_SPECS.forEach((car, idx) => {
+          const owned = liveProfile ? liveProfile.isCarOwned(car.id) : true;
+          if (!owned) return;
+          if (d.id === 'all') {
+            matched.push(idx);
+          } else {
+            const curLoadout = cosmeticManager.getLoadout(car.id);
+            const curMech = performanceManager.getLoadout(car.id, curLoadout);
+            if (evaluateCarPerformance(car, curLoadout, curMech).carClass === d.id) {
+              matched.push(idx);
+            }
+          }
+        });
+        if (matched.length > 0 && !matched.includes(this.selectedCar)) {
+          this.selectedCar = matched[0];
+          this.syncCarSelectionUI();
+          this.updateSelectionReadout();
+          this.callbacks.onSelectCar(matched[0]);
+        }
+        this.syncCarShopStates();
+      });
+      this.garageFilterRowEl.appendChild(btn);
+    }
+  }
+
   private syncCarShopStates(): void {
     const balance = currencyManager.getBalance();
     let ownedCount = 0;
+    let matchedCount = 0;
     let canBuyAnyUnowned = false;
+    this.renderGarageRankFilters();
     this.carCardButtons.forEach((btn, idx) => {
       const car = CAR_SPECS[idx];
       const entry = getCarShopEntry(car.id);
@@ -935,14 +1001,18 @@ export class MenuUI {
       if (canBuy) canBuyAnyUnowned = true;
       btn.classList.toggle('car-locked', !owned);
       btn.classList.toggle('car-can-buy', canBuy);
-      // Inside My Garage Drawer, show owned cars cleanly (unowned cars live in Dedicated Dealership!)
-      btn.classList.toggle('hidden', Boolean(this.garageDrawerEl) && !owned);
-      // Unified AAA Garage Card: clean top bar (Rank left + active check icon right), large car stage, crisp name/archetype footer
+      // Unified AAA Garage Card: evaluate live post-tuning rank first so dynamic rank filter matches badge 1:1
       const stockEval = evaluateCarPerformance(car, createDefaultLoadout(), createDefaultMechanicalLoadout());
       const curLoadout = cosmeticManager.getLoadout(car.id);
       const curMech = performanceManager.getLoadout(car.id, curLoadout);
       const curEval = evaluateCarPerformance(car, curLoadout, curMech);
       const promoted = getClassIndex(curEval.carClass) > getClassIndex(stockEval.carClass);
+
+      // Inside My Garage Drawer, show owned cars matching the active dynamic tuned Rank filter
+      const matchesFilter = this.garageRankFilter === 'all' || curEval.carClass === this.garageRankFilter;
+      const visibleInGarage = !this.garageDrawerEl || (owned && matchesFilter);
+      btn.classList.toggle('hidden', !visibleInGarage);
+      if (owned && matchesFilter) matchedCount++;
 
       let topBar = btn.querySelector<HTMLElement>('.aa-card-top');
       if (!topBar) {
@@ -966,11 +1036,28 @@ export class MenuUI {
       btn.querySelectorAll('.car-shop-tag:not(.aa-card-top .car-shop-tag), .vehicle-meta .car-rank-pill').forEach((n) => n.remove());
     });
 
+    if (this.garageDrawerEl) {
+      if (!this.garageEmptyEl) {
+        this.garageEmptyEl = document.createElement('div');
+        this.garageEmptyEl.className = 'garage-empty-filter hidden';
+      }
+      if (!this.carListEl.contains(this.garageEmptyEl)) {
+        this.carListEl.appendChild(this.garageEmptyEl);
+      }
+      if (matchedCount === 0 && this.garageRankFilter !== 'all') {
+        this.garageEmptyEl.textContent = t('garageEmptyFilter', { cls: this.garageRankFilter });
+        this.garageEmptyEl.classList.remove('hidden');
+      } else {
+        this.garageEmptyEl.classList.add('hidden');
+      }
+    }
+
     if (this.hubGarageSubEl) {
       this.hubGarageSubEl.textContent = `${ownedCount}/${CAR_SPECS.length}`;
     }
     if (this.garageDrawerCountEl) {
-      this.garageDrawerCountEl.textContent = `${ownedCount} / ${CAR_SPECS.length}`;
+      this.garageDrawerCountEl.textContent =
+        this.garageRankFilter === 'all' ? `${ownedCount} / ${CAR_SPECS.length}` : `${this.garageRankFilter} · ${matchedCount}`;
     }
     if (this.hubDealerDotEl) {
       this.hubDealerDotEl.classList.toggle('hidden', !canBuyAnyUnowned);
