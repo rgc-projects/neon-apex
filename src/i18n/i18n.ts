@@ -1857,7 +1857,7 @@ const TRACK_EN_DESC: Record<string, { title: string; sub: string; desc: string }
   'sakura-cloudline': {
     title: 'SAKURA CLOUDLINE',
     sub: '5.21 KM SPRING BLOSSOM & FUJI LAKE',
-    desc: 'Sunlit 30m springtime boulevard beneath arched cherry blossom canopies and drifting petals, overlooking snow-capped Mt. Fuji, floating vermilion Torii gates, and twin lakeside jumps.',
+    desc: 'Winding 5.26 km springtime cherry-blossom mountain climb ascending +124m across three banked sakura switchback tiers to the 138m Cloud-Sea Pagoda Summit overlooking Mt. Fuji.',
   },
   'apex-coaster': {
     title: 'APEX SKY COASTER',

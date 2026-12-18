@@ -967,9 +967,9 @@ export function buildTrackMesh(spline: TrackSpline, options?: TrackBuildOptions)
             ]
           : cfg.theme === 'sakura'
             ? [
-                { t: 0.022, l1: '樱吹雪花廊  SAKURA CANOPY', l2: 'SPRING BLOSSOM AVENUE → MOUNT FUJI VIEW', bg: '#9d174d' },
-                { t: 0.345, l1: '云海观湖碗弯  LAKE BOWL', l2: '28° FUJI LAKE SWEEP · FLOATING TORII', bg: '#0369a1' },
-                { t: 0.785, l1: '鸟居云岭段  SHRINE RIDGE', l2: 'BLOSSOM DESCENT JUMP → FINISH STRAIGHT', bg: '#9d174d' },
+                { t: 0.018, l1: '樱花谷启程  SAKURA CLIMB', l2: '3-TIER BLOSSOM SWITCHBACKS → +124M PEAK', bg: '#9d174d' },
+                { t: 0.265, l1: '二合目云海廊  TIER 2 PASS', l2: '24° BANKED HAIRPINS · ABOVE THE CLOUDS', bg: '#0369a1' },
+                { t: 0.555, l1: '云顶五重塔  SUMMIT 138M', l2: 'FUJI PANORAMA JUMP → RIDGE DESCENT', bg: '#9d174d' },
               ]
             : cfg.theme === 'coaster'
               ? [

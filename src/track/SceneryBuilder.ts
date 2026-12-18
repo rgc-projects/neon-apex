@@ -4441,29 +4441,29 @@ function buildSakuraCloudlineWorld(
     return { minDist: Math.sqrt(bestSq), roadY: best.y, bankDrop: best.bankDrop };
   };
 
-  // Shimmering Highland Lake basin nestled inside the 28° Lakeside Cloud Bowl
-  const lakeX = 610;
-  const lakeZ = -420;
+  // Shimmering Highland Lake basin nestled cleanly in the Western Valley below the downhill mountain ridge
+  const lakeX = -780;
+  const lakeZ = -480;
   const lakeWaterY = 4.2;
 
   const fbmSpring = (x: number, z: number): number => {
-    const n1 = Math.sin(x * 0.0024 + 0.5) * Math.cos(z * 0.0022 - 0.6);
-    const n2 = Math.sin(x * 0.0052 - z * 0.0044) * 0.52;
-    const n3 = Math.cos(x * 0.0105 + z * 0.009) * 0.22;
+    const n1 = Math.sin(x * 0.0022 + 0.5) * Math.cos(z * 0.0020 - 0.6);
+    const n2 = Math.sin(x * 0.0048 - z * 0.0042) * 0.52;
+    const n3 = Math.cos(x * 0.0095 + z * 0.0085) * 0.22;
     return Math.max(0, (n1 + n2 + n3 + 1.65) * 0.34);
   };
 
-  // 1. Lush Spring Mountain & Lake Basin Terrain (132x132, strict >= 9.5m road clearance)
-  const segs = 132;
+  // 1. Terraced Ascending Sakura Mountain & Western Valley Lake Terrain (140x140, strict >= 8.5m road clearance!)
+  const segs = 140;
   const terrGeo = new THREE.PlaneGeometry(spanX, spanZ, segs, segs);
   terrGeo.rotateX(-Math.PI / 2);
   const posAttr = terrGeo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(posAttr.count * 3);
 
   const cMeadow = new THREE.Color(0x529457);
-  const cPineSlope = new THREE.Color(0x2f6448);
-  const cRidge = new THREE.Color(0x637e6d);
-  const cBlossomPatch = new THREE.Color(0xdba2be);
+  const cPineSlope = new THREE.Color(0x2d6044);
+  const cRidge = new THREE.Color(0x5e7c6a);
+  const cBlossomPatch = new THREE.Color(0xe6a6c6);
   const cShore = new THREE.Color(0x88b09c);
   const cTmp = new THREE.Color();
 
@@ -4472,33 +4472,37 @@ function buildSakuraCloudlineWorld(
     const wz = posAttr.getZ(i) + cz;
     const info = queryRoad(wx, wz);
 
-    const safeClear = hw + 25;
-    const rimDist = hw + 135;
-    const corridorT = smoothstep(safeClear, rimDist, info.minDist);
+    // Real terraced mountain slope rising smoothly northward from the valley (z=+250) to the 138m summit (z=-1150)
+    const northSlope = smoothstep(260, -1180, wz);
+    const eastRidge = smoothstep(-520, 480, wx);
+    const mountainBaseY = floorY + 8 + northSlope * (105 + eastRidge * 52) + fbmSpring(wx, wz) * 44;
 
-    const ridgeH = (12 + fbmSpring(wx, wz) * 142) * corridorT;
-    const safeFloor = info.roadY - info.bankDrop - 9.5;
+    const safeClear = hw + 22;
+    const rimDist = hw + 115;
+    const corridorT = smoothstep(safeClear, rimDist, info.minDist);
+    const safeFloor = info.roadY - info.bankDrop - 8.5;
+
     let wy =
       info.minDist < safeClear
-        ? Math.min(safeFloor, floorY + 6)
-        : Math.max(floorY - 2, safeFloor * (1 - corridorT) + (floorY + ridgeH) * corridorT);
+        ? safeFloor
+        : lerp(safeFloor, mountainBaseY, corridorT);
 
-    // Carve broad scenic Azure Highland Lake basin
+    // Carve broad scenic Azure Highland Lake basin cleanly in the western valley (strictly clear of road!)
     const dLake = Math.hypot(wx - lakeX, wz - lakeZ);
-    if (dLake < 410) {
-      const basinT = smoothstep(410, 220, dLake);
+    if (dLake < 395 && info.minDist > hw + 28) {
+      const basinT = smoothstep(395, 220, dLake) * smoothstep(hw + 28, hw + 75, info.minDist);
       wy = lerp(wy, lakeWaterY - 5.5, basinT);
     }
 
     posAttr.setXYZ(i, wx, wy, wz);
 
-    const elevT = clamp((wy - floorY) / 115, 0, 1);
-    const blossomPatch = smoothstep(0.55, 0.85, Math.sin(wx * 0.0085) * Math.cos(wz * 0.0075) * 0.5 + 0.5);
-    cTmp.copy(cMeadow).lerp(cPineSlope, clamp(elevT * 1.4, 0, 1)).lerp(cRidge, Math.max(0, elevT - 0.55) * 1.2);
-    if (wy > 8 && wy < 78) {
-      cTmp.lerp(cBlossomPatch, blossomPatch * 0.28);
+    const elevT = clamp((wy - floorY) / 155, 0, 1);
+    const blossomPatch = smoothstep(0.50, 0.84, Math.sin(wx * 0.0085) * Math.cos(wz * 0.0075) * 0.5 + 0.5);
+    cTmp.copy(cMeadow).lerp(cPineSlope, clamp(elevT * 1.35, 0, 1)).lerp(cRidge, Math.max(0, elevT - 0.58) * 1.15);
+    if (wy > 6 && wy < 138) {
+      cTmp.lerp(cBlossomPatch, blossomPatch * 0.34);
     }
-    if (dLake < 410 && wy < lakeWaterY + 5) {
+    if (dLake < 395 && wy < lakeWaterY + 5) {
       cTmp.lerp(cShore, smoothstep(lakeWaterY + 5, lakeWaterY + 0.4, wy) * 0.65);
     }
     colors[i * 3] = cTmp.r;
@@ -4516,8 +4520,8 @@ function buildSakuraCloudlineWorld(
   group.add(new THREE.Mesh(terrGeo, terrMat));
   disposables.push(terrGeo, terrMat);
 
-  // 2. Crystal Azure Highland Cloud Lake
-  const lakeGeo = new THREE.CircleGeometry(375, 56);
+  // 2. Crystal Azure Valley Lake + Sunlit Floating Cloud-Sea Mist Banks (above Tier 1 so summit climbs ABOVE clouds!)
+  const lakeGeo = new THREE.CircleGeometry(340, 56);
   lakeGeo.rotateX(-Math.PI / 2);
   const lakeMat = new THREE.MeshStandardMaterial({
     color: 0x228be6,
@@ -4532,11 +4536,32 @@ function buildSakuraCloudlineWorld(
   group.add(lakeMesh);
   disposables.push(lakeGeo, lakeMat);
 
-  // 3. SIGNATURE HORIZON LANDMARK: Majestic Snow-Capped Mt. Fuji Peak framed straight ahead!
+  const mistGeo = new THREE.CircleGeometry(1, 32);
+  mistGeo.rotateX(-Math.PI / 2);
+  const mistMat = new THREE.MeshBasicMaterial({
+    color: 0xfff4f9,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+  });
+  const cloudBanks: [number, number, number, number, number][] = [
+    [-820, 52, -620, 420, 290],
+    [-220, 62, -1680, 780, 340],
+    [920, 58, -740, 380, 310],
+  ];
+  for (const [mx, my, mz, rx, rz] of cloudBanks) {
+    const m = new THREE.Mesh(mistGeo, mistMat);
+    m.position.set(mx, my, mz);
+    m.scale.set(rx, 1, rz);
+    group.add(m);
+  }
+  disposables.push(mistGeo, mistMat);
+
+  // 3. SIGNATURE HORIZON LANDMARK: Majestic Snow-Capped Mt. Fuji Peak (830m+ clear of EVERY road point!)
   const fujiGroup = new THREE.Group();
-  fujiGroup.position.set(110, floorY - 12, -1620);
-  const fujiBaseGeo = new THREE.CylinderGeometry(92, 820, 620, 32, 1, false);
-  const fujiSnowGeo = new THREE.CylinderGeometry(95, 386, 242, 32, 1, false);
+  fujiGroup.position.set(-260, floorY - 12, -2680);
+  const fujiBaseGeo = new THREE.CylinderGeometry(96, 760, 760, 32, 1, false);
+  const fujiSnowGeo = new THREE.CylinderGeometry(100, 412, 298, 32, 1, false);
   const fujiSlopeMat = new THREE.MeshStandardMaterial({
     color: 0x3b527c,
     roughness: 0.86,
@@ -4545,34 +4570,34 @@ function buildSakuraCloudlineWorld(
   });
   const fujiSnowMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    emissive: 0xdbeafe,
-    emissiveIntensity: 0.16,
-    roughness: 0.58,
+    emissive: 0xe0f2fe,
+    emissiveIntensity: 0.18,
+    roughness: 0.56,
     metalness: 0.04,
     fog: false,
   });
   const fujiBase = new THREE.Mesh(fujiBaseGeo, fujiSlopeMat);
-  fujiBase.position.y = 310;
+  fujiBase.position.y = 380;
   const fujiSnow = new THREE.Mesh(fujiSnowGeo, fujiSnowMat);
-  fujiSnow.position.y = 501;
+  fujiSnow.position.y = 612;
   // Soft luminous sunlit cloud sea ring wrapping Mt. Fuji's mid-slope
-  const cloudRingGeo = new THREE.TorusGeometry(540, 46, 8, 36);
+  const cloudRingGeo = new THREE.TorusGeometry(590, 52, 8, 36);
   cloudRingGeo.rotateX(Math.PI * 0.5);
   const cloudRingMat = new THREE.MeshBasicMaterial({
     color: 0xfff5f9,
     transparent: true,
-    opacity: 0.45,
+    opacity: 0.46,
     depthWrite: false,
     fog: false,
   });
   const cloudRing = new THREE.Mesh(cloudRingGeo, cloudRingMat);
-  cloudRing.position.y = 175;
+  cloudRing.position.y = 225;
   cloudRing.scale.set(1.18, 0.34, 1.0);
   fujiGroup.add(fujiBase, fujiSnow, cloudRing);
   group.add(fujiGroup);
   disposables.push(fujiBaseGeo, fujiSnowGeo, fujiSlopeMat, fujiSnowMat, cloudRingGeo, cloudRingMat);
 
-  // 4. Vermilion Lake Torii + 2 Highway Shrine Torii Portals (clearance +21m, deep-grounded pillars)
+  // 4. Vermilion Lake Torii + 3 Deep-Grounded Mountain Shrine Torii Portals (clearance +21m)
   const vermilionMat = new THREE.MeshStandardMaterial({ color: 0xd93829, roughness: 0.44, metalness: 0.14 });
   const blackCapMat = new THREE.MeshStandardMaterial({ color: 0x1e222b, roughness: 0.48, metalness: 0.25 });
   const goldTrimMat = new THREE.MeshStandardMaterial({ color: 0xf5c542, roughness: 0.32, metalness: 0.78 });
@@ -4605,17 +4630,17 @@ function buildSakuraCloudlineWorld(
     return tg;
   };
 
-  // Giant Floating Lakeside Torii standing prominently in the turquoise water visible from the Lake Bowl!
-  const lakeTorii = buildTorii(32, 36, 12);
-  lakeTorii.position.set(lakeX + 10, lakeWaterY - 1, lakeZ + 55);
-  lakeTorii.rotation.y = -0.55;
+  // Giant Floating Lakeside Torii gleaming in the western valley lake below the downhill ridge
+  const lakeTorii = buildTorii(32, 36, 14);
+  lakeTorii.position.set(lakeX + 105, lakeWaterY - 1, lakeZ + 25);
+  lakeTorii.rotation.y = 0.65;
   group.add(lakeTorii);
 
-  // Two monumental Shrine Torii Portals straddling the highway (+21m clear, +38m deep-grounded pillars!)
+  // Three monumental Mountain Shrine Torii Portals (Valley Gate, 138m Summit Sanctuary Gate, Downhill Gate)
   const yUp = new THREE.Vector3(0, 1, 0);
-  for (const gt of [0.075, 0.72]) {
+  for (const gt of [0.022, 0.525, 0.835]) {
     const f = spline.getFrameAtDistance(gt * spline.totalLength);
-    const gate = buildTorii(hw * 2 + 12, 23, 38);
+    const gate = buildTorii(hw * 2 + 12, 23, 56);
     gate.position.set(f.pos.x, f.pos.y - 1.5, f.pos.z);
     const fwd = new THREE.Vector3(f.tangent.x, 0, f.tangent.z).normalize();
     const rgt = new THREE.Vector3().crossVectors(fwd, yUp).normalize();
@@ -4623,9 +4648,9 @@ function buildSakuraCloudlineWorld(
     group.add(gate);
   }
 
-  // 5. Hilltop Five-Story Vermilion & White Pagoda overlooking the Lake & Fuji
+  // 5. Cloud-Sea Summit Five-Story Vermilion & White Pagoda crowning the 138m Peak Overlook!
   const pagoda = new THREE.Group();
-  pagoda.position.set(420, 34, -550);
+  pagoda.position.set(60, 130, -1205);
   const pagWallMat = new THREE.MeshStandardMaterial({ color: 0xf8f3ee, roughness: 0.72 });
   const pagRoofGeo = new THREE.ConeGeometry(1, 0.42, 4);
   pagRoofGeo.rotateY(Math.PI * 0.25);
@@ -4633,41 +4658,42 @@ function buildSakuraCloudlineWorld(
   const spireGeo = new THREE.CylinderGeometry(0.22, 0.55, 16, 8);
   disposables.push(pagWallMat, pagRoofGeo, pagCoreGeo, spireGeo);
   for (let tier = 0; tier < 5; tier++) {
-    const w = 16 - tier * 1.8;
-    const y = tier * 8.6;
+    const w = 18 - tier * 2.0;
+    const y = tier * 9.2;
     const core = new THREE.Mesh(pagCoreGeo, tier % 2 === 0 ? vermilionMat : pagWallMat);
-    core.position.y = y + 4.2;
-    core.scale.set(w * 0.72, 8.0, w * 0.72);
+    core.position.y = y + 4.4;
+    core.scale.set(w * 0.72, 8.4, w * 0.72);
     const roof = new THREE.Mesh(pagRoofGeo, blackCapMat);
-    roof.position.y = y + 9.0;
+    roof.position.y = y + 9.4;
     roof.scale.set(w * 1.18, w * 0.56, w * 1.18);
     pagoda.add(core, roof);
   }
   const pagSpire = new THREE.Mesh(spireGeo, goldTrimMat);
-  pagSpire.position.y = 5 * 8.6 + 8.5;
+  pagSpire.position.y = 5 * 9.2 + 8.5;
   pagoda.add(pagSpire);
   group.add(pagoda);
 
-  // 6. Organic Multi-Cluster Sakura Cherry Trees + Overhead Blossom Canopy Boughs (3 InstancedMeshes!)
+  // 6. Organic Multi-Cluster Sakura Cherry Trees lining EVERY Winding Mountain Tier & Summit (3 InstancedMeshes!)
   const sakuraTrees: { x: number; y: number; z: number; s: number; rotY: number; archIn: number }[] = [];
-  for (let i = 10; i < spline.sampleCount - 10; i += 14) {
+  for (let i = 8; i < spline.sampleCount - 8; i += 10) {
     const f = spline.samples[i];
-    const onMainBlossomCorridor = Math.abs(f.pos.x) < 42 && f.pos.z < -40 && f.pos.z > -540;
-    const sides = onMainBlossomCorridor ? ([-1, 1] as const) : [((i / 14) | 0) % 2 === 0 ? -1 : 1];
+    const onBlossomCorridor =
+      (Math.abs(f.pos.x) < 35 && f.pos.z < -25 && f.pos.z > -200) ||
+      (f.pos.y > 130 && f.pos.z < -1050);
+    const sides = onBlossomCorridor ? ([-1, 1] as const) : [((i / 10) | 0) % 2 === 0 ? -1 : 1];
     for (const side of sides) {
-      const dist = onMainBlossomCorridor ? hw + 9.5 + rand() * 3.5 : hw + 13 + rand() * 24;
+      const dist = onBlossomCorridor ? hw + 9.0 + rand() * 3.0 : hw + 11.5 + rand() * 19;
       const tx = f.pos.x + f.flatRight.x * side * dist;
       const tz = f.pos.z + f.flatRight.z * side * dist;
-      // Keep lake water clear of trees
-      if (Math.hypot(tx - lakeX, tz - lakeZ) < 355) continue;
-      if (queryRoad(tx, tz).minDist < hw + 8.5) continue;
+      if (Math.hypot(tx - lakeX, tz - lakeZ) < 335) continue;
+      if (queryRoad(tx, tz).minDist < hw + 8.0) continue;
       sakuraTrees.push({
         x: tx,
-        y: f.pos.y - 2.2,
+        y: f.pos.y - 3.0,
         z: tz,
-        s: onMainBlossomCorridor ? 1.15 + rand() * 0.25 : 0.85 + rand() * 0.52,
+        s: onBlossomCorridor ? 1.18 + rand() * 0.25 : 0.92 + rand() * 0.52,
         rotY: rand() * Math.PI * 2,
-        archIn: onMainBlossomCorridor ? -side : 0,
+        archIn: onBlossomCorridor ? -side : 0,
       });
     }
   }
