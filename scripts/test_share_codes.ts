@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { CosmeticManagerImpl, COSMETIC_PACKS } from '../src/progression/CosmeticManager';
-import { CurrencyManagerImpl, ECONOMY_STORAGE_KEY, getPartPrice, makePartKey } from '../src/progression/CurrencyManager';
+import { CurrencyManagerImpl, ECONOMY_STORAGE_KEY, getPartPrice, makePartKey, ownedPresetBuild } from '../src/progression/CurrencyManager';
 import { LIVERY_PRESETS, contrastingStripes } from '../src/progression/LiveryPresets';
 import { PerformanceManagerImpl } from '../src/progression/PerformanceManager';
-import { cleanBuildName, readBuilds, writeBuilds } from '../src/progression/SavedBuilds';
-import { computeShareCodeCheckoutDiff, decodeLiveryShareCode, decodeTuneShareCode, encodeLiveryShareCode,
-  encodeTuneShareCode, FEATURED_SHARE_CODES, isLiveryShareCode } from '../src/progression/ShareCodeCodec';
-import { TUNING_PRESETS, type VehicleMechanicalLoadout } from '../src/progression/VehicleMechanicalLoadout';
+import { cleanBuildName, clearBuildSlot, readBuilds, readBuildSlots, renameBuildSlot, saveBuildToSlot, writeBuilds } from '../src/progression/SavedBuilds';
+import { computeShareCodeCheckoutDiff, decodeAnyShareCode, decodeBuildShareCode, decodeLiveryShareCode, decodeTuneShareCode,
+  encodeBuildShareCode, encodeLiveryShareCode, encodeTuneShareCode, FEATURED_SHARE_CODES, isBuildShareCode, isLiveryShareCode } from '../src/progression/ShareCodeCodec';
+import { createDefaultMechanicalLoadout, TUNING_PRESETS, type VehicleMechanicalLoadout } from '../src/progression/VehicleMechanicalLoadout';
 import { ALL_CAR_IDS, createDefaultLoadout, EXHAUST_STYLE_OPTIONS, RIM_STYLE_OPTIONS, sanitizeLoadout } from '../src/progression/VehicleVisualLoadout';
 
 const mech: VehicleMechanicalLoadout = { engine:'apex-gt3', aspiration:'twin-turbo', exhaust:'sport-flow',
@@ -114,4 +114,44 @@ assert.deepEqual(readBuilds('apex-v12',store),[]);
 assert.equal(cleanBuildName(' <test>\x00 '),'test');
 assert.deepEqual(readBuilds(carId,{...store,getItem:()=>'{bad'}),[]);
 assert.deepEqual(readBuilds(carId,{...store,getItem:()=>'[null,{},42]'}),[]);
-console.log('[PASS] 2880 livery combinations, five-car tunes, featured codes, CRC, rejection, saved builds and checkout rollback');
+
+// Unified Full Build (`B-`) share code round-trip, CRC tampering & decodeAnyShareCode dispatch
+for (const cid of ALL_CAR_IDS) {
+  const fullVis = { ...visual, ...LIVERY_PRESETS[2].recipe, rimStyle: 'te37-6spoke' as const };
+  const bCode = encodeBuildShareCode(cid, fullVis, mech);
+  assert.ok(isBuildShareCode(bCode), bCode);
+  const bDec = decodeBuildShareCode(bCode);
+  assert.ok(bDec.ok);
+  assert.equal(bDec.carId, cid);
+  assert.deepEqual(bDec.loadout, sanitizeLoadout(fullVis, packs));
+  assert.deepEqual(bDec.mech, mech);
+  assert.deepEqual(decodeAnyShareCode(bCode), bDec);
+  const last = bCode.slice(-1);
+  assert.deepEqual(decodeBuildShareCode(bCode.slice(0, -1) + (last === 'A' ? 'B' : 'A')), { ok: false, reason: 'checksum' });
+}
+
+// Fixed 6-slot full-build API: in-place overwrite when full (6/6), rename, clear without shifting
+const slotRes = saveBuildToSlot(carId, 1, { carId, visual: createDefaultLoadout(), mech: createDefaultMechanicalLoadout() }, '方案 1', store);
+assert.ok(slotRes.ok);
+assert.equal(readBuildSlots(carId, store)[1]?.visual.spoiler, 'stock');
+const renRes = renameBuildSlot(carId, 1, '赛道定制', store);
+assert.ok(renRes.ok);
+assert.equal(renRes.saved.name, '赛道定制');
+assert.ok(clearBuildSlot(carId, 1, store));
+assert.equal(readBuilds(carId, store).length, 5);
+
+// ownedPresetBuild: applies owned visual + mechanical parts & safely retains locked slots
+const appliedOwned = ownedPresetBuild(
+  createDefaultLoadout(),
+  createDefaultMechanicalLoadout(),
+  visual,
+  mech,
+  true,
+  (p) => p.slot === 'tires' || p.slot === 'spoiler'
+);
+assert.equal(appliedOwned.partial, true);
+assert.equal(appliedOwned.visual.spoiler, visual.spoiler);
+assert.equal(appliedOwned.mech.tires, mech.tires);
+assert.equal(appliedOwned.mech.engine, 'stock');
+
+console.log('[PASS] 2880 livery combinations, five-car tunes, B-code full builds, 6-slot overwrite/rename/clear, featured codes, CRC & checkout rollback');

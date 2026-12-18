@@ -40,6 +40,14 @@ body:has(dialog.share-panel[open]) .garage-actions { visibility:hidden; }
 .share-panel .share-trial { color:#80faf3; border-color:#249d9d; }
 .share-panel output:not(:empty) { padding:7px; text-align:center; background:#184557; color:#fff; }
 .share-panel output:empty,.share-panel footer:empty { display:none; }
+.share-advanced { margin-top:12px; padding-top:8px; border-top:1px solid #24374d; }
+.share-advanced summary { cursor:pointer; font-size:11.5px; font-weight:700; color:#9ebad1; user-select:none; }
+.share-advanced summary:hover { color:#77ece7; }
+.share-slot-picker { margin-top:10px; display:flex; flex-direction:column; gap:6px; }
+.share-slot-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; }
+.share-slot-empty { border-style:dashed !important; color:#9ebad1 !important; }
+.share-saved-slot { margin-top:6px; }
+.share-saved-slot > button:first-child { flex:1; text-align:left; }
 @media (max-height:540px), (max-width:760px) {
   dialog.share-panel { padding:7px; gap:5px; }
   .share-panel[open] { display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto minmax(0,1fr) auto auto; }

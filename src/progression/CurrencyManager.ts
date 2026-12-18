@@ -1,6 +1,6 @@
 import { cosmeticManager } from './CosmeticManager';
 import { performanceManager } from './PerformanceManager';
-import { getMechanicalPart, MECHANICAL_SLOTS, MechanicalSlot, VehicleMechanicalLoadout } from './VehicleMechanicalLoadout';
+import { getMechanicalPart, MECHANICAL_SLOTS, MechanicalSlot, sanitizeMechanicalLoadout, VehicleMechanicalLoadout } from './VehicleMechanicalLoadout';
 import type { AIDifficulty, SteeringAssistMode } from '../settings/SettingsManager';
 import { recordsManager, StorageLike } from '../records/RecordsManager';
 import { masteryManager } from './MasteryManager';
@@ -676,4 +676,30 @@ export function ownedPresetVisual(current: VehicleVisualLoadout, requested: Vehi
     }
   }
   return { visual, partial };
+}
+
+/**
+ * Applies a full saved build (visual + mechanical + tuning) while strictly preserving
+ * current items in any locked/unowned slot. Quick switching never invokes checkout.
+ */
+export function ownedPresetBuild(
+  curVisual: VehicleVisualLoadout,
+  curMech: VehicleMechanicalLoadout,
+  reqVisual: VehicleVisualLoadout,
+  reqMech: VehicleMechanicalLoadout,
+  unlockedPack: boolean,
+  owns: (part: PricedPart) => boolean
+): { visual: VehicleVisualLoadout; mech: VehicleMechanicalLoadout; partial: boolean } {
+  const visRes = ownedPresetVisual(curVisual, reqVisual, unlockedPack, owns);
+  let partial = visRes.partial;
+  const mech: VehicleMechanicalLoadout = { ...reqMech, tuning: { ...reqMech.tuning } };
+  for (const part of pricedParts(reqVisual, reqMech)) {
+    if (part.price && !owns(part) && MECHANICAL_SLOTS.includes(part.slot as MechanicalSlot)) {
+      const slot = part.slot as MechanicalSlot;
+      Object.assign(mech, { [slot]: curMech[slot] });
+      partial = true;
+    }
+  }
+  const cleanMech = sanitizeMechanicalLoadout(mech, visRes.visual);
+  return { visual: visRes.visual, mech: cleanMech, partial };
 }

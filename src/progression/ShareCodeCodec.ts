@@ -112,18 +112,23 @@ class BitWriter {
       this.bits.push((value >>> i) & 1);
     }
   }
-  crc10(kindBit: number): number {
+  crc10(prefix: 'L' | 'T' | 'B'): number {
     let crc = 0x3ff;
     const feed = (bit: number) => {
       const xor = ((crc >>> 9) & 1) ^ bit;
       crc = ((crc << 1) & 0x3ff) ^ (xor ? 0x233 : 0);
     };
-    feed(kindBit);
+    if (prefix === 'L') feed(0);
+    else if (prefix === 'T') feed(1);
+    else {
+      feed(1);
+      feed(0);
+    }
     for (const b of this.bits) feed(b);
     return crc;
   }
-  finish(prefix: 'L' | 'T'): string {
-    const crc = this.crc10(prefix === 'L' ? 0 : 1);
+  finish(prefix: 'L' | 'T' | 'B'): string {
+    const crc = this.crc10(prefix);
     this.push(crc, 10);
     let raw = '';
     for (let i = 0; i < this.bits.length; i += 5) {
@@ -189,18 +194,7 @@ function matchPresetIndex(v: VehicleVisualLoadout): number {
   });
 }
 
-/**
- * Encodes a compact, pure-cosmetic Livery share code (`L-XXXX-XXXX`).
- * Strictly excludes performance/aero parts (`spoiler`, `bodyKit`, `stance`) so importing
- * a livery NEVER overwrites a player's tuned aero setup.
- */
-export function encodeLiveryShareCode(carId: string, loadout: VehicleVisualLoadout): string {
-  if (!isValidCarId(carId)) throw new RangeError('car');
-  const v = sanitizeLoadout(loadout, packs);
-  const w = new BitWriter();
-  w.push(V2_VERSION, 2);
-  w.push(ALL_CAR_IDS.indexOf(carId), 3);
-
+function writeLiveryPayload(w: BitWriter, v: VehicleVisualLoadout): void {
   const presetIdx = matchPresetIndex(v);
   if (presetIdx >= 0) {
     w.push(1, 1);
@@ -267,26 +261,9 @@ export function encodeLiveryShareCode(carId: string, loadout: VehicleVisualLoado
   });
   w.push(extMask, LIVERY_EXTRA_OPTIONS.length);
   for (const [idx, bits] of extVals) w.push(idx, bits);
-
-  return w.finish('L');
 }
 
-/**
- * Encodes a compact Performance & Aero Tune share code (`T-XXXX-XXXX`).
- * Captures all 6 mechanical upgrade slots, all 5 tuning sliders, and performance aero (`spoiler`, `bodyKit`, `stance`).
- */
-export function encodeTuneShareCode(
-  carId: string,
-  visual: VehicleVisualLoadout,
-  mech: VehicleMechanicalLoadout
-): string {
-  if (!isValidCarId(carId)) throw new RangeError('car');
-  const v = sanitizeLoadout(visual, packs);
-  const setup = sanitizeMechanicalLoadout(mech, v);
-  const w = new BitWriter();
-  w.push(V2_VERSION, 2);
-  w.push(ALL_CAR_IDS.indexOf(carId), 3);
-
+function writeTunePayload(w: BitWriter, v: VehicleVisualLoadout, setup: VehicleMechanicalLoadout): void {
   let aeroMask = 0;
   const aeroVals: [number, number][] = [];
   AERO_OPTIONS.forEach(([key, list, bits], i) => {
@@ -321,16 +298,69 @@ export function encodeTuneShareCode(
   });
   w.push(tuneMask, TUNING_KEYS.length);
   for (const tv of tuneVals) w.push(tv, 5);
+}
 
+/**
+ * Encodes a compact, pure-cosmetic Livery share code (`L-XXXX-XXXX`).
+ * Strictly excludes performance/aero parts (`spoiler`, `bodyKit`, `stance`) so importing
+ * a livery NEVER overwrites a player's tuned aero setup.
+ */
+export function encodeLiveryShareCode(carId: string, loadout: VehicleVisualLoadout): string {
+  if (!isValidCarId(carId)) throw new RangeError('car');
+  const v = sanitizeLoadout(loadout, packs);
+  const w = new BitWriter();
+  w.push(V2_VERSION, 2);
+  w.push(ALL_CAR_IDS.indexOf(carId), 3);
+  writeLiveryPayload(w, v);
+  return w.finish('L');
+}
+
+/**
+ * Encodes a compact Performance & Aero Tune share code (`T-XXXX-XXXX`).
+ * Captures all 6 mechanical upgrade slots, all 5 tuning sliders, and performance aero (`spoiler`, `bodyKit`, `stance`).
+ */
+export function encodeTuneShareCode(
+  carId: string,
+  visual: VehicleVisualLoadout,
+  mech: VehicleMechanicalLoadout
+): string {
+  if (!isValidCarId(carId)) throw new RangeError('car');
+  const v = sanitizeLoadout(visual, packs);
+  const setup = sanitizeMechanicalLoadout(mech, v);
+  const w = new BitWriter();
+  w.push(V2_VERSION, 2);
+  w.push(ALL_CAR_IDS.indexOf(carId), 3);
+  writeTunePayload(w, v, setup);
   return w.finish('T');
 }
 
-function parseV2Bits(code: string, expected: 'L' | 'T'): Failure | { ok: true; bits: number[] } {
+/**
+ * Encodes a unified Full Build share code (`B-XXXX-XXXX-...`).
+ * Captures the complete vehicle configuration: paint, livery, rims, exhaust, aero, all 6 mechanical slots & 5 tuning sliders.
+ */
+export function encodeBuildShareCode(
+  carId: string,
+  visual: VehicleVisualLoadout,
+  mech: VehicleMechanicalLoadout
+): string {
+  if (!isValidCarId(carId)) throw new RangeError('car');
+  const v = sanitizeLoadout(visual, packs);
+  const setup = sanitizeMechanicalLoadout(mech, v);
+  const w = new BitWriter();
+  w.push(V2_VERSION, 2);
+  w.push(ALL_CAR_IDS.indexOf(carId), 3);
+  writeLiveryPayload(w, v);
+  writeTunePayload(w, v, setup);
+  return w.finish('B');
+}
+
+function parseV2Bits(code: string, expected: 'L' | 'T' | 'B'): Failure | { ok: true; bits: number[] } {
   const clean = code.trim().toUpperCase().replace(/\s+/g, '');
-  const m = /^([LT])-([0-9A-Z-]+)$/.exec(clean);
+  const m = /^([LTB])-([0-9A-Z-]+)$/.exec(clean);
   if (!m || m[1] !== expected) return { ok: false, reason: 'format' };
   const payload = m[2].replace(/-/g, '');
-  if (payload.length < 4 || payload.length > 64) return { ok: false, reason: 'format' };
+  const maxLen = expected === 'B' ? 88 : 64;
+  if (payload.length < 4 || payload.length > maxLen) return { ok: false, reason: 'format' };
   const bits: number[] = [];
   for (const ch of payload) {
     const v = B32_MAP[ch];
@@ -340,7 +370,7 @@ function parseV2Bits(code: string, expected: 'L' | 'T'): Failure | { ok: true; b
   return { ok: true, bits };
 }
 
-function verifyV2Checksum(allBits: number[], consumedBits: number, expected: 'L' | 'T'): boolean {
+function verifyV2Checksum(allBits: number[], consumedBits: number, expected: 'L' | 'T' | 'B'): boolean {
   const pad = allBits.length - (consumedBits + 10);
   if (pad < 0 || pad >= 5) return false;
   for (let i = consumedBits + 10; i < allBits.length; i++) {
@@ -351,11 +381,111 @@ function verifyV2Checksum(allBits: number[], consumedBits: number, expected: 'L'
     const xor = ((crc >>> 9) & 1) ^ bit;
     crc = ((crc << 1) & 0x3ff) ^ (xor ? 0x233 : 0);
   };
-  feed(expected === 'L' ? 0 : 1);
+  if (expected === 'L') feed(0);
+  else if (expected === 'T') feed(1);
+  else {
+    feed(1);
+    feed(0);
+  }
   for (let i = 0; i < consumedBits; i++) feed(allBits[i]);
   let stored = 0;
   for (let i = 0; i < 10; i++) stored = (stored << 1) | allBits[consumedBits + i];
   return crc === stored;
+}
+
+function readLiveryPayload(r: BitReader): VehicleVisualLoadout | null {
+  const loadout = createDefaultLoadout();
+  const isPreset = r.read(1);
+  if (isPreset === null) return null;
+
+  if (isPreset === 1) {
+    const presetIdx = r.read(4);
+    if (presetIdx === null || presetIdx >= LIVERY_PRESETS.length) return null;
+    Object.assign(loadout, LIVERY_PRESETS[presetIdx].recipe);
+    const colMask = r.read(EXTRA_COLORS.length);
+    if (colMask === null) return null;
+    for (let i = 0; i < EXTRA_COLORS.length; i++) {
+      if (!(colMask & (1 << i))) continue;
+      const hasVal = r.read(1);
+      if (hasVal === null) return null;
+      if (hasVal === 0) {
+        loadout[EXTRA_COLORS[i]] = null;
+      } else {
+        const rgb = readColor(r);
+        if (rgb === null) return null;
+        loadout[EXTRA_COLORS[i]] = rgb;
+      }
+    }
+  } else {
+    const paintMask = r.read(LIVERY_PAINT_OPTIONS.length + 1);
+    if (paintMask === null) return null;
+    for (let i = 0; i < LIVERY_PAINT_OPTIONS.length; i++) {
+      if (!(paintMask & (1 << i))) continue;
+      const [key, list, width] = LIVERY_PAINT_OPTIONS[i];
+      const idx = r.read(width);
+      if (idx === null || idx >= list.length) return null;
+      Object.assign(loadout, { [key]: list[idx].id });
+    }
+    if (paintMask & (1 << LIVERY_PAINT_OPTIONS.length)) {
+      const num = r.read(7);
+      if (num === null || num > 99) return null;
+      loadout.raceNumber = num;
+    }
+    const colMask = r.read(LIVERY_COLORS.length);
+    if (colMask === null) return null;
+    for (let i = 0; i < LIVERY_COLORS.length; i++) {
+      if (!(colMask & (1 << i))) continue;
+      const rgb = readColor(r);
+      if (rgb === null) return null;
+      loadout[LIVERY_COLORS[i]] = rgb;
+    }
+  }
+
+  const extMask = r.read(LIVERY_EXTRA_OPTIONS.length);
+  if (extMask === null) return null;
+  for (let i = 0; i < LIVERY_EXTRA_OPTIONS.length; i++) {
+    if (!(extMask & (1 << i))) continue;
+    const [key, list, width] = LIVERY_EXTRA_OPTIONS[i];
+    const idx = r.read(width);
+    if (idx === null || idx >= list.length) return null;
+    Object.assign(loadout, { [key]: list[idx].id });
+  }
+  return loadout;
+}
+
+function readTunePayload(r: BitReader): { aero: AeroHardware; mech: VehicleMechanicalLoadout } | null {
+  const aero: AeroHardware = { spoiler: 'stock', bodyKit: 'stock', stance: 'stock' };
+  const aeroMask = r.read(AERO_OPTIONS.length);
+  if (aeroMask === null) return null;
+  for (let i = 0; i < AERO_OPTIONS.length; i++) {
+    if (!(aeroMask & (1 << i))) continue;
+    const [key, list, width] = AERO_OPTIONS[i];
+    const idx = r.read(width);
+    if (idx === null || idx >= list.length) return null;
+    Object.assign(aero, { [key]: list[idx].id });
+  }
+
+  const mech = createDefaultMechanicalLoadout();
+  const mechMask = r.read(MECHANICAL_SLOTS.length);
+  if (mechMask === null) return null;
+  for (let i = 0; i < MECHANICAL_SLOTS.length; i++) {
+    if (!(mechMask & (1 << i))) continue;
+    const slot = MECHANICAL_SLOTS[i];
+    const idx = r.read(MECH_BITS[i]);
+    const keys = Object.keys(MECHANICAL_PARTS[slot]);
+    if (idx === null || idx >= keys.length) return null;
+    Object.assign(mech, { [slot]: keys[idx] });
+  }
+
+  const tuneMask = r.read(TUNING_KEYS.length);
+  if (tuneMask === null) return null;
+  for (let i = 0; i < TUNING_KEYS.length; i++) {
+    if (!(tuneMask & (1 << i))) continue;
+    const raw = r.read(5);
+    if (raw === null || raw > 20) return null;
+    mech.tuning[TUNING_KEYS[i]] = raw - 10;
+  }
+  return { aero, mech };
 }
 
 function decodeV2Livery(code: string): Livery | Failure {
@@ -370,62 +500,8 @@ function decodeV2Livery(code: string): Livery | Failure {
   if (carIdx === null || carIdx >= ALL_CAR_IDS.length) return { ok: false, reason: 'car' };
   const carId = ALL_CAR_IDS[carIdx];
 
-  const loadout = createDefaultLoadout();
-  const isPreset = r.read(1);
-  if (isPreset === null) return { ok: false, reason: 'format' };
-
-  if (isPreset === 1) {
-    const presetIdx = r.read(4);
-    if (presetIdx === null || presetIdx >= LIVERY_PRESETS.length) return { ok: false, reason: 'format' };
-    Object.assign(loadout, LIVERY_PRESETS[presetIdx].recipe);
-    const colMask = r.read(EXTRA_COLORS.length);
-    if (colMask === null) return { ok: false, reason: 'format' };
-    for (let i = 0; i < EXTRA_COLORS.length; i++) {
-      if (!(colMask & (1 << i))) continue;
-      const hasVal = r.read(1);
-      if (hasVal === null) return { ok: false, reason: 'format' };
-      if (hasVal === 0) {
-        loadout[EXTRA_COLORS[i]] = null;
-      } else {
-        const rgb = readColor(r);
-        if (rgb === null) return { ok: false, reason: 'format' };
-        loadout[EXTRA_COLORS[i]] = rgb;
-      }
-    }
-  } else {
-    const paintMask = r.read(LIVERY_PAINT_OPTIONS.length + 1);
-    if (paintMask === null) return { ok: false, reason: 'format' };
-    for (let i = 0; i < LIVERY_PAINT_OPTIONS.length; i++) {
-      if (!(paintMask & (1 << i))) continue;
-      const [key, list, width] = LIVERY_PAINT_OPTIONS[i];
-      const idx = r.read(width);
-      if (idx === null || idx >= list.length) return { ok: false, reason: 'format' };
-      Object.assign(loadout, { [key]: list[idx].id });
-    }
-    if (paintMask & (1 << LIVERY_PAINT_OPTIONS.length)) {
-      const num = r.read(7);
-      if (num === null || num > 99) return { ok: false, reason: 'format' };
-      loadout.raceNumber = num;
-    }
-    const colMask = r.read(LIVERY_COLORS.length);
-    if (colMask === null) return { ok: false, reason: 'format' };
-    for (let i = 0; i < LIVERY_COLORS.length; i++) {
-      if (!(colMask & (1 << i))) continue;
-      const rgb = readColor(r);
-      if (rgb === null) return { ok: false, reason: 'format' };
-      loadout[LIVERY_COLORS[i]] = rgb;
-    }
-  }
-
-  const extMask = r.read(LIVERY_EXTRA_OPTIONS.length);
-  if (extMask === null) return { ok: false, reason: 'format' };
-  for (let i = 0; i < LIVERY_EXTRA_OPTIONS.length; i++) {
-    if (!(extMask & (1 << i))) continue;
-    const [key, list, width] = LIVERY_EXTRA_OPTIONS[i];
-    const idx = r.read(width);
-    if (idx === null || idx >= list.length) return { ok: false, reason: 'format' };
-    Object.assign(loadout, { [key]: list[idx].id });
-  }
+  const loadout = readLiveryPayload(r);
+  if (!loadout) return { ok: false, reason: 'format' };
 
   const consumed = bits.length - r.remaining();
   if (!verifyV2Checksum(bits, consumed, 'L')) return { ok: false, reason: 'checksum' };
@@ -444,43 +520,41 @@ function decodeV2Tune(code: string): Tune | Failure {
   if (carIdx === null || carIdx >= ALL_CAR_IDS.length) return { ok: false, reason: 'car' };
   const carId = ALL_CAR_IDS[carIdx];
 
-  const aero: AeroHardware = { spoiler: 'stock', bodyKit: 'stock', stance: 'stock' };
-  const aeroMask = r.read(AERO_OPTIONS.length);
-  if (aeroMask === null) return { ok: false, reason: 'format' };
-  for (let i = 0; i < AERO_OPTIONS.length; i++) {
-    if (!(aeroMask & (1 << i))) continue;
-    const [key, list, width] = AERO_OPTIONS[i];
-    const idx = r.read(width);
-    if (idx === null || idx >= list.length) return { ok: false, reason: 'format' };
-    Object.assign(aero, { [key]: list[idx].id });
-  }
-
-  const mech = createDefaultMechanicalLoadout();
-  const mechMask = r.read(MECHANICAL_SLOTS.length);
-  if (mechMask === null) return { ok: false, reason: 'format' };
-  for (let i = 0; i < MECHANICAL_SLOTS.length; i++) {
-    if (!(mechMask & (1 << i))) continue;
-    const slot = MECHANICAL_SLOTS[i];
-    const idx = r.read(MECH_BITS[i]);
-    const keys = Object.keys(MECHANICAL_PARTS[slot]);
-    if (idx === null || idx >= keys.length) return { ok: false, reason: 'format' };
-    Object.assign(mech, { [slot]: keys[idx] });
-  }
-
-  const tuneMask = r.read(TUNING_KEYS.length);
-  if (tuneMask === null) return { ok: false, reason: 'format' };
-  for (let i = 0; i < TUNING_KEYS.length; i++) {
-    if (!(tuneMask & (1 << i))) continue;
-    const raw = r.read(5);
-    if (raw === null || raw > 20) return { ok: false, reason: 'format' };
-    mech.tuning[TUNING_KEYS[i]] = raw - 10;
-  }
+  const tuneData = readTunePayload(r);
+  if (!tuneData) return { ok: false, reason: 'format' };
+  const { aero, mech } = tuneData;
 
   const consumed = bits.length - r.remaining();
   if (!verifyV2Checksum(bits, consumed, 'T')) return { ok: false, reason: 'checksum' };
   const clean = sanitizeMechanicalLoadout(mech, aero);
   if (TUNING_KEYS.some((k) => clean.tuning[k] !== mech.tuning[k])) return { ok: false, reason: 'format' };
   return { ok: true, carId, mech, aero };
+}
+
+export function decodeBuildShareCode(code: string): (Livery & Tune) | Failure {
+  if (typeof code !== 'string') return { ok: false, reason: 'format' };
+  const parsed = parseV2Bits(code, 'B');
+  if (!parsed.ok) return parsed;
+  const { bits } = parsed;
+  const r = new BitReader(bits);
+  const ver = r.read(2);
+  if (ver === null) return { ok: false, reason: 'format' };
+  if (ver !== V2_VERSION) return { ok: false, reason: 'version' };
+  const carIdx = r.read(3);
+  if (carIdx === null || carIdx >= ALL_CAR_IDS.length) return { ok: false, reason: 'car' };
+  const carId = ALL_CAR_IDS[carIdx];
+
+  const livery = readLiveryPayload(r);
+  if (!livery) return { ok: false, reason: 'format' };
+  const tuneData = readTunePayload(r);
+  if (!tuneData) return { ok: false, reason: 'format' };
+  const { aero, mech } = tuneData;
+
+  const consumed = bits.length - r.remaining();
+  if (!verifyV2Checksum(bits, consumed, 'B')) return { ok: false, reason: 'checksum' };
+  const clean = sanitizeMechanicalLoadout(mech, aero);
+  if (TUNING_KEYS.some((k) => clean.tuning[k] !== mech.tuning[k])) return { ok: false, reason: 'format' };
+  return { ok: true, carId, loadout: { ...livery, ...aero }, aero, mech };
 }
 
 // ── Legacy v1 (`NA-LIV-...` / `NA-TUNE-...`) backward-compatible decoder ──
@@ -530,6 +604,11 @@ function decodeV1(code: string, kind: 'LIV' | 'TUNE'): Failure | { ok: true; car
   return { ok: true, carId, fields: data.slice(2) };
 }
 
+export function isBuildShareCode(code: string): boolean {
+  const clean = code.trim().toUpperCase();
+  return clean.startsWith('B-');
+}
+
 export function isTuneShareCode(code: string): boolean {
   const clean = code.trim().toUpperCase();
   return clean.startsWith('T-') || clean.startsWith('NA-TUNE-');
@@ -538,6 +617,13 @@ export function isTuneShareCode(code: string): boolean {
 export function isLiveryShareCode(code: string): boolean {
   const clean = code.trim().toUpperCase();
   return clean.startsWith('L-') || clean.startsWith('NA-LIV-');
+}
+
+export function decodeAnyShareCode(code: string): DecodedBuild | Failure {
+  if (typeof code !== 'string') return { ok: false, reason: 'format' };
+  if (isBuildShareCode(code)) return decodeBuildShareCode(code);
+  if (isTuneShareCode(code)) return decodeTuneShareCode(code);
+  return decodeLiveryShareCode(code);
 }
 
 export function decodeLiveryShareCode(code: string): Livery | Failure {

@@ -147,11 +147,11 @@ export class CarModel {
   private static readonly bodyBatchCache = new Map<string, Map<string, THREE.BufferGeometry>>();
 
   public static isChassisPrewarmed(modelFile: string): boolean {
-    return CarModel.bodyBatchCache.has(modelFile);
+    return CarModel.bodyBatchCache.has(`${modelFile}:body`);
   }
 
   public static prewarmChassis(spec: CarSpec): void {
-    if (CarModel.bodyBatchCache.has(spec.modelFile)) return;
+    if (CarModel.bodyBatchCache.has(`${spec.modelFile}:body`)) return;
     if (!supercarAssets.getCachedSync(spec.modelFile)) return;
     const tmp = new CarModel(spec, undefined, undefined, false);
     tmp.dispose();
@@ -651,6 +651,17 @@ export class CarModel {
       metalness: 0.06,
     });
 
+    if (spec.modelFile === 'katana-m4.glb') {
+      // katana-m4.glb exports exterior body/glass/trim primitives with doubleSided=true
+      // (front hood/bumper triangles have inverted winding); preserve DoubleSide so custom paint/carbon never culls the nose.
+      this.paintMat.side = THREE.DoubleSide;
+      this.carbonMat.side = THREE.DoubleSide;
+      this.glassMat.side = THREE.DoubleSide;
+      this.alloyMat.side = THREE.DoubleSide;
+      this.headlightMat.side = THREE.DoubleSide;
+      this.brakeLightMat.side = THREE.DoubleSide;
+    }
+
     const shadowMat = new THREE.MeshBasicMaterial({
       map: shadowTex,
       transparent: true,
@@ -962,7 +973,7 @@ export class CarModel {
     this.mountWheelsUniversal(roots, modelFile, localWheelsGroup);
 
     // Protect animated steering wheel & preserved factory wing nodes (e.g. PHANTOM-X) from batching!
-    this.batchStaticBodyMeshes(wrapper, preservedNodes);
+    this.batchStaticBodyMeshes(wrapper, preservedNodes, `${modelFile}:body`);
 
     this.bodySlot.add(wrapper);
     const pivots = [...localWheelsGroup.children];
@@ -1048,7 +1059,11 @@ export class CarModel {
     return `glb:${mat.uuid}`;
   }
 
-  private batchStaticBodyMeshes(wrapper: THREE.Group, extraProtected?: (THREE.Object3D | null)[]): void {
+  private batchStaticBodyMeshes(
+    wrapper: THREE.Group,
+    extraProtected?: (THREE.Object3D | null)[],
+    cacheScope?: string
+  ): void {
     wrapper.updateMatrixWorld(true);
     const invWrapper = wrapper.matrixWorld.clone().invert();
 
@@ -1076,12 +1091,13 @@ export class CarModel {
       entry.meshes.push(obj);
     });
 
-    const modelFile = this.spec.modelFile;
-    let modelCache = CarModel.bodyBatchCache.get(modelFile);
-    const cacheWarm = Boolean(modelCache);
-    if (!modelCache) {
-      modelCache = new Map<string, THREE.BufferGeometry>();
-      CarModel.bodyBatchCache.set(modelFile, modelCache);
+    let scopeCache: Map<string, THREE.BufferGeometry> | undefined;
+    if (cacheScope) {
+      scopeCache = CarModel.bodyBatchCache.get(cacheScope);
+      if (!scopeCache) {
+        scopeCache = new Map<string, THREE.BufferGeometry>();
+        CarModel.bodyBatchCache.set(cacheScope, scopeCache);
+      }
     }
 
     const relMatrix = new THREE.Matrix4();
@@ -1090,9 +1106,9 @@ export class CarModel {
       if (entry.meshes.length < 2) continue;
 
       const slotKey = this.getMaterialCacheKey(mat);
-      let merged = modelCache.get(slotKey);
+      let merged = scopeCache?.get(slotKey);
 
-      if (!merged && !cacheWarm) {
+      if (!merged) {
         const hasTex = Boolean((mat as THREE.MeshStandardMaterial).map || (mat as THREE.MeshStandardMaterial).normalMap);
         let allHaveUv = hasTex;
         if (allHaveUv) {
@@ -1162,7 +1178,8 @@ export class CarModel {
         merged = mergeGeometries(prepared, false) ?? undefined;
         prepared.forEach((g) => g.dispose());
         if (!merged) continue;
-        modelCache.set(slotKey, merged);
+        if (scopeCache) scopeCache.set(slotKey, merged);
+        else this.disposables.push(merged);
       }
 
       if (!merged) continue;
@@ -1441,8 +1458,9 @@ export class CarModel {
       stockFace.name = 'stock_wheel_face';
       spinPivot.add(stockFace);
       for (const part of stockWheelFaceParts) stockFace.attach(part);
-      this.batchStaticBodyMeshes(stockFace);
-      this.batchStaticBodyMeshes(spinPivot, [stockFace]);
+      const wheelKey = `${isFront ? 'F' : 'R'}${side < 0 ? 'L' : 'R'}`;
+      this.batchStaticBodyMeshes(stockFace, undefined, `${modelFile}:wheelFace:${wheelKey}`);
+      this.batchStaticBodyMeshes(spinPivot, [stockFace], `${modelFile}:wheelSpin:${wheelKey}`);
       const fit = measureWheelFit(camberPivot, side, this.tireMat, this.brakeDiscMat, caliperGroup);
 
       const customRimSlot = new THREE.Group();
@@ -1509,7 +1527,7 @@ export class CarModel {
       this.disposables.push(skirtGeo, splitGeo, strakeGeo);
     }
 
-    this.batchStaticBodyMeshes(this.fixedAeroSlot);
+    this.batchStaticBodyMeshes(this.fixedAeroSlot, undefined, `${this.spec.modelFile}:fixedAero`);
   }
 
   private disposeThrusters(): void {

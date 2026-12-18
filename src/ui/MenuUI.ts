@@ -1,4 +1,4 @@
-import { renderLookStrips } from './components/LookPresets';
+import { renderLookStrips, renderPodiumLookTray, selectBuildSlot, syncSelectedSlotToBuild } from './components/LookPresets';
 import type { StudioThumbnailRenderer } from '../vfx/StudioThumbnailRenderer';
 import { createVehicleSelectorCard } from './components/VehicleSelectorCard';
 import { buildTrackPosterSvg, getTrackBiomeMeta } from './components/TrackPosterArt';
@@ -11,12 +11,12 @@ import { ACHIEVEMENTS } from '../progression/AchievementCatalog';
 import { DIFFICULTY_PROFILES } from '../ai/AILoadoutMatcher';
 import { getCarShopEntry } from '../progression/CarShop';
 import { cosmeticManager } from '../progression/CosmeticManager';
-import { calculateAssistBonus, ownedPresetVisual, currencyManager, formatCredits, formatCreditsCompact } from '../progression/CurrencyManager';
+import { calculateAssistBonus, ownedPresetBuild, currencyManager, formatCredits, formatCreditsCompact } from '../progression/CurrencyManager';
 import { masteryManager } from '../progression/MasteryManager';
 import { evaluateCarPerformance, getClassIndex, PERFORMANCE_CLASS_ORDER, type PerformanceClass } from '../progression/PerformanceCalculator';
 import { performanceManager } from '../progression/PerformanceManager';
 import { liveProfile } from '../progression/ProfileRepository';
-import { createDefaultLoadout, type CarId } from '../progression/VehicleVisualLoadout';
+import { createDefaultLoadout, isValidCarId, type CarId } from '../progression/VehicleVisualLoadout';
 import { createDefaultMechanicalLoadout } from '../progression/VehicleMechanicalLoadout';
 import { computeCheckpointTs, computeRouteDistance } from '../race/RaceProgress';
 import { getAllRoutes, getTrackConfigById } from '../race/RaceRoute';
@@ -170,6 +170,7 @@ export class MenuUI {
   private readonly catalogGridEl = document.getElementById('catalog-grid')!;
   private readonly catalogInspectorEl = document.getElementById('catalog-inspector');
 
+  private readonly hubPodiumLooksEl = document.getElementById('hub-podium-looks');
   private selectedCar = 0;
   private selectedRouteIndex = 0;
   private previewRouteIndex = 0;
@@ -188,6 +189,8 @@ export class MenuUI {
   private specStatLabels: HTMLElement[] = [];
   private shopProgressEl: HTMLDivElement | null = null;
   private carRankStripEl: HTMLDivElement | null = null;
+  private readonly menuToastEl: HTMLDivElement;
+  private menuToastTimer = 0;
 
   private currentMuted = false;
   private currentTouch = false;
@@ -207,6 +210,10 @@ export class MenuUI {
         this.callbacks.onSubPageChange?.('lobby');
       }
     });
+    this.menuToastEl = document.createElement('div');
+    this.menuToastEl.className = 'menu-toast hidden';
+    this.menuToastEl.setAttribute('role', 'status');
+    this.root.appendChild(this.menuToastEl);
     this.mountVectorIcons();
     this.loadFavorites();
     liveProfile?.onRestore(() => {
@@ -433,7 +440,8 @@ export class MenuUI {
       e.stopPropagation();
       this.stepSelectedRoute(1);
     });
-    this.heroFavBtn?.addEventListener('click', () => {
+    this.heroFavBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
       this.toggleFavorite(this.routeMetas[this.selectedRouteIndex].route.id);
     });
 
@@ -1151,15 +1159,30 @@ export class MenuUI {
     }
   }
 
+  private notifyUser(msg: string): void {
+    this.menuToastEl.textContent = msg;
+    this.menuToastEl.classList.remove('hidden');
+    clearTimeout(this.menuToastTimer);
+    this.menuToastTimer = window.setTimeout(() => this.menuToastEl.classList.add('hidden'), 2600);
+    this.callbacks.onNotify?.(msg);
+  }
+
   private loadFavorites(): void {
     this.favorites.clear();
     for (const id of liveProfile?.favoriteRoutes() ?? []) this.favorites.add(id);
   }
 
   private toggleFavorite(routeId: string): void {
-    if (!liveProfile?.setFavorite(routeId, !this.favorites.has(routeId))) return;
+    const nextFav = !this.favorites.has(routeId);
+    if (!liveProfile?.setFavorite(routeId, nextFav)) return;
     this.loadFavorites();
     this.refreshFavorites();
+    const meta = this.routeMetas.find((m) => m.route.id === routeId);
+    if (meta) {
+      this.notifyUser(
+        t(nextFav ? 'trackFavAdded' : 'trackFavRemoved', { name: this.getRouteTitle(meta) })
+      );
+    }
   }
 
   private refreshFavorites() {
@@ -1388,15 +1411,46 @@ export class MenuUI {
     const c = CAR_SPECS[this.selectedCar];
     const stockEval = evaluateCarPerformance(c, createDefaultLoadout(), createDefaultMechanicalLoadout());
     const curLoadout = cosmeticManager.getLoadout(c.id);
-    renderLookStrips(this.callbacks.studio, c, liveProfile?.isCarOwned(c.id) ?? true, curLoadout, requested => {
-      const { visual, partial } = ownedPresetVisual(curLoadout, requested, cosmeticManager.isUnlocked(requested.packId),
-        p => currencyManager.isOwned(c.id, p.slot, p.value));
-      if (!cosmeticManager.updateLoadout(c.id, visual)) return this.callbacks.onNotify?.(t('garageSaveFailed'));
-      this.callbacks.onSelectCar(this.selectedCar);
-      this.updateSelectionReadout();
-      if (partial) this.callbacks.onNotify?.(t('lookLocked'));
-    });
     const curMech = performanceManager.getLoadout(c.id, curLoadout);
+    const carOwned = liveProfile?.isCarOwned(c.id) ?? true;
+    const applyBuild = (requested: { carId: CarId; visual: typeof curLoadout; mech: typeof curMech }) => {
+      const { visual, mech, partial } = ownedPresetBuild(
+        curLoadout,
+        curMech,
+        requested.visual,
+        requested.mech,
+        cosmeticManager.isUnlocked(requested.visual.packId),
+        (p) => currencyManager.isOwned(c.id, p.slot, p.value)
+      );
+      if (!cosmeticManager.updateLoadout(c.id, visual) || !performanceManager.updateLoadout(c.id, mech, visual)) {
+        return this.notifyUser(t('garageSaveFailed'));
+      }
+      if (isValidCarId(c.id)) {
+        syncSelectedSlotToBuild(c.id, { carId: c.id, visual, mech });
+      }
+      this.callbacks.onSelectCar(this.selectedCar);
+      this.syncCarSelectionUI();
+      this.updateSelectionReadout();
+      if (partial) this.notifyUser(t('lookLocked'));
+    };
+    renderPodiumLookTray(this.hubPodiumLooksEl, {
+      studio: this.callbacks.studio,
+      spec: c,
+      owned: carOwned,
+      current: { carId: c.id as CarId, visual: curLoadout, mech: curMech },
+      onApply: applyBuild,
+      onAddNew: (firstEmpty) => {
+        if (isValidCarId(c.id)) selectBuildSlot(c.id, firstEmpty);
+        this.callbacks.onOpenGarage?.();
+      },
+    });
+    renderLookStrips(
+      this.callbacks.studio,
+      c,
+      carOwned,
+      { carId: c.id as CarId, visual: curLoadout, mech: curMech },
+      applyBuild
+    );
     const curEval = evaluateCarPerformance(c, curLoadout, curMech);
 
     if (this.carRankStripEl) {
@@ -1579,12 +1633,12 @@ export class MenuUI {
     if (!this.sidebarCatTabsEl) return;
     const defs: { id: TrackCategory; label: string }[] = [
       { id: 'all', label: t('catAll') },
+      { id: 'fav', label: t('catFav') },
       { id: 'sector', label: t('catSector') },
       { id: 'reverse', label: t('catReverse') },
       { id: 'license', label: t('catLicense') },
       { id: 'drift', label: t('catDrift') },
       { id: 'mega', label: t('catMega') },
-      { id: 'fav', label: t('catFav') },
     ];
     this.sidebarCatTabsEl.innerHTML = '';
     for (const d of defs) {
@@ -1607,7 +1661,9 @@ export class MenuUI {
   private renderSidebarList(scrollSelected: boolean): void {
     if (!this.trackListEl) return;
     this.trackListEl.innerHTML = '';
-    const filtered = this.routeMetas.filter((m) => this.matchesCategory(m, this.sidebarCategory));
+    const filtered = this.routeMetas
+      .filter((m) => this.matchesCategory(m, this.sidebarCategory))
+      .sort((a, b) => Number(this.favorites.has(b.route.id)) - Number(this.favorites.has(a.route.id)));
 
     if (filtered.length === 0) {
       const empty = document.createElement('div');
@@ -1625,7 +1681,7 @@ export class MenuUI {
       return;
     }
 
-    let selectedBtn: HTMLButtonElement | null = null;
+    let selectedBtn: HTMLElement | null = null;
 
     for (const meta of filtered) {
       const tCfg = meta.config;
@@ -1641,11 +1697,13 @@ export class MenuUI {
             ? recordsManager.getBestForRoute(meta.route.id, 'race')?.bestLapTime
             : recordsManager.getTrackRecord(tCfg.id)?.bestLapTime;
 
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `select-card track-card compact-row ${isSelected ? 'selected' : ''}`;
-      btn.dataset.trackId = meta.route.id;
-      btn.innerHTML = `
+      const row = document.createElement('div');
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', String(isSelected));
+      row.tabIndex = 0;
+      row.className = `select-card track-card compact-row ${isSelected ? 'selected' : ''} ${isFav ? 'is-fav' : ''}`;
+      row.dataset.trackId = meta.route.id;
+      row.innerHTML = `
         <div class="track-row-inner">
           <svg class="track-svg compact-svg" viewBox="0 0 100 80">
             ${this.renderBlueprintSvgHtml(meta, 4.5)}
@@ -1670,22 +1728,29 @@ export class MenuUI {
               ${bestTimeStr ? `<span class="track-row-pb mono">⏱ ${formatTime(bestTimeStr)}</span>` : meta.hyperZoneCount > 0 ? `<span class="meta-hyper">${t('hyperRowTag')}</span>` : ''}
             </div>
           </div>
-          <span class="row-fav-star ${isFav ? 'active' : ''}" role="button" tabindex="-1" title="${t('btnFavTrack')}">${isFav ? '★' : '☆'}</span>
+          <button type="button" class="row-fav-star ${isFav ? 'active' : ''}" aria-pressed="${isFav}" aria-label="${t('btnFavTrack')}" title="${t('btnFavTrack')}">${isFav ? '★' : '☆'}</button>
         </div>
       `;
 
-      btn.addEventListener('click', (e) => {
-        const target = e.target as HTMLElement;
-        if (target.closest('.row-fav-star')) {
-          e.stopPropagation();
-          this.toggleFavorite(meta.route.id);
-          return;
-        }
-        this.selectRouteByIndex(meta.index, false);
+      const favBtn = row.querySelector<HTMLButtonElement>('.row-fav-star');
+      favBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        this.toggleFavorite(meta.route.id);
       });
 
-      this.trackListEl.appendChild(btn);
-      if (isSelected) selectedBtn = btn;
+      row.addEventListener('click', () => {
+        this.selectRouteByIndex(meta.index, false);
+      });
+      row.addEventListener('keydown', (e) => {
+        if (e.code === 'Enter' || e.code === 'Space') {
+          e.preventDefault();
+          this.selectRouteByIndex(meta.index, false);
+        }
+      });
+
+      this.trackListEl.appendChild(row);
+      if (isSelected) selectedBtn = row;
     }
 
     if (scrollSelected && selectedBtn) {
@@ -1735,6 +1800,8 @@ export class MenuUI {
       list = [...list].sort((a, b) => b.lengthMeters - a.lengthMeters);
     } else if (this.catalogSort === 'bank-desc') {
       list = [...list].sort((a, b) => b.config.maxBankDeg - a.config.maxBankDeg || b.lengthMeters - a.lengthMeters);
+    } else {
+      list = [...list].sort((a, b) => Number(this.favorites.has(b.route.id)) - Number(this.favorites.has(a.route.id)));
     }
 
     this.catalogMatchBadgeEl.textContent = `${list.length}`;
@@ -1783,9 +1850,10 @@ export class MenuUI {
               ? t('catReverse')
               : i18n.getDifficultyLabel(tr.difficulty);
 
+      const isFav = this.favorites.has(meta.route.id);
       const card = document.createElement('button');
       card.type = 'button';
-      card.className = `atlas-card ${isPreview ? 'selected' : ''} ${isCurrentActive ? 'active-route' : ''}`;
+      card.className = `atlas-card ${isPreview ? 'selected' : ''} ${isCurrentActive ? 'active-route' : ''} ${isFav ? 'is-fav' : ''}`;
       card.dataset.trackId = meta.route.id;
       card.style.setProperty('--track-accent', tr.accentColorHex);
       card.innerHTML = `
@@ -1796,6 +1864,7 @@ export class MenuUI {
             ${this.renderBlueprintSvgHtml(meta, 4.4)}
           </svg>
         </div>
+        ${isFav ? `<span class="atlas-card-fav" aria-hidden="true">★</span>` : ''}
         ${cardMedal ? `<span class="atlas-card-medal">${cardMedal}</span>` : ''}
         <div class="atlas-card-content">
           <div class="atlas-card-title">${this.getRouteTitle(meta)}</div>
@@ -1909,7 +1978,8 @@ export class MenuUI {
       </div>
     `;
 
-    this.catalogInspectorEl.querySelector('#btn-insp-fav')?.addEventListener('click', () => {
+    this.catalogInspectorEl.querySelector('#btn-insp-fav')?.addEventListener('click', (e) => {
+      e.stopPropagation();
       this.toggleFavorite(meta.route.id);
     });
     this.catalogInspectorEl.querySelector('#btn-catalog-confirm')?.addEventListener('click', () => {

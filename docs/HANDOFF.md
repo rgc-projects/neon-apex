@@ -1,8 +1,8 @@
 # NEON APEX — 项目交接手册与阶段工作总结（Project Handoff & Summary）
 
-> **更新日期**：2026-12-17  
-> **当前分支与最新提交**：`main` @ `447573f`  
-> **当前代码基线版本**：`v2.4.0`（Android `versionCode = 20` / Windows `2.4.0.0`，已集成全部 **v2.5.0-staging** 功能，待正式发版时统一升版）  
+> **更新日期**：2026-12-18  
+> **当前分支与最新提交**：`main` @ `f82ce4a`（已同步至 `origin/main`）  
+> **当前代码基线版本**：`v2.4.0`（Android `versionCode = 20` / Windows `2.4.0.0`，已集成全部 **v2.5.0-staging** 功能与 RC 修复包，待正式发版时统一升版）  
 > **当前 TapTap 线上版本**：`v2.1.12` / `v2.1.13` 通道基线（Android + Windows PC 双端，App ID `1105827`）
 
 ---
@@ -19,8 +19,8 @@
 | **Windows 桌面端** | `desktop/`（`.NET 8 WinForms + WebView2` 自包含 `win-x64`，入口 `NEON-APEX.exe`，本地虚拟域名 `app.neonapex.local`） |
 | **多端统一底座** | `@rgc/game-kit v0.1.3`（`rgc.config.ts` 统一管理 `web / taptap / android` 三端构建与裁剪门禁） |
 | **TapSDK & 广告** | Android 已集成 `TapSDK v4.11.3`（登录 + 云存档）与 `TapADN 5.3.5.6`（激励视频已验证可播，**当前通过 `defaultRemoteConfig.adsEnabled = false` 开关隐藏**，待软著与媒体审核正式通过后一键开启） |
-| **玩法与资产规模** | **11 条原创主题赛道 / 27 条可玩路线**（11 标准 + 7 逆向 + 8 单人分段计时 + 1 驾照考证）、**5 台离线 Draco `.glb` 超跑**、**深度改装车间 2.0 + 12 套专业涂装预设 + 分享码**、**专属车行 + 18 项成就 + 6 级 Rank/PI + 4 档 PI 匹配 AI**、**自定义触屏按键布局编辑器**、**100% 离线字体与资产** |
-| **三端裁剪门禁** | `npm run check:strip` 全绿：`taptap` `8,398,922 B` / `android` `8,397,168 B` / `web` `8,387,217 B`（`≤ 8.40 MB`，`0 src/dev` 泄漏） |
+| **玩法与资产规模** | **11 条原创主题赛道 / 27 条可玩路线**（11 标准 + 7 逆向 + 8 单人分段计时 + 1 驾照考证）、**5 台离线 Draco `.glb` 超跑**、**深度改装车间 2.0（真实 3D 离屏棚拍配件缩略图 + 5 阶机械图标 + 10 款实时配色拉花卡 + 9 款动态材质球 + 每车 6 槽实车 3D 涂装方案与赛前一键换装）**、**专属车行 + 动态改装分级车库 + 18 项成就 + 6 级 Rank/PI + 4 档 PI 匹配 AI**、**20:9 全面屏触屏 HUD 布局与编辑器**、**100% 离线字体与资产** |
+| **三端裁剪门禁** | `npm run check:strip` 全绿：`taptap` `8.07 MB / 20 MB`、`android` `8.07 MB / 25 MB`、`web` `8.06 MB / 20 MB`（`0 src/dev` 泄漏、`0` 实验室符号；历史 `8.40 MB` 内部门禁已按规划放宽至 `20 MB`，为后续新车/新图/音乐预留空间） |
 
 ---
 
@@ -62,6 +62,23 @@
 - **Master–Detail 赛道图鉴（`TrackPosterArt.ts` + 俯视蓝图）**：融合地貌氛围海报与右上角霓虹发光真实赛道俯视轮廓蓝图、单行工具栏、宽屏 3 列 / 横屏 2 列网格与右侧完整 Hero 详情面板。
 - **车库 & 车行三栏无遮挡展厅**：彻底取消遮挡车体的底部横条，Desktop 与手机横屏统一采用「左纵排选车表 | 中 100% 无遮挡 3D 展台 | 右规格与全量操作按钮」，手机竖屏自动切换为「上 3D 展台 + 下规格卡与横滑车表」，全按钮 100% 落在视口内零裁切。
 - **统一战术切角按键语言（Apex Tactical Bevel）**：45° 速度斜切 `clip-path` + 顶部高光细线 + 左侧霓虹强调条，全站按钮风格高度统一。
+
+### 阶段 6：展厅 v7.0 融合、设置控制台、全面屏触屏 HUD 与 RC 联测加固（`1f6189a` → `bb0513b`）
+- **经典双翼展厅融合与光学居中（`v6.0` → `v7.0.1` · `1f6189a` → `2776047`）**：融合桌面双翼布局与统一导航顶栏，下沉并光学居中 3D 展台，统一大厅 / 车库 / 车行三页左侧栏几何尺寸与车辆遥测信息密度。
+- **AAA 设置控制台 & 开赛零卡顿优化（`309ad5d`）**：重构设置页为左侧栏 + 双列水平控制行 + 矢量图标；固化点光源数量（`studioLightsGroup`）、补齐 `ChassisPaint` 缓存键、缓存 `CarModel` 静态分片并引入空闲预热，消除开赛瞬间着色器重编译卡顿。
+- **20:9 全面屏触屏 HUD v2.0（`a26505b`、`8ba9011`）**：重校 `classic / manual_pro / claw_4f` 避让小地图与仪表盘、手机默认按键转向、新增本机边缘缩进（`edgeInsetPx`）与一键左右镜像、精简手机端右上角工具条并将易歧义的 `追尾` 改为相机图标 + `车尾 / 车头`。
+- **RC 发版前全量联测与 P0/P1 修复包（`bb0513b`）**：
+  - 冻结开赛难度/转向快照并单调累加中途开启的辅助规则，堵死赛中切难度/关辅助刷分漏洞；
+  - 升级触屏防重叠解算器 `resolveLayoutRects()` 并新增 **2,268 组全分辨率矩阵测试**（`0` 重叠）与竖屏顶栏防压盖；
+  - 加固自定义布局名称 `escapeHtml()` 防 XSS、跨账号布局隔离、操控设置统一归一化校验、Bloom 后处理尺寸同步，以及将 `scripts/check_dev_stripping.mjs` 上限放宽至 `20 MB`（与 `rgc.config.ts` 对齐）。
+
+### 阶段 7：动态分级车库、真实 3D 棚拍缩略图与玩家涂装方案系统（`24d6999` → `f82ce4a`）
+- **车库常驻动态改装分级（`24d6999`、`3282337`）**：修复手机横屏筛选时卡片纵向异常拉大，为「我的车库」上线与车行对称的常驻等级筛选栏（`全部 / A / S1 / S2 / X`，未来自动兼容 `C / B`），车库与车行统一按**当前改装后实际 Rank**实时归类。
+- **全配件图标去 Emoji + 5 阶机械徽章 + 实时拉花/材质球预览（`195dda8`）**：新建 [GaragePartThumbnails.ts](file:///e:/AI/google/neon-apex/src/ui/components/GaragePartThumbnails.ts)，清除改装车间二级栏全部 20 个系统 Emoji，上线 26 款性能件 5 阶品质边框蓝图（`OEM / STG 1 / STG 2 / STG 3 / SWAP`）、10 款实时配色俯视拉花卡与 9 款动态着色漆面材质球。
+- **真实 3D 离屏棚拍配件缩略图 + 两段式卡片 + 玩家涂装方案与赛前一键换装（`f82ce4a`）**：
+  - 新建 [StudioThumbnailRenderer.ts](file:///e:/AI/google/neon-apex/src/vfx/StudioThumbnailRenderer.ts)，复用主 `WebGLRenderer` + 离屏 `WebGLRenderTarget`（0 新增 WebGL 上下文、0 主视口闪烁、三点亮棚打光防黑轮毂发糊），直接调用生产 3D Builder 实拍 8 轮毂 / 8 尾翼 / 6 排气 / 3 宽体缩略图，与实车模型 100% 一致；
+  - 重构改装卡片为两段式布局，彻底消除窄屏左侧图标下方留白与标题竖向折行；
+  - 盘活云同步 `SavedBuilds`（每车 6 槽）上线 [LookPresets.ts](file:///e:/AI/google/neon-apex/src/ui/components/LookPresets.ts) 与设备本地有界缓存 [PresetThumbnailCache.ts](file:///e:/AI/google/neon-apex/src/progression/PresetThumbnailCache.ts)（24 条 / 450 KB LRU，云端仅存 ~120B 分享码，换设备自动离屏补拍 3D 整车图）；改装 → 涂装页支持**内联命名保存（无 `window.prompt/confirm` 弹窗，完美适配 Android WebView）**与二次点击防误触覆盖/删除；大厅选车与车库面板自动露出 3D 实车涂装方案条，支持开赛前一键换装。
 
 ---
 
@@ -114,13 +131,13 @@ Compress-Archive -Path releases\NEON-APEX-v2.5.0-win64\* -DestinationPath releas
 
 ---
 
-## 五、 下阶段待办与发版前检查项（Next Steps）
+## 五、 下阶段待办与交接注意事项（Next Steps & Handoff Notes）
 
 1. **v2.5.0 正式发版定版（待用户确认时机）**：
-   - 将当前 `v2.5.0-staging` 全部内容（改装车间 2.0 + 车行 + 成就 + Rank/PI + TapTap 云同步 + 自定义触屏布局 + AAA UI v5.0）统一升版至 `v2.5.0`（Android `versionCode = 21` / Windows `2.5.0.0`），走完 Android 真机冷启与云存档回归后，经用户确认同步上架 TapTap 双端。
+   - 将当前 `v2.5.0-staging` 全部内容（改装车间 2.0 + 3D 实模缩略图 + 涂装方案赛前换装 + 车行 + 成就 + Rank/PI + TapTap 云同步 + 全面屏触屏 HUD + AAA 设置控制台 + RC 加固）统一升版至 `v2.5.0`（Android `versionCode = 21` / Windows `2.5.0.0`），走完 Android 真机冷启与云存档回归后，经用户确认同步上架 TapTap 双端。
 2. **商业化广告正式开启条件**：
    - 软著审批及 TapADN 正式媒体资质通过后，仅需将 `rgc.config.ts` 中目标平台的 `defaultRemoteConfig.adsEnabled` 置为 `true`（或通过远端配置下发）即可无感启用每日补给与赛后翻倍激励视频。
-3. **中长期扩展预留**：
+3. **中长期内容扩充规划**：
+   - **更多车辆 / 赛道 / 音乐**：静态包体门禁已放宽至 `20 MB`（Android `25 MB`），动态分级车库与车行会自动识别未来新增的 `C / B / A / S1 / S2 / X` 车型；若未来启动微信小游戏分包方案，再单独配置小游戏包体门禁。
    - **全服计时排行榜**：在现有 `rgc-studio-portal` 单 Worker 上直接挂载 Cloudflare D1（严禁为单游戏新增独立 Worker），保持核心竞速 100% 离线可玩。
-   - **更多车辆 / 涂装与社区精选码**：架构已支持通过 `CarShop.ts` / `LiveryPresets.ts` / `ShareCodeCodec.ts` 低成本增量扩充。
-   - **CSS 历史死代码清理**：当前 `taptap` dist 为 `8,398,922 B`（距 `8,400,000 B` 软门禁仅余约 1 KB），下次大规模新增样式前建议集中清理 `src/style.css` 中已废弃的早期 v2 三栏旧样式，可释放 15–25 KB 空间。
+4. **杂项清理**：工作区存在历史未跟踪草稿脚本 `scripts/qa_phase_a.mjs`，如不再需要可直接删除。

@@ -3,9 +3,24 @@ import { i18n, t, type I18nKey } from '../../i18n/i18n';
 import { cosmeticManager } from '../../progression/CosmeticManager';
 import { currencyManager, formatCredits, type PricedPart } from '../../progression/CurrencyManager';
 import { performanceManager } from '../../progression/PerformanceManager';
-import { BUILD_LIMIT, cleanBuildName, readBuilds, writeBuilds, type Build } from '../../progression/SavedBuilds';
-import { computeShareCodeCheckoutDiff, decodeLiveryShareCode, decodeTuneShareCode, encodeLiveryShareCode,
-  encodeTuneShareCode, FEATURED_SHARE_CODES, isLiveryShareCode, isTuneShareCode } from '../../progression/ShareCodeCodec';
+import {
+  BUILD_LIMIT,
+  cleanBuildName,
+  clearBuildSlot,
+  readBuildSlots,
+  saveBuildToSlot,
+  type Build,
+} from '../../progression/SavedBuilds';
+import {
+  computeShareCodeCheckoutDiff,
+  decodeAnyShareCode,
+  encodeBuildShareCode,
+  encodeLiveryShareCode,
+  encodeTuneShareCode,
+  FEATURED_SHARE_CODES,
+  isBuildShareCode,
+  isLiveryShareCode,
+} from '../../progression/ShareCodeCodec';
 import { BODY_KIT_OPTIONS, CAMBER_OPTIONS, EXHAUST_STYLE_OPTIONS, HEADLIGHT_TINT_OPTIONS, PAINT_FINISH_OPTIONS,
   RIM_STYLE_OPTIONS, SPOILER_OPTIONS, STANCE_OPTIONS, TIRE_STYLE_OPTIONS, WINDOW_TINT_OPTIONS } from '../../progression/VehicleVisualLoadout';
 import './share.css';
@@ -95,23 +110,51 @@ export function openSharePanel(anchor: HTMLElement, current: Build, actions: Act
   };
   dialog.onkeydown = e => e.stopPropagation();
 
+  function appendCopyRow(parent: HTMLElement, label: string, hint: string, code: string) {
+    const field = input(label);
+    field.value = code;
+    field.readOnly = true;
+    field.onclick = () => field.select();
+    parent.append(
+      el('h4', label),
+      el('small', hint, 'share-hint'),
+      row(
+        field,
+        button(t('shareCopy'), async () => {
+          field.select();
+          try {
+            await navigator.clipboard.writeText(code);
+            status(t('shareCopied'));
+          } catch {
+            field.focus();
+            field.select();
+            status(t('shareSelect'));
+          }
+        })
+      )
+    );
+  }
+
   function showExport() {
-    body.append(el('h3',carName(current.carId)));
-    const codes = [
-      [t('shareLivery'),t('shareLiveryHint'),encodeLiveryShareCode(current.carId,current.visual)],
-      [t('shareTune'),t('shareTuneHint'),encodeTuneShareCode(current.carId,current.visual,current.mech)],
-    ];
-    for (const [label,hint,code] of codes) {
-      const field = input(label);
-      field.value = code;
-      field.readOnly = true;
-      field.onclick = () => field.select();
-      body.append(el('h4',label),el('small',hint,'share-hint'),row(field,button(t('shareCopy'),async () => {
-        field.select();
-        try { await navigator.clipboard.writeText(code); status(t('shareCopied')); }
-        catch { field.focus(); field.select(); status(t('shareSelect')); }
-      })));
-    }
+    body.append(el('h3', carName(current.carId)));
+    appendCopyRow(
+      body,
+      t('shareBuild'),
+      t('shareBuildHint'),
+      encodeBuildShareCode(current.carId, current.visual, current.mech)
+    );
+    const adv = document.createElement('details');
+    adv.className = 'share-advanced';
+    const summary = el('summary', t('shareSeparateSummary'));
+    adv.append(summary);
+    appendCopyRow(adv, t('shareLivery'), t('shareLiveryHint'), encodeLiveryShareCode(current.carId, current.visual));
+    appendCopyRow(
+      adv,
+      t('shareTune'),
+      t('shareTuneHint'),
+      encodeTuneShareCode(current.carId, current.visual, current.mech)
+    );
+    body.append(adv);
   }
 
   function quote(build: Build, label: string) {
@@ -164,7 +207,7 @@ export function openSharePanel(anchor: HTMLElement, current: Build, actions: Act
     list.append(el('h4',t('shareOfficial')),featured);
     function update(label?: string) {
       const code = field.value.trim();
-      const decoded = isTuneShareCode(code) ? decodeTuneShareCode(code) : decodeLiveryShareCode(code);
+      const decoded = decodeAnyShareCode(code);
       footer.replaceChildren();
       list.hidden = !!code;
       if (!decoded.ok) {
@@ -175,31 +218,54 @@ export function openSharePanel(anchor: HTMLElement, current: Build, actions: Act
       }
       const {carId} = decoded;
       const existingVisual = cosmeticManager.getLoadout(carId);
-      // Strict Forza-style separation: Livery codes NEVER overwrite existing aero (spoiler/bodyKit/stance)!
-      const visual = 'loadout' in decoded
-        ? { ...decoded.loadout, spoiler: existingVisual.spoiler, bodyKit: existingVisual.bodyKit, stance: existingVisual.stance }
-        : { ...existingVisual, ...decoded.aero };
+      const isFull = 'loadout' in decoded && 'mech' in decoded;
+      // Full build codes (`B-`) restore complete visual + aero + mech;
+      // Livery-only (`L-`) preserves aero; Tune-only (`T-`) preserves visual paint/livery.
+      const visual = isFull
+        ? { ...decoded.loadout, ...decoded.aero }
+        : 'loadout' in decoded
+          ? { ...decoded.loadout, spoiler: existingVisual.spoiler, bodyKit: existingVisual.bodyKit, stance: existingVisual.stance }
+          : { ...existingVisual, ...decoded.aero };
       const mech = 'mech' in decoded ? decoded.mech : performanceManager.getLoadout(carId,visual);
       const imported = {carId,visual,mech};
-      result.replaceChildren(quote(imported,label ?? t('mech' in decoded ? 'shareTune' : 'shareLivery')));
-      const save = button(t('shareSave'), () => {
-        const builds = readBuilds(carId);
-        if (builds.length >= BUILD_LIMIT) return status(t('lookFull'));
-        const name = cleanBuildName(prompt(t('shareName'), `${t('lookDefault')} ${builds.length+1}`));
-        if (!name) return;
-        if (builds.some(b => b.name === name)) return status(t('shareDuplicate'));
-        if (!writeBuilds(carId,[...builds,{...imported,name}])) return status(t('garageSaveFailed'));
-        actions.saved?.(imported);
-        status(t('shareStored'));
+      const defaultTitle = isFull ? t('shareBuild') : t('mech' in decoded ? 'shareTune' : 'shareLivery');
+      result.replaceChildren(quote(imported, label ?? defaultTitle));
+
+      const slotBox = el('div', '', 'share-slot-picker');
+      slotBox.append(el('h4', t('shareSaveSlotTitle')));
+      const slots = readBuildSlots(carId);
+      const nameInput = input(t('shareName'));
+      nameInput.maxLength = 32;
+      nameInput.value = cleanBuildName(label ?? '') || `${t('lookDefault')} ${(slots.indexOf(null) >= 0 ? slots.indexOf(null) : 0) + 1}`;
+      slotBox.append(nameInput);
+      const slotGrid = el('div', '', 'share-slot-grid');
+      slots.forEach((existing, idx) => {
+        const slotBtn = button(
+          existing ? `#${idx + 1} ${t('shareSaveSlotOverwrite')} · ${existing.name}` : `#${idx + 1} ${t('shareSaveSlotEmpty')}`,
+          () => {
+            const finalName = cleanBuildName(nameInput.value) || existing?.name || `${t('lookDefault')} ${idx + 1}`;
+            const res = saveBuildToSlot(carId, idx, imported, finalName);
+            if (!res.ok) {
+              status(res.reason === 'duplicate' ? t('shareDuplicate') : t('garageSaveFailed'));
+              return;
+            }
+            actions.saved?.(imported);
+            status(t(existing ? 'lookOverwrittenToast' : 'lookSavedToast', { n: idx + 1, name: res.saved.name }));
+            update(label);
+          },
+          existing ? 'share-slot-filled' : 'share-slot-empty'
+        );
+        slotGrid.append(slotBtn);
       });
-      result.append(save);
+      slotBox.append(slotGrid);
+      result.append(slotBox);
       body.scrollTop = 0;
     }
     field.oninput = () => update();
     for (const item of FEATURED_SHARE_CODES) {
       const btn = button(t(item.label),()=>{ field.value=item.code; update(t(item.label)); });
       btn.dataset.feature = item.label;
-      btn.prepend(el('small',t(isLiveryShareCode(item.code) ? 'shareLivery' : 'shareTune')));
+      btn.prepend(el('small',t(isBuildShareCode(item.code) ? 'shareBuild' : isLiveryShareCode(item.code) ? 'shareLivery' : 'shareTune')));
       featured.append(btn);
     }
     const clear = button('↺',()=>{ field.value=''; update(); });
@@ -208,31 +274,55 @@ export function openSharePanel(anchor: HTMLElement, current: Build, actions: Act
   }
 
   function showSaved() {
-    const builds = readBuilds(current.carId);
+    const slots = readBuildSlots(current.carId);
+    const used = slots.filter(Boolean).length;
     const name = input(t('shareName'));
     name.maxLength = 32;
-    body.append(row(carName(current.carId),`${builds.length} / ${BUILD_LIMIT}`));
-    if (builds.length<BUILD_LIMIT) body.append(row(name,button(t('shareSave'),()=>{
-      const clean = cleanBuildName(name.value);
-      if (!clean) return name.focus();
-      if (builds.some(b=>b.name===clean)) return status(t('shareDuplicate'));
-      if (!writeBuilds(current.carId,[...builds,{...current,name:clean}])) return status(t('garageSaveFailed'));
-      actions.saved?.(current);
-      select('shareSaved');
-      status(t('shareStored'));
-    })));
-    for (const build of builds) {
-      const del = button('✕',()=>{
-        if (del.textContent==='✕') { del.textContent=t('shareConfirm'); return; }
-        if (!writeBuilds(current.carId,builds.filter(b=>b!==build))) return status(t('garageSaveFailed'));
-        select('shareSaved');
-      });
-      del.title=t('shareRemove');
-      body.append(row(button(build.name,()=>{
-        body.replaceChildren(quote(build,build.name));
-        body.scrollTop=0;
-      }),del));
-    }
+    body.append(row(carName(current.carId), `${used} / ${BUILD_LIMIT}`), name);
+    slots.forEach((build, idx) => {
+      if (build) {
+        const overwrite = button(t('lookOverwrite'), () => {
+          const res = saveBuildToSlot(current.carId, idx, current, build.name);
+          if (!res.ok) return status(t('garageSaveFailed'));
+          actions.saved?.(current);
+          select('shareSaved');
+          status(t('lookOverwrittenToast', { n: idx + 1, name: build.name }));
+        });
+        const del = button(t('lookClear'), () => {
+          if (del.dataset.armed !== '1') {
+            del.dataset.armed = '1';
+            del.textContent = t('lookClearConfirm');
+            return;
+          }
+          if (!clearBuildSlot(current.carId, idx)) return status(t('garageSaveFailed'));
+          actions.saved?.(current);
+          select('shareSaved');
+          status(t('lookClearedToast', { n: idx + 1 }));
+        });
+        const openBtn = button(`#${idx + 1} · ${build.name}`, () => {
+          body.replaceChildren(quote(build, build.name));
+          body.scrollTop = 0;
+        });
+        const line = el('div', '', 'share-line share-saved-slot');
+        line.append(openBtn, overwrite, del);
+        body.append(line);
+      } else {
+        const saveBtn = button(`#${idx + 1} · ${t('shareSaveSlotEmpty')}`, () => {
+          const chosen = cleanBuildName(name.value) || `${t('lookDefault')} ${idx + 1}`;
+          const res = saveBuildToSlot(current.carId, idx, current, chosen);
+          if (!res.ok) {
+            status(res.reason === 'duplicate' ? t('shareDuplicate') : t('garageSaveFailed'));
+            return;
+          }
+          actions.saved?.(current);
+          select('shareSaved');
+          status(t('lookSavedToast', { n: idx + 1, name: res.saved.name }));
+        }, 'share-slot-empty');
+        const line = el('div', '', 'share-line share-saved-slot');
+        line.append(saveBtn);
+        body.append(line);
+      }
+    });
   }
 
   const pages = { shareExport:showExport, shareImport:showImport, shareSaved:showSaved };
