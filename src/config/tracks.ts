@@ -6,6 +6,7 @@ import { SUPER_AKINA_TRACK } from './superAkinaTrack';
 import { REDROCK_CANYON_TRACK } from './redrockCanyonTrack';
 import { SOLAR_DUNE_TRACK } from './solarDuneTrack';
 import { SAKURA_CLOUDLINE_TRACK } from './sakuraCloudlineTrack';
+import { APEX_COASTER_TRACK } from './apexCoasterTrack';
 
 /** Helper to cleanly scale track XZ coordinates by modern highway factor while keeping elevation natural */
 function scalePoints(
@@ -576,4 +577,5 @@ export const TRACK_CONFIGS: TrackConfig[] = [
   REDROCK_CANYON_TRACK,
   SOLAR_DUNE_TRACK,
   SAKURA_CLOUDLINE_TRACK,
+  APEX_COASTER_TRACK,
 ];

@@ -86,6 +86,8 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
     oceanNormal.repeat.set(28, 28);
   } else if (cfg.theme === 'dune' || cfg.theme === 'sakura') {
     oceanNormal.repeat.set(18, 18);
+  } else if (cfg.theme === 'coaster') {
+    oceanNormal.repeat.set(64, 64);
   }
   disposables.push(oceanNormal);
 
@@ -101,13 +103,15 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
   groundGeo.rotateX(-Math.PI / 2);
 
   let groundMat: THREE.MeshStandardMaterial;
-  if (cfg.theme === 'bridge' || cfg.theme === 'city' || isMegaSea || cfg.theme === 'nujiang') {
-    const isOcean = cfg.theme === 'bridge' || isMegaSea || cfg.theme === 'nujiang';
+  if (cfg.theme === 'bridge' || cfg.theme === 'city' || isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'coaster') {
+    const isOcean = cfg.theme === 'bridge' || isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'coaster';
     groundMat = new THREE.MeshStandardMaterial({
       color:
         cfg.theme === 'fjord'
           ? 0x061b30
-          : cfg.theme === 'nujiang'
+          : cfg.theme === 'coaster'
+            ? 0x090d24
+            : cfg.theme === 'nujiang'
             ? 0x0e5e68
             : cfg.theme === 'manx'
               ? 0x0e2538
@@ -143,12 +147,12 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
   }
   const groundPlane = new THREE.Mesh(groundGeo, groundMat);
   groundPlane.position.set(
-    isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'canyon' || cfg.theme === 'dune' || cfg.theme === 'sakura' ? trackCenterX : 0,
+    isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'canyon' || cfg.theme === 'dune' || cfg.theme === 'sakura' || cfg.theme === 'coaster' ? trackCenterX : 0,
     cfg.theme === 'nujiang'
       ? 4
       : cfg.theme === 'fjord'
         ? 0
-        : cfg.theme === 'bridge' || isMegaSea
+        : cfg.theme === 'bridge' || isMegaSea || cfg.theme === 'coaster'
           ? -2
           : cfg.theme === 'sakura'
             ? -10
@@ -161,7 +165,7 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
                   : cfg.theme === 'mountain'
                     ? -18
                     : -22,
-    isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'canyon' || cfg.theme === 'dune' || cfg.theme === 'sakura' ? trackCenterZ : 0
+    isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'canyon' || cfg.theme === 'dune' || cfg.theme === 'sakura' || cfg.theme === 'coaster' ? trackCenterZ : 0
   );
   group.add(groundPlane);
   disposables.push(groundGeo, groundMat);
@@ -306,6 +310,8 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
     buildSolarDuneWorld(spline, group, disposables, rand, groundPlane.position.y, oceanNormal, animatedBeacons);
   } else if (cfg.theme === 'sakura') {
     buildSakuraCloudlineWorld(spline, group, disposables, rand, groundPlane.position.y, oceanNormal, animatedUpdaters);
+  } else if (cfg.theme === 'coaster') {
+    buildApexCoasterWorld(spline, group, disposables, rand, groundPlane.position.y, animatedUpdaters);
   } else {
     buildRealisticSubterraneanCavern(spline, group, disposables, rand, animatedFans);
   }
@@ -325,7 +331,7 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
     group,
     update: (dt: number, elapsed: number, camPos: THREE.Vector3) => {
       skyDome.position.copy(camPos);
-      if (cfg.theme === 'bridge' || cfg.theme === 'city' || isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'dune' || cfg.theme === 'sakura') {
+      if (cfg.theme === 'bridge' || cfg.theme === 'city' || isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'dune' || cfg.theme === 'sakura' || cfg.theme === 'coaster') {
         oceanNormal.offset.y += dt * (cfg.theme === 'nujiang' ? 0.18 : cfg.theme === 'akina' || cfg.theme === 'dune' || cfg.theme === 'sakura' ? 0.045 : 0.08);
         oceanNormal.offset.x = Math.sin(elapsed * 0.25) * 0.08;
       }
@@ -4824,4 +4830,380 @@ function buildSakuraCloudlineWorld(
   group.add(petalInst);
   disposables.push(petalGeo, petalMat);
   animatedUpdaters.push(updatePetals);
+}
+
+/**
+ * Apex Sky Coaster World (Neon Sky-Park 360° Vertical Loop & Ascending Sky Helix):
+ * - Glowing tubular steel rib arches & outer A-frame buttresses framing the true 146m 360° vertical loop
+ * - 145m illuminated central Sky-Helix Spire Tower with radial cantilever struts (zero pier clipping!)
+ * - Giant 162m animated rotating Neon Ferris Wheel overlooking the bay and vertical loop
+ * - Overlap-safe brushed-steel tubular coaster pylons with glowing neon collars
+ * - Distant neon amusement-park harbor skyline & twinkling midnight starfield
+ */
+function buildApexCoasterWorld(
+  spline: TrackSpline,
+  group: THREE.Group,
+  disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[],
+  rand: () => number,
+  waterY: number,
+  animatedUpdaters: ((dt: number, elapsed: number) => void)[]
+): void {
+  const hw = spline.halfWidth;
+  const steelMat = new THREE.MeshStandardMaterial({
+    color: 0x263147,
+    roughness: 0.38,
+    metalness: 0.78,
+  });
+  const titaniumMat = new THREE.MeshStandardMaterial({
+    color: 0x475569,
+    roughness: 0.34,
+    metalness: 0.84,
+  });
+  const cyanGlowMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(0x00f0ff).multiplyScalar(1.65),
+    toneMapped: false,
+  });
+  const magentaGlowMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(0xff2a9d).multiplyScalar(1.65),
+    toneMapped: false,
+  });
+  const goldGlowMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(0xfbbf24).multiplyScalar(1.55),
+    toneMapped: false,
+  });
+  disposables.push(steelMat, titaniumMat, cyanGlowMat, magentaGlowMat, goldGlowMat);
+
+  // Helper: check if any non-adjacent spline sample sits directly below (x, z)
+  const hasLowerDeckBelow = (sampleIdx: number, x: number, y: number, z: number): boolean => {
+    const N = spline.sampleCount;
+    for (let j = 0; j < N; j += 6) {
+      let di = Math.abs(j - sampleIdx);
+      if (di > N * 0.5) di = N - di;
+      if (di < 28) continue;
+      const other = spline.samples[j].pos;
+      if (other.y < y - 3 && Math.hypot(other.x - x, other.z - z) < hw * 2 + 12) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // 1. Overlap-Safe Coaster Tubular Steel Support Pylons with Glowing Neon Collars
+  const helixCx = 695;
+  const helixCz = -805;
+  const pylons: { x: number; z: number; topY: number; rotY: number; isCyan: boolean }[] = [];
+  for (let i = 0; i < spline.sampleCount; i += 28) {
+    const f = spline.samples[i];
+    if (f.up.y < 0.84) continue; // Skip 360° vertical loop (braced externally below!)
+    if (Math.hypot(f.pos.x - helixCx, f.pos.z - helixCz) < 228) continue; // Helix braced by central spire!
+    const topY = f.pos.y - 3.6;
+    if (topY - waterY < 4) continue;
+    if (hasLowerDeckBelow(i, f.pos.x, f.pos.y, f.pos.z)) continue;
+    pylons.push({
+      x: f.pos.x,
+      z: f.pos.z,
+      topY,
+      rotY: Math.atan2(f.tangent.x, f.tangent.z),
+      isCyan: (pylons.length & 1) === 0,
+    });
+  }
+
+  if (pylons.length > 0) {
+    const colGeo = new THREE.CylinderGeometry(1.45, 2.2, 1, 10);
+    const capGeo = new THREE.BoxGeometry(spline.roadWidth * 0.72, 2.2, 3.6);
+    const collarGeo = new THREE.TorusGeometry(2.05, 0.32, 8, 16);
+    collarGeo.rotateX(Math.PI * 0.5);
+    const colInst = new THREE.InstancedMesh(colGeo, steelMat, pylons.length);
+    const capInst = new THREE.InstancedMesh(capGeo, titaniumMat, pylons.length);
+    const collarCyan = new THREE.InstancedMesh(collarGeo, cyanGlowMat, pylons.length);
+    const collarMag = new THREE.InstancedMesh(collarGeo, magentaGlowMat, pylons.length);
+    const dummy = new THREE.Object3D();
+    let cIdx = 0;
+    let mIdx = 0;
+
+    pylons.forEach((p, idx) => {
+      const h = Math.max(2, p.topY - waterY);
+      dummy.position.set(p.x, waterY + h * 0.5, p.z);
+      dummy.rotation.set(0, p.rotY, 0);
+      dummy.scale.set(1, h, 1);
+      dummy.updateMatrix();
+      colInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(p.x, p.topY, p.z);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      capInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(p.x, p.topY - 2.6, p.z);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      if (p.isCyan) collarCyan.setMatrixAt(cIdx++, dummy.matrix);
+      else collarMag.setMatrixAt(mIdx++, dummy.matrix);
+    });
+    collarCyan.count = cIdx;
+    collarMag.count = mIdx;
+    group.add(colInst, capInst, collarCyan, collarMag);
+    disposables.push(colGeo, capGeo, collarGeo);
+  }
+
+  // 2. SIGNATURE 360° VERTICAL LOOP: Glowing Neon Steel Rib Arches + Outer A-Frame Buttresses!
+  const loopArchRadius = hw + 3.4;
+  const outerRibGeo = new THREE.TorusGeometry(loopArchRadius, 0.75, 8, 28, Math.PI * 1.12);
+  const innerNeonGeo = new THREE.TorusGeometry(loopArchRadius - 0.85, 0.34, 8, 28, Math.PI * 1.08);
+  disposables.push(outerRibGeo, innerNeonGeo);
+
+  const basis = new THREE.Matrix4();
+  const loopRibSamples: number[] = [];
+  for (let i = 0; i < spline.sampleCount; i += 14) {
+    if (spline.samples[i].up.y < 0.88) {
+      loopRibSamples.push(i);
+    }
+  }
+  loopRibSamples.forEach((sIdx, idx) => {
+    const f = spline.samples[sIdx];
+    const ribGroup = new THREE.Group();
+    ribGroup.position.copy(f.pos).addScaledVector(f.up, 2.2);
+    basis.makeBasis(f.right, f.up, f.tangent.clone().negate());
+    ribGroup.quaternion.setFromRotationMatrix(basis);
+
+    const steelArch = new THREE.Mesh(outerRibGeo, titaniumMat);
+    steelArch.rotation.z = -Math.PI * 0.06;
+    const neonArch = new THREE.Mesh(innerNeonGeo, idx % 2 === 0 ? cyanGlowMat : magentaGlowMat);
+    neonArch.rotation.z = -Math.PI * 0.04;
+    ribGroup.add(steelArch, neonArch);
+    group.add(ribGroup);
+  });
+
+  // 4 Monumental Steel A-Frame Buttress Legs flanking the outer shoulders of the 360° loop (strictly outside x=0 & x=44!)
+  const buttressGeo = new THREE.CylinderGeometry(1.4, 2.8, 1, 10);
+  const beaconCapGeo = new THREE.OctahedronGeometry(2.6, 0);
+  disposables.push(buttressGeo, beaconCapGeo);
+  const buttressSpecs: [number, number, number, number, number, number][] = [
+    [-46, waterY, -535, -18, 86, -514],
+    [-46, waterY, -365, -18, 86, -386],
+    [90, waterY, -535, 62, 86, -514],
+    [90, waterY, -365, 62, 86, -386],
+  ];
+  const vFrom = new THREE.Vector3();
+  const vTo = new THREE.Vector3();
+  const vDir = new THREE.Vector3();
+  const vUp = new THREE.Vector3(0, 1, 0);
+  buttressSpecs.forEach(([x0, y0, z0, x1, y1, z1], idx) => {
+    vFrom.set(x0, y0, z0);
+    vTo.set(x1, y1, z1);
+    const len = vFrom.distanceTo(vTo);
+    vDir.subVectors(vTo, vFrom).normalize();
+    const leg = new THREE.Mesh(buttressGeo, steelMat);
+    leg.position.copy(vFrom).addScaledVector(vDir, len * 0.5);
+    leg.quaternion.setFromUnitVectors(vUp, vDir);
+    leg.scale.set(1, len, 1);
+    const cap = new THREE.Mesh(beaconCapGeo, idx < 2 ? cyanGlowMat : magentaGlowMat);
+    cap.position.copy(vTo);
+    group.add(leg, cap);
+  });
+
+  // 3. 360° ASCENDING SKY HELIX: 145m Illuminated Central Spire Tower + Radial Cantilever Struts!
+  const spireGroup = new THREE.Group();
+  spireGroup.position.set(helixCx, waterY, helixCz);
+  const spireCoreGeo = new THREE.CylinderGeometry(6.5, 16.5, 146, 12);
+  const spireTipGeo = new THREE.ConeGeometry(6.5, 28, 12);
+  const spireRingGeo = new THREE.TorusGeometry(19, 0.85, 8, 28);
+  spireRingGeo.rotateX(Math.PI * 0.5);
+  const spireCore = new THREE.Mesh(spireCoreGeo, steelMat);
+  spireCore.position.y = 73;
+  const spireTip = new THREE.Mesh(spireTipGeo, cyanGlowMat);
+  spireTip.position.y = 160;
+  spireGroup.add(spireCore, spireTip);
+  for (let r = 0; r < 6; r++) {
+    const ring = new THREE.Mesh(spireRingGeo, r % 2 === 0 ? cyanGlowMat : magentaGlowMat);
+    ring.position.y = 22 + r * 20;
+    const sc = 1.0 - r * 0.08;
+    ring.scale.set(sc, 1, sc);
+    spireGroup.add(ring);
+  }
+  group.add(spireGroup);
+  disposables.push(spireCoreGeo, spireTipGeo, spireRingGeo);
+
+  // Radial cantilever steel trusses from central Sky-Helix Spire outward to the underside of the spiral deck
+  const strutGeo = new THREE.CylinderGeometry(1.1, 1.5, 1, 8);
+  disposables.push(strutGeo);
+  for (let i = 0; i < spline.sampleCount; i += 44) {
+    const f = spline.samples[i];
+    const dHelix = Math.hypot(f.pos.x - helixCx, f.pos.z - helixCz);
+    if (dHelix > 215 || dHelix < 140) continue;
+    vFrom.set(helixCx, Math.max(waterY + 12, f.pos.y - 16), helixCz);
+    vTo.set(f.pos.x, f.pos.y - 4.4, f.pos.z);
+    const len = vFrom.distanceTo(vTo);
+    vDir.subVectors(vTo, vFrom).normalize();
+    const strut = new THREE.Mesh(strutGeo, titaniumMat);
+    strut.position.copy(vFrom).addScaledVector(vDir, len * 0.5);
+    strut.quaternion.setFromUnitVectors(vUp, vDir);
+    strut.scale.set(1, len, 1);
+    group.add(strut);
+  }
+
+  // 4. GIANT ANIMATED ROTATING NEON FERRIS WHEEL (162m tall overlooking the 360° Loop & Bay!)
+  const ferrisGroup = new THREE.Group();
+  ferrisGroup.position.set(-225, waterY, -560);
+  ferrisGroup.rotation.y = 0.42;
+
+  const wheelR = 72;
+  const hubY = 88;
+  const fLegGeo = new THREE.CylinderGeometry(1.8, 3.0, 96, 10);
+  const fRimOuterGeo = new THREE.TorusGeometry(wheelR, 1.6, 10, 48);
+  const fRimInnerGeo = new THREE.TorusGeometry(wheelR * 0.68, 0.95, 8, 36);
+  const fSpokeGeo = new THREE.CylinderGeometry(0.45, 0.45, wheelR * 2, 6);
+  const fHubGeo = new THREE.CylinderGeometry(5.5, 5.5, 8, 16);
+  fHubGeo.rotateX(Math.PI * 0.5);
+  const fPodGeo = new THREE.BoxGeometry(5.8, 4.4, 5.8);
+  const pierDeckGeo = new THREE.CylinderGeometry(42, 48, 4, 24);
+  disposables.push(fLegGeo, fRimOuterGeo, fRimInnerGeo, fSpokeGeo, fHubGeo, fPodGeo, pierDeckGeo);
+
+  const pierDeck = new THREE.Mesh(pierDeckGeo, steelMat);
+  pierDeck.position.y = 2;
+  ferrisGroup.add(pierDeck);
+
+  // Four A-frame legs anchored on the bay pier supporting the giant Ferris hub
+  const legPairs: [number, number, number][] = [
+    [-22, -10, 0.24],
+    [22, -10, -0.24],
+    [-22, 10, 0.24],
+    [22, 10, -0.24],
+  ];
+  for (const [lx, lz, rz] of legPairs) {
+    const leg = new THREE.Mesh(fLegGeo, titaniumMat);
+    leg.position.set(lx, 44, lz);
+    leg.rotation.z = rz;
+    ferrisGroup.add(leg);
+  }
+
+  const wheelPivot = new THREE.Group();
+  wheelPivot.position.y = hubY;
+  const rimF = new THREE.Mesh(fRimOuterGeo, magentaGlowMat);
+  rimF.position.z = 3.5;
+  const rimB = new THREE.Mesh(fRimOuterGeo, cyanGlowMat);
+  rimB.position.z = -3.5;
+  const rimInner = new THREE.Mesh(fRimInnerGeo, goldGlowMat);
+  const hubMesh = new THREE.Mesh(fHubGeo, cyanGlowMat);
+  wheelPivot.add(rimF, rimB, rimInner, hubMesh);
+
+  for (let s = 0; s < 8; s++) {
+    const spoke = new THREE.Mesh(fSpokeGeo, titaniumMat);
+    spoke.rotation.z = (s / 8) * Math.PI;
+    wheelPivot.add(spoke);
+  }
+  for (let p = 0; p < 16; p++) {
+    const a = (p / 16) * Math.PI * 2;
+    const pod = new THREE.Mesh(fPodGeo, p % 2 === 0 ? cyanGlowMat : goldGlowMat);
+    pod.position.set(Math.cos(a) * wheelR, Math.sin(a) * wheelR, 0);
+    wheelPivot.add(pod);
+  }
+  ferrisGroup.add(wheelPivot);
+  group.add(ferrisGroup);
+
+  // Smooth Ferris Wheel rotation via animatedUpdaters (zero allocations!)
+  animatedUpdaters.push((dt) => {
+    wheelPivot.rotation.z += dt * 0.22;
+  });
+
+  // 5. Glowing Sky-Park Neon Portal Hoops along flat/high-speed sections (+17m clear!)
+  const portalOuterGeo = new THREE.TorusGeometry(hw + 5.2, 0.65, 8, 32, Math.PI * 1.16);
+  const portalInnerGeo = new THREE.TorusGeometry(hw + 4.3, 0.3, 8, 32, Math.PI * 1.12);
+  disposables.push(portalOuterGeo, portalInnerGeo);
+  for (const [idx, pt] of [0.04, 0.21, 0.67, 0.89].entries()) {
+    const f = spline.getFrameAtDistance(pt * spline.totalLength);
+    if (f.up.y < 0.85) continue;
+    const portal = new THREE.Group();
+    portal.position.copy(f.pos).addScaledVector(f.up, 2.4);
+    basis.makeBasis(f.right, f.up, f.tangent.clone().negate());
+    portal.quaternion.setFromRotationMatrix(basis);
+    const pOut = new THREE.Mesh(portalOuterGeo, titaniumMat);
+    pOut.rotation.z = -Math.PI * 0.08;
+    const pIn = new THREE.Mesh(portalInnerGeo, idx % 2 === 0 ? cyanGlowMat : magentaGlowMat);
+    pIn.rotation.z = -Math.PI * 0.06;
+    portal.add(pOut, pIn);
+    group.add(portal);
+  }
+
+  // 6. Distant Starlight Theme-Park Harbor Towers (1 InstancedMesh + glowing crown strips)
+  const bldgPbr = createBuildingPBRTextures();
+  const bldgMat = new THREE.MeshStandardMaterial({
+    map: bldgPbr.map,
+    emissive: 0xffffff,
+    emissiveMap: bldgPbr.emissiveMap,
+    emissiveIntensity: 0.9,
+    roughness: 0.42,
+    metalness: 0.48,
+  });
+  const bldgGeo = new THREE.BoxGeometry(1, 1, 1);
+  const crownGeo = new THREE.BoxGeometry(1, 2.4, 1);
+  disposables.push(bldgPbr.map, bldgPbr.emissiveMap, bldgMat, bldgGeo, crownGeo);
+
+  const towers: { x: number; z: number; w: number; h: number; d: number; isCyan: boolean }[] = [];
+  for (let k = 0; k < 220 && towers.length < 78; k++) {
+    const angle = (k / 220) * Math.PI * 2 + rand() * 0.14;
+    const dist = 760 + rand() * 580;
+    const tx = 440 + Math.cos(angle) * dist;
+    const tz = -420 + Math.sin(angle) * dist;
+    if (spline.minHorizontalDistanceToTrack(tx, tz) < hw + 55) continue;
+    if (Math.hypot(tx + 225, tz + 560) < 120) continue; // Keep Ferris wheel bay clear
+    towers.push({
+      x: tx,
+      z: tz,
+      w: 24 + rand() * 28,
+      h: 55 + rand() * 145,
+      d: 24 + rand() * 28,
+      isCyan: rand() > 0.5,
+    });
+  }
+  if (towers.length > 0) {
+    const tInst = new THREE.InstancedMesh(bldgGeo, bldgMat, towers.length);
+    const cCyan = new THREE.InstancedMesh(crownGeo, cyanGlowMat, towers.length);
+    const cMag = new THREE.InstancedMesh(crownGeo, magentaGlowMat, towers.length);
+    const dummy = new THREE.Object3D();
+    let cc = 0;
+    let cm = 0;
+    towers.forEach((b, idx) => {
+      dummy.position.set(b.x, waterY + b.h * 0.5, b.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(b.w, b.h, b.d);
+      dummy.updateMatrix();
+      tInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(b.x, waterY + b.h + 1.4, b.z);
+      dummy.scale.set(b.w * 0.92, 1, b.d * 0.92);
+      dummy.updateMatrix();
+      if (b.isCyan) cCyan.setMatrixAt(cc++, dummy.matrix);
+      else cMag.setMatrixAt(cm++, dummy.matrix);
+    });
+    cCyan.count = cc;
+    cMag.count = cm;
+    group.add(tInst, cCyan, cMag);
+  }
+
+  // 7. Crisp Midnight Sky-Park Starfield Dome (1 single Points draw call, fog: false)
+  const starCount = 360;
+  const starPos = new Float32Array(starCount * 3);
+  for (let i = 0; i < starCount; i++) {
+    const theta = rand() * Math.PI * 2;
+    const phi = rand() * Math.PI * 0.44;
+    const r = 1650 + rand() * 450;
+    starPos[i * 3] = 360 + Math.sin(phi) * Math.cos(theta) * r;
+    starPos[i * 3 + 1] = 160 + Math.cos(phi) * r * 0.58;
+    starPos[i * 3 + 2] = -420 + Math.sin(phi) * Math.sin(theta) * r;
+  }
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+  const starMat = new THREE.PointsMaterial({
+    color: 0xe2e8f0,
+    size: 7.5,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0.85,
+    fog: false,
+  });
+  const stars = new THREE.Points(starGeo, starMat);
+  stars.frustumCulled = false;
+  group.add(stars);
+  disposables.push(starGeo, starMat);
 }

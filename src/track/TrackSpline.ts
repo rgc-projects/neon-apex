@@ -66,10 +66,54 @@ export class TrackSpline {
       const u = i / N;
       const pos = this.curve.getPointAt(u);
       const tan = this.curve.getTangentAt(u).normalize();
-      const flatRight = new THREE.Vector3().crossVectors(tan, WORLD_UP).normalize();
       rawPositions.push(pos);
       rawTangents.push(tan);
-      rawFlatRights.push(flatRight);
+      if (!config.useParallelTransport) {
+        const flatRight = new THREE.Vector3().crossVectors(tan, WORLD_UP).normalize();
+        rawFlatRights.push(flatRight);
+      }
+    }
+
+    if (config.useParallelTransport) {
+      // Rotation-minimizing Bishop Frame (parallel transport) for true 360° vertical loops with zero gimbal lock!
+      const qStep = new THREE.Quaternion();
+      const qTwist = new THREE.Quaternion();
+      const horizRight = new THREE.Vector3();
+      let curRight = new THREE.Vector3().crossVectors(rawTangents[0], WORLD_UP).normalize();
+      rawFlatRights.push(curRight.clone());
+      for (let i = 1; i < N; i++) {
+        qStep.setFromUnitVectors(rawTangents[i - 1], rawTangents[i]);
+        curRight = curRight.clone().applyQuaternion(qStep);
+        curRight.addScaledVector(rawTangents[i], -curRight.dot(rawTangents[i])).normalize();
+        // Outside vertical/inverted loops, gently relax any residual Berry-phase roll back toward level horizon!
+        const flatUpY = curRight.z * rawTangents[i].x - curRight.x * rawTangents[i].z;
+        const levelMask =
+          smoothstep(0.76, 0.94, flatUpY) * smoothstep(0.55, 0.22, Math.abs(rawTangents[i].y));
+        if (levelMask > 0.001) {
+          horizRight.crossVectors(rawTangents[i], WORLD_UP);
+          if (horizRight.lengthSq() > 1e-4) {
+            horizRight.normalize();
+            if (curRight.dot(horizRight) > 0) {
+              curRight.lerp(horizRight, levelMask * 0.06).normalize();
+              curRight.addScaledVector(rawTangents[i], -curRight.dot(rawTangents[i])).normalize();
+            }
+          }
+        }
+        rawFlatRights.push(curRight);
+      }
+      // Distribute residual closed-loop holonomy twist smoothly so t=1 -> t=0 closes seamlessly with C∞ continuity
+      qStep.setFromUnitVectors(rawTangents[N - 1], rawTangents[0]);
+      const endRight = rawFlatRights[N - 1].clone().applyQuaternion(qStep);
+      endRight.addScaledVector(rawTangents[0], -endRight.dot(rawTangents[0])).normalize();
+      const startUp = new THREE.Vector3().crossVectors(rawFlatRights[0], rawTangents[0]).normalize();
+      const twistErr = Math.atan2(endRight.dot(startUp), clamp(endRight.dot(rawFlatRights[0]), -1, 1));
+      if (Math.abs(twistErr) > 1e-5) {
+        for (let i = 1; i < N; i++) {
+          // Since tan x right = -up, rotating around tan by +twistErr pulls +up error back onto right
+          qTwist.setFromAxisAngle(rawTangents[i], twistErr * (i / N));
+          rawFlatRights[i].applyQuaternion(qTwist).normalize();
+        }
+      }
     }
 
     // 2. Signed curvature at each sample (positive = curving RIGHT, negative = curving LEFT)
@@ -164,6 +208,11 @@ export class TrackSpline {
         if (t >= ramp.tStart - rampPadPre && t <= ramp.tEnd + rampPadPost) {
           bankMask *= 0.12;
         }
+      }
+      // Keep vertical / inverted roller-coaster loop sections cleanly unbanked perpendicular to the loop plane
+      if (config.useParallelTransport) {
+        const flatUpY = rawFlatRights[i].z * rawTangents[i].x - rawFlatRights[i].x * rawTangents[i].z;
+        bankMask *= smoothstep(0.55, 0.88, flatUpY);
       }
       rawBank[i] = clamp(targetBank * bankMask, -maxBankRad, maxBankRad);
     }

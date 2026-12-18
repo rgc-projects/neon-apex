@@ -15,7 +15,8 @@ export interface TrackBiomeMeta {
     | 'aurora'
     | 'redrock'
     | 'dune'
-    | 'sakura';
+    | 'sakura'
+    | 'coaster';
 }
 
 const BIOME_BY_ID: Record<string, TrackBiomeMeta> = {
@@ -32,6 +33,7 @@ const BIOME_BY_ID: Record<string, TrackBiomeMeta> = {
   'redrock-canyon': { tagZh: '红岩大峡谷 · 落日', tagEn: 'REDROCK MESA · SUNSET', artVariant: 'redrock' },
   'solar-dune': { tagZh: '科幻黄金沙海 · 晴昼', tagEn: 'SOLAR PYRAMID · DAYLIGHT', artVariant: 'dune' },
   'sakura-cloudline': { tagZh: '春樱云海圣山 · 晴昼', tagEn: 'SAKURA FUJI · SPRING', artVariant: 'sakura' },
+  'apex-coaster': { tagZh: '星穹过山车 · 360° 回环', tagEn: 'SKY COASTER · 360° LOOP', artVariant: 'coaster' },
 };
 
 export function getTrackBiomeMeta(track: TrackConfig): TrackBiomeMeta {
@@ -43,6 +45,7 @@ export function getTrackBiomeMeta(track: TrackConfig): TrackBiomeMeta {
   if (track.theme === 'island') return { tagZh: '海岛公路', tagEn: 'COASTAL ISLAND', artVariant: 'island' };
   if (track.theme === 'dune') return { tagZh: '黄金沙海', tagEn: 'SOLAR DUNE', artVariant: 'dune' };
   if (track.theme === 'sakura') return { tagZh: '春樱花道', tagEn: 'SAKURA CLOUDLINE', artVariant: 'sakura' };
+  if (track.theme === 'coaster') return { tagZh: '360° 过山车', tagEn: '360° SKY COASTER', artVariant: 'coaster' };
   return { tagZh: '未来都市', tagEn: 'NEON CITY', artVariant: 'city' };
 }
 
@@ -162,6 +165,23 @@ function buildSilhouetteLayer(variant: TrackBiomeMeta['artVariant'], accent: str
           <circle cx="246" cy="44" r="24"/><circle cx="218" cy="54" r="15"/>
         </g>
         <path d="M0 96 Q140 86 280 96" fill="none" stroke="${accent}" stroke-width="2.2" opacity="0.9"/>
+      `;
+    case 'coaster':
+      return `
+        <g fill="#f8fafc" opacity="0.72">
+          <circle cx="28" cy="18" r="1.2"/><circle cx="74" cy="24" r="1"/><circle cx="118" cy="14" r="1.4"/>
+          <circle cx="188" cy="20" r="1.1"/><circle cx="242" cy="16" r="1.5"/><circle cx="262" cy="34" r="1"/>
+        </g>
+        <g stroke="#38bdf8" stroke-width="1.2" fill="none" opacity="0.45">
+          <circle cx="222" cy="54" r="24"/>
+          <line x1="222" y1="30" x2="222" y2="78"/><line x1="198" y1="54" x2="246" y2="54"/>
+          <line x1="205" y1="37" x2="239" y2="71"/><line x1="239" y1="37" x2="205" y2="71"/>
+          <line x1="222" y1="54" x2="206" y2="96"/><line x1="222" y1="54" x2="238" y2="96"/>
+        </g>
+        <path d="M0 94 H280 V120 H0 Z" fill="#090b22" opacity="0.92"/>
+        <circle cx="132" cy="54" r="34" fill="none" stroke="#00f0ff" stroke-width="4.2" opacity="0.88"/>
+        <circle cx="132" cy="54" r="30" fill="none" stroke="${accent}" stroke-width="2.2" opacity="0.92"/>
+        <path d="M0 92 Q66 90 112 88 M152 88 Q214 90 280 86" fill="none" stroke="${accent}" stroke-width="2.8" opacity="0.9"/>
       `;
   }
 }

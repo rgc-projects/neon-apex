@@ -1859,6 +1859,11 @@ const TRACK_EN_DESC: Record<string, { title: string; sub: string; desc: string }
     sub: '5.21 KM SPRING BLOSSOM & FUJI LAKE',
     desc: 'Sunlit 30m springtime boulevard beneath arched cherry blossom canopies and drifting petals, overlooking snow-capped Mt. Fuji, floating vermilion Torii gates, and twin lakeside jumps.',
   },
+  'apex-coaster': {
+    title: 'APEX SKY COASTER',
+    sub: '5.56 KM 360° VERTICAL LOOP & SKY HELIX',
+    desc: 'Neon sky-park roller-coaster speedway: launch straight into a true 146m 360° inverted vertical loop, crest airtime camelbacks, climb a 360° banked sky helix, and plunge past a giant glowing Ferris wheel.',
+  },
 };
 
 type LangListener = (lang: Language) => void;

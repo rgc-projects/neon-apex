@@ -476,7 +476,9 @@ export function buildTrackMesh(spline: TrackSpline, options?: TrackBuildOptions)
                 ? 0xe8cc99
                 : cfg.theme === 'sakura'
                   ? 0xe9e2ea
-                  : 0xffffff,
+                  : cfg.theme === 'coaster'
+                    ? 0x334155
+                    : 0xffffff,
     roughness: cfg.theme === 'manx' || cfg.theme === 'nujiang' ? 0.92 : 0.82,
     metalness: cfg.theme === 'manx' || cfg.theme === 'nujiang' ? 0.04 : 0.14,
     side: THREE.DoubleSide,
@@ -789,6 +791,8 @@ export function buildTrackMesh(spline: TrackSpline, options?: TrackBuildOptions)
   for (let i = 18; i < N - 18; i += lampInterval) {
     const t = i / N;
     if (spline.isInTunnel(t)) continue;
+    // Skip streetlamps on steep/inverted 360° vertical coaster loops so no poles poke inside the loop!
+    if (spline.samples[i].up.y < 0.78) continue;
     // Authentic Isle of Man TT & Nujiang G318: streetlamps only at towns/overlooks/bridges so wild cliffs stay dramatic!
     if (cfg.theme === 'manx') {
       const inTown =
@@ -967,7 +971,13 @@ export function buildTrackMesh(spline: TrackSpline, options?: TrackBuildOptions)
                 { t: 0.345, l1: '云海观湖碗弯  LAKE BOWL', l2: '28° FUJI LAKE SWEEP · FLOATING TORII', bg: '#0369a1' },
                 { t: 0.785, l1: '鸟居云岭段  SHRINE RIDGE', l2: 'BLOSSOM DESCENT JUMP → FINISH STRAIGHT', bg: '#9d174d' },
               ]
-            : [0.16, 0.48, 0.78].map((t) => {
+            : cfg.theme === 'coaster'
+              ? [
+                  { t: 0.025, l1: '360° 垂直大回环  VERTICAL LOOP', l2: '146M SKY APEX · FULL THROTTLE INVERTED!', bg: '#7e22ce' },
+                  { t: 0.325, l1: '星穹螺旋塔  360° SKY HELIX', l2: '34° BANKED SPIRAL CLIMB · +68M ALTITUDE', bg: '#0369a1' },
+                  { t: 0.705, l1: '星光俯冲高架  SKYWAY PLUNGE', l2: 'HIGH-ALTITUDE JUMP → STARLIGHT FINISH', bg: '#be185d' },
+                ]
+              : [0.16, 0.48, 0.78].map((t) => {
           const [sL1, sL2, sBg] = signMeta[cfg.id] ?? signMeta[cfg.theme] ?? signMeta.city;
           return { t, l1: sL1, l2: sL2, bg: sBg };
         });
@@ -1036,6 +1046,10 @@ export function buildTrackMesh(spline: TrackSpline, options?: TrackBuildOptions)
 
   for (let i = 0; i < N; i += 6) {
     const f = spline.samples[i];
+    if (f.up.y < 0.74) {
+      inCornerZone = false;
+      continue;
+    }
     const absK = Math.abs(f.curvature);
     if (absK > 0.006) {
       if (!inCornerZone) {

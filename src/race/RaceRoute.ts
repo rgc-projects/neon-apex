@@ -7,6 +7,23 @@ import { RaceRouteDef, TrackConfig } from '../types';
  */
 export const REVERSE_ROUTES: RaceRouteDef[] = [
   {
+    id: 'apex-coaster:reverse',
+    trackId: 'apex-coaster',
+    direction: 'reverse',
+    kind: 'circuit',
+    mode: 'race',
+    startT: 0,
+    endT: 1,
+    defaultLaps: 2,
+    nameZh: '星穹过山车 · 逆向',
+    nameEn: 'Apex Sky Coaster · Reverse',
+    descZh: '反向冲刺 5.56km 霓虹过山车天路：先逆降 360° 螺旋塔，终段正面杀入 146m 倒置 360° 垂直大回环冲线！',
+    descEn: '5.56km reverse coaster run—descend the 360° sky helix first, then blast inverted through the 146m vertical loop to the finish!',
+    tagZh: '逆向 5.56km',
+    tagEn: 'REVERSE 5.56km',
+    estimatedMinutes: 2,
+  },
+  {
     id: 'sakura-cloudline:reverse',
     trackId: 'sakura-cloudline',
     direction: 'reverse',
@@ -166,6 +183,25 @@ export const REVERSE_ROUTES: RaceRouteDef[] = [
  * Open A->B race intervals layered onto closed parent tracks (zero spline slicing).
  */
 export const SECTOR_ROUTES: RaceRouteDef[] = [
+  {
+    id: 'apex-coaster:sector-loop',
+    trackId: 'apex-coaster',
+    direction: 'forward',
+    kind: 'sector',
+    mode: 'time-trial',
+    startT: 0.015,
+    endT: 0.56,
+    checkpointFractions: [0.33, 0.66],
+    targetTimes: { gold: 38, silver: 45, bronze: 54 },
+    defaultLaps: 1,
+    nameZh: '星穹过山车 · 360° 回环螺旋段',
+    nameEn: 'Sky Coaster · 360° Loop & Helix',
+    descZh: '3.03km 极限重力段：满氮直冲 146m 真 360° 垂直大回环倒置飞行，紧接双驼峰与 360° 升空螺旋塔冲顶！',
+    descEn: '3.03km pure-gravity rush: launch inverted through the 146m 360° vertical loop, fly over camelbacks, and climb the 360° sky helix!',
+    tagZh: '回环段 3.03km',
+    tagEn: '360° LOOP SECTOR',
+    estimatedMinutes: 1,
+  },
   {
     id: 'sakura-cloudline:sector-blossom',
     trackId: 'sakura-cloudline',

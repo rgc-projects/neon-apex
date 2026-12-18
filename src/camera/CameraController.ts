@@ -350,7 +350,11 @@ export class CameraController {
         .copy(this._hoodPos)
         .addScaledVector(racer.worldForward, 36)
         .addScaledVector(racer.worldUp, -0.45);
-      this._targetUp.copy(racer.frame.up).lerp(this._worldUp, 0.35).normalize();
+      const hoodLoopBlend = clamp((0.68 - racer.frame.up.y) / 0.30, 0, 1);
+      const hoodWorldWeight = 0.35 * (1 - hoodLoopBlend);
+      this._targetUp.copy(racer.frame.up).lerp(this._worldUp, hoodWorldWeight);
+      if (this._targetUp.lengthSq() < 1e-4) this._targetUp.copy(racer.frame.up);
+      else this._targetUp.normalize();
 
       this.camera.position.copy(this._hoodPos);
       this.camera.up.copy(this._targetUp);
@@ -445,8 +449,12 @@ export class CameraController {
       .addScaledVector(followRight, apexLookBias)
       .addScaledVector(followUp, lookUp);
 
-    // Subtle banking roll with the banked highway (55% bank sells high-G banked bowl thrills!)
-    this._targetUp.set(0, 1, 0).lerp(followUp, 0.58).normalize();
+    // Subtle banking roll with the banked highway (58% normally; smoothly transitions to 100% followUp inside 360° vertical loops!)
+    const loopBlend = clamp((0.68 - followUp.y) / 0.30, 0, 1);
+    const upWeight = 0.58 + loopBlend * 0.42;
+    this._targetUp.set(0, 1, 0).lerp(followUp, upWeight);
+    if (this._targetUp.lengthSq() < 1e-4) this._targetUp.copy(followUp);
+    else this._targetUp.normalize();
 
     if (!this.initialized) {
       this.currentPos.copy(this._targetPos);
@@ -454,11 +462,14 @@ export class CameraController {
       this.currentUp.copy(this._targetUp);
       this.initialized = true;
     } else {
-      const posLambda = 12.5;
-      const lookLambda = 16.0;
+      const posLambda = 12.5 + loopBlend * 6.0;
+      const lookLambda = 16.0 + loopBlend * 6.0;
+      const upLambda = 8.0 + loopBlend * 12.0;
       this.currentPos.lerp(this._targetPos, 1 - Math.exp(-posLambda * dt));
       this.currentLook.lerp(this._targetLook, 1 - Math.exp(-lookLambda * dt));
-      this.currentUp.lerp(this._targetUp, 1 - Math.exp(-8 * dt)).normalize();
+      this.currentUp.lerp(this._targetUp, 1 - Math.exp(-upLambda * dt));
+      if (this.currentUp.lengthSq() < 1e-4) this.currentUp.copy(this._targetUp);
+      else this.currentUp.normalize();
     }
 
     this.camera.position.copy(this.currentPos);

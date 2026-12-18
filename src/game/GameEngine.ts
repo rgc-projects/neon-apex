@@ -1807,6 +1807,18 @@ export class GameEngine {
       this.dirRimLight.intensity = 0.76;
       this.scene.environmentIntensity = 1.0;
       this.baseExposure = 1.16;
+    } else if (cfg.theme === 'coaster') {
+      // Vivid neon sky-park twilight with electric cyan/magenta bounce so 360° loops shine from every angle!
+      this.hemiLight.color.setHex(0x9ec5ff);
+      this.hemiLight.groundColor.setHex(0x3a205c);
+      this.hemiLight.intensity = 1.62;
+      this.dirKeyLight.color.setHex(0xffe0f4);
+      this.dirKeyLight.intensity = 2.18;
+      this.dirKeyLight.position.set(-160, 230, 140);
+      this.dirRimLight.color.setHex(0x38bdf8);
+      this.dirRimLight.intensity = 0.92;
+      this.scene.environmentIntensity = 1.05;
+      this.baseExposure = 1.24;
     } else {
       // Tokyo Bayshore twilight-to-night expressway
       this.hemiLight.color.setHex(0xa4c6ee);
