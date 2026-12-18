@@ -202,6 +202,7 @@ export class MenuUI {
   private currentDriftNitro = false;
   private currentOverdrive = false;
   private currentHyperNitro = false;
+  private initialBootSpline: { trackId: string; spline: TrackSpline } | null = null;
 
   constructor(private readonly callbacks: MenuCallbacks) {
     this.achievementsModal = new AchievementsModal((open) => {
@@ -225,86 +226,97 @@ export class MenuUI {
       this.refreshFavorites();
     });
 
-    // Pre-compute parent splines once for all 10 tracks (zero duplicate 60km spline work!)
-    const splineCache = new Map<
-      string,
-      { spline: TrackSpline; elevSpan: number; fullSvgPath: string; trackIndex: number }
-    >();
+    // Stream parent splines one track at a time (peak 1 spline in RAM instead of all 11 / 276K vectors!)
+    // and retain only track 0's forward spline so GameEngine.loadTrack(0) reuses it directly.
+    const allRoutes = getAllRoutes();
+    const routesByTrack = new Map<string, { route: RaceRouteDef; index: number }[]>();
+    allRoutes.forEach((route, index) => {
+      let bucket = routesByTrack.get(route.trackId);
+      if (!bucket) {
+        bucket = [];
+        routesByTrack.set(route.trackId, bucket);
+      }
+      bucket.push({ route, index });
+    });
+
+    const metaByIndex: RouteMeta[] = new Array(allRoutes.length);
     TRACK_CONFIGS.forEach((cfg, trackIndex) => {
-      const spline = new TrackSpline(cfg);
+      const group = routesByTrack.get(cfg.id);
+      if (!group || group.length === 0) return;
+
+      const parentSpline = new TrackSpline(cfg);
+      if (trackIndex === 0) {
+        this.initialBootSpline = { trackId: cfg.id, spline: parentSpline };
+      }
+
       let minY = Infinity;
       let maxY = -Infinity;
-      for (let i = 0; i < spline.sampleCount; i += 4) {
-        const y = spline.samples[i].pos.y;
+      for (let i = 0; i < parentSpline.sampleCount; i += 4) {
+        const y = parentSpline.samples[i].pos.y;
         if (y < minY) minY = y;
         if (y > maxY) maxY = y;
       }
-      const { points } = spline.getMinimapOutline(10);
+      const elevSpan = Math.max(0, Math.round(maxY - minY));
+      const { points } = parentSpline.getMinimapOutline(10);
       const fullSvgPath =
         points
           .map((p, i) => `${i === 0 ? 'M' : 'L'} ${(8 + p.x * 84).toFixed(1)} ${(8 + p.y * 64).toFixed(1)}`)
           .join(' ') + ' Z';
-      splineCache.set(cfg.id, {
-        spline,
-        elevSpan: Math.max(0, Math.round(maxY - minY)),
-        fullSvgPath,
-        trackIndex,
-      });
-    });
+      const parentHyperZones = parentSpline.hyperZones.length;
 
-    const allRoutes = getAllRoutes();
-    allRoutes.forEach((route, index) => {
-      const cfg = getTrackConfigById(route.trackId);
-      const cached = splineCache.get(cfg.id)!;
-      const parentSpline = cached.spline;
-      const lengthMeters =
-        route.kind === 'sector'
-          ? Math.round(computeRouteDistance(parentSpline.totalLength, route.startT, route.endT))
-          : Math.round(parentSpline.totalLength);
+      for (const { route, index } of group) {
+        const lengthMeters =
+          route.kind === 'sector'
+            ? Math.round(computeRouteDistance(parentSpline.totalLength, route.startT, route.endT))
+            : Math.round(parentSpline.totalLength);
 
-      let svgPath = cached.fullSvgPath;
-      let svgCheckpoints: { x: number; y: number }[] = [];
-      let svgStart: { x: number; y: number } | undefined;
-      let svgEnd: { x: number; y: number } | undefined;
+        let svgPath = fullSvgPath;
+        let svgCheckpoints: { x: number; y: number }[] = [];
+        let svgStart: { x: number; y: number } | undefined;
+        let svgEnd: { x: number; y: number } | undefined;
 
-      if (route.kind === 'sector') {
-        const cpTs = computeCheckpointTs(route);
-        const sec = parentSpline.getSectorMinimapOutline(route.startT, route.endT, cpTs);
-        svgPath = sec.points
-          .map((p, i) => `${i === 0 ? 'M' : 'L'} ${(8 + p.x * 84).toFixed(1)} ${(8 + p.y * 64).toFixed(1)}`)
-          .join(' ');
-        svgCheckpoints = sec.checkpoints.map((p) => ({ x: 8 + p.x * 84, y: 8 + p.y * 64 }));
-        if (sec.points.length >= 2) {
-          svgStart = { x: 8 + sec.points[0].x * 84, y: 8 + sec.points[0].y * 64 };
-          const last = sec.points[sec.points.length - 1];
-          svgEnd = { x: 8 + last.x * 84, y: 8 + last.y * 64 };
+        if (route.kind === 'sector') {
+          const cpTs = computeCheckpointTs(route);
+          const sec = parentSpline.getSectorMinimapOutline(route.startT, route.endT, cpTs);
+          svgPath = sec.points
+            .map((p, i) => `${i === 0 ? 'M' : 'L'} ${(8 + p.x * 84).toFixed(1)} ${(8 + p.y * 64).toFixed(1)}`)
+            .join(' ');
+          svgCheckpoints = sec.checkpoints.map((p) => ({ x: 8 + p.x * 84, y: 8 + p.y * 64 }));
+          if (sec.points.length >= 2) {
+            svgStart = { x: 8 + sec.points[0].x * 84, y: 8 + sec.points[0].y * 64 };
+            const last = sec.points[sec.points.length - 1];
+            svgEnd = { x: 8 + last.x * 84, y: 8 + last.y * 64 };
+          }
         }
-      }
 
-      const isForwardCircuit = route.mode === 'race' && route.direction === 'forward';
-      this.routeMetas.push({
-        index,
-        trackIndex: cached.trackIndex,
-        route,
-        config: cfg,
-        lengthMeters,
-        elevSpan: cached.elevSpan,
-        hyperZoneCount: route.kind === 'circuit' ? parentSpline.hyperZones.length : 0,
-        svgPath,
-        svgCheckpoints,
-        svgStart,
-        svgEnd,
-        isClassic: isForwardCircuit && lengthMeters < 6000,
-        isDrift:
-          isForwardCircuit &&
-          (cfg.theme === 'mountain' ||
-            cfg.theme === 'nujiang' ||
-            cfg.theme === 'fjord' ||
-            cfg.theme === 'akina' ||
-            cfg.id === 'monaco-harbor'),
-        isMega: isForwardCircuit && lengthMeters >= 10000,
-      });
+        const isForwardCircuit = route.mode === 'race' && route.direction === 'forward';
+        metaByIndex[index] = {
+          index,
+          trackIndex,
+          route,
+          config: cfg,
+          lengthMeters,
+          elevSpan,
+          hyperZoneCount: route.kind === 'circuit' ? parentHyperZones : 0,
+          svgPath,
+          svgCheckpoints,
+          svgStart,
+          svgEnd,
+          isClassic: isForwardCircuit && lengthMeters < 6000,
+          isDrift:
+            isForwardCircuit &&
+            (cfg.theme === 'mountain' ||
+              cfg.theme === 'nujiang' ||
+              cfg.theme === 'fjord' ||
+              cfg.theme === 'akina' ||
+              cfg.id === 'monaco-harbor'),
+          isMega: isForwardCircuit && lengthMeters >= 10000,
+        };
+      }
     });
+    for (const m of metaByIndex) {
+      if (m) this.routeMetas.push(m);
+    }
 
     if (this.trackTotalCountEl) {
       this.trackTotalCountEl.textContent = String(this.routeMetas.length);
@@ -1321,6 +1333,13 @@ export class MenuUI {
 
   public setMuted(muted: boolean): void {
     this.currentMuted = muted;
+  }
+
+  /** One-shot handoff of track 0's forward spline computed during atlas init so GameEngine skips recomputing it. */
+  public takeInitialSpline(trackId: string): TrackSpline | null {
+    const cached = this.initialBootSpline;
+    this.initialBootSpline = null;
+    return cached && cached.trackId === trackId ? cached.spline : null;
   }
 
   public setTouchEnabled(enabled: boolean): void {

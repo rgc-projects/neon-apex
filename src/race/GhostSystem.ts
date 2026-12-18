@@ -397,6 +397,10 @@ export class GhostCarVisual {
   private readonly depthMat: THREE.MeshBasicMaterial;
   private readonly holoMat: THREE.ShaderMaterial;
   private readonly fallbackDisposables: THREE.BufferGeometry[] = [];
+  private readonly localSphere = new THREE.Sphere(new THREE.Vector3(0, 0.65, 0), 3.8);
+  private readonly _worldSphere = new THREE.Sphere();
+  private readonly _frustum = new THREE.Frustum();
+  private readonly _projScreenMatrix = new THREE.Matrix4();
   private activeCarId = '';
   private loadSeq = 0;
 
@@ -486,6 +490,8 @@ export class GhostCarVisual {
     };
     makePair(hull, 0.48, 0);
     makePair(cabin, 0.86, 0.14);
+    this.localSphere.center.set(0, 0.65, 0);
+    this.localSphere.radius = 3.8;
   }
 
   private mountTemplate(template: THREE.Group, modelFile: string): void {
@@ -505,6 +511,12 @@ export class GhostCarVisual {
       const cz = (bounds.min.z + bounds.max.z) * 0.5;
       wrapper.position.set(-cx, -bounds.min.y, profile.centerZOffset - cz);
       wrapper.updateMatrixWorld(true);
+      const alignedBounds = new THREE.Box3().setFromObject(wrapper);
+      if (!alignedBounds.isEmpty()) {
+        alignedBounds.getBoundingSphere(this.localSphere);
+        // Conservative +1.5m margin prevents any nose/wing edge pop-in while culling off-screen ghosts
+        this.localSphere.radius += 1.5;
+      }
     }
 
     const depthRoot = new THREE.Group();
@@ -571,6 +583,22 @@ export class GhostCarVisual {
     this.holoMat.uniforms.uFade.value = smooth;
     this.root.visible = smooth > 0.01;
     return this.root.visible;
+  }
+
+  /**
+   * Whole-vehicle conservative frustum culling run after camera update so off-screen ghosts
+   * skip all 70–272 two-pass GLB draw calls with zero visual pop-in.
+   */
+  public applyFrustumCull(camera: THREE.Camera): void {
+    if (!this.root.visible) return;
+    camera.updateMatrixWorld();
+    this._projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
+    this._worldSphere.copy(this.localSphere);
+    this._worldSphere.center.applyQuaternion(this.root.quaternion).add(this.root.position);
+    if (!this._frustum.intersectsSphere(this._worldSphere)) {
+      this.root.visible = false;
+    }
   }
 
   public dispose(): void {

@@ -21,6 +21,8 @@ export class StudioThumbnailRenderer {
   private target = new THREE.WebGLRenderTarget(256, 160, { colorSpace: THREE.SRGBColorSpace, samples: 2 });
   private pixels = new Uint8Array(256 * 160 * 4);
   private canvas = document.createElement('canvas');
+  private ctx2d = this.canvas.getContext('2d')!;
+  private imageDataCache = new Map<string, ImageData>();
   private stage = new THREE.Group();
   private carbon = new THREE.MeshStandardMaterial({ color: 0x414959, metalness: .45, roughness: .32 });
   private alloy = new THREE.MeshStandardMaterial({ color: 0x798ba0, metalness: .7, roughness: .25 });
@@ -39,9 +41,33 @@ export class StudioThumbnailRenderer {
   dispose() {
     this.alive = false;
     cancelAnimationFrame(this.frame);
+    this.frame = 0;
     this.pending.clear();
     this.parts.clear();
+    this.imageDataCache.clear();
     for (const owned of [this.target, this.carbon, this.alloy, this.accent, this.base.geometry, this.base.material]) owned.dispose();
+  }
+
+  /** Cancel queued non-persistent thumbnail renders whose target panels are hidden (e.g. when closing Workshop). */
+  cancelHiddenJobs() {
+    for (const [key, job] of this.pending) {
+      if (job.keep) continue;
+      if (!this.hasVisibleTarget(key)) {
+        this.pending.delete(key);
+      }
+    }
+    if (!this.pending.size && this.frame) {
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
+    }
+  }
+
+  private hasVisibleTarget(key: string): boolean {
+    const images = document.querySelectorAll<HTMLImageElement>(`img[data-thumb-key="${CSS.escape(key)}"]`);
+    for (const img of images) {
+      if (img.isConnected && !img.closest('.hidden')) return true;
+    }
+    return false;
   }
 
   part<K extends Slot>(spec: CarSpec, visual: Look, slot: K, id: Look[K]) {
@@ -80,7 +106,14 @@ export class StudioThumbnailRenderer {
       const [key, job] = this.pending.entries().next().value!;
       this.pending.delete(key);
       const images = document.querySelectorAll<HTMLImageElement>(`img[data-thumb-key="${CSS.escape(key)}"]`);
-      if (!job.keep && !images.length) continue;
+      let anyVisible = false;
+      for (const img of images) {
+        if (img.isConnected && !img.closest('.hidden')) {
+          anyVisible = true;
+          break;
+        }
+      }
+      if (!job.keep && !anyVisible) continue;
       try {
         const { spec, visual, slot } = job;
         if (!supercarAssets.getCachedSync(spec.modelFile)) {
@@ -193,10 +226,18 @@ export class StudioThumbnailRenderer {
       this.scene.environment = null;
     }
     const canvas = this.canvas;
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d')!;
-    const image = ctx.createImageData(w,h);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    const ctx = this.ctx2d;
+    ctx.globalCompositeOperation = 'source-over';
+    const dimKey = `${w}x${h}`;
+    let image = this.imageDataCache.get(dimKey);
+    if (!image) {
+      image = ctx.createImageData(w, h);
+      this.imageDataCache.set(dimKey, image);
+    }
     const stride = w*4;
     for (let y=0; y<h; y++) image.data.set(this.pixels.subarray(y*stride,(y+1)*stride),(h-y-1)*stride);
     ctx.putImageData(image,0,0);

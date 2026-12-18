@@ -385,6 +385,7 @@ export class GarageUI {
     document.body.classList.remove('garage-open');
     document.getElementById('menu-overlay')?.removeAttribute('inert');
     this.toast.classList.add('hidden');
+    this.callbacks.studio.cancelHiddenJobs();
     this.callbacks.onOpenChange(false);
   }
 

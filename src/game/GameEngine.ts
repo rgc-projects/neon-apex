@@ -1666,7 +1666,11 @@ export class GameEngine {
         ? this.customPracticeCfg
         : getTrackConfigById(route.trackId);
     const cfg = createTrackVariant(baseCfg, route.direction);
-    this.spline = new TrackSpline(cfg);
+    const reusedBootSpline =
+      route.direction === 'forward' && !(import.meta.env.DEV && this.customPracticeCfg && route.trackId === this.customPracticeCfg.id)
+        ? this.menuUI.takeInitialSpline(cfg.id)
+        : null;
+    this.spline = reusedBootSpline ?? new TrackSpline(cfg);
     this.scene.background = new THREE.Color(cfg.fogColor);
     this.scene.fog = new THREE.FogExp2(cfg.fogColor, cfg.fogDensity);
 
@@ -3227,6 +3231,9 @@ export class GameEngine {
 
     const isSlowMo = this.state === 'FINISH_SLOWMO';
     this.cameraController.updateRace(rawDt, player, isSlowMo);
+    if (this.ghostVisual?.root.visible) {
+      this.ghostVisual.applyFrustumCull(this.cameraController.camera);
+    }
 
     const tel = player.getTelemetry(this.racers.length);
     tel.raceMode = this.selectedRoute.mode;

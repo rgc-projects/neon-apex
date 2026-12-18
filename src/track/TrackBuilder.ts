@@ -49,176 +49,368 @@ export function buildTrackMesh(spline: TrackSpline, options?: TrackBuildOptions)
   const curbTex = createCurbTexture();
   disposables.push(roadPBR.map, roadPBR.normalMap, roadPBR.roughnessMap, concreteTex, curbTex);
 
-  const roadPositions: number[] = [];
-  const roadNormals: number[] = [];
-  const roadUvs: number[] = [];
-  const roadIndices: number[] = [];
+  const segCount = N + 1;
+  const makeIndexArray = (vertCount: number, idxCount: number): Uint16Array | Uint32Array =>
+    vertCount > 65535 ? new Uint32Array(idxCount) : new Uint16Array(idxCount);
 
-  const deckPositions: number[] = [];
-  const deckNormals: number[] = [];
-  const deckIndices: number[] = [];
+  const roadPositions = new Float32Array(segCount * 6);
+  const roadNormals = new Float32Array(segCount * 6);
+  const roadUvs = new Float32Array(segCount * 4);
+  const roadIndices = makeIndexArray(segCount * 2, N * 6);
 
-  const wallPos: number[] = [];
-  const wallNormals: number[] = [];
-  const wallUvs: number[] = [];
-  const wallIndices: number[] = [];
+  const deckPositions = new Float32Array(segCount * 12);
+  const deckNormals = new Float32Array(segCount * 12);
+  const deckIndices = makeIndexArray(segCount * 4, N * 18);
 
-  const steelRailPos: number[] = [];
-  const steelRailNormals: number[] = [];
-  const steelRailIndices: number[] = [];
+  const wallPos = new Float32Array(segCount * 12);
+  const wallNormals = new Float32Array(segCount * 12);
+  const wallUvs = new Float32Array(segCount * 8);
+  const wallIndices = makeIndexArray(segCount * 4, N * 12);
 
-  const accentLeftPos: number[] = [];
-  const accentRightPos: number[] = [];
-  const accentIndices: number[] = [];
+  const steelRailPos = new Float32Array(segCount * 12);
+  const steelRailNormals = new Float32Array(segCount * 12);
+  const steelRailIndices = makeIndexArray(segCount * 4, N * 12);
 
-  // Raised FIA Red-and-White Apex Curbs on sharp corners
-  const curbPos: number[] = [];
-  const curbNormals: number[] = [];
-  const curbUvs: number[] = [];
-  const curbIndices: number[] = [];
+  const accentLeftPos = new Float32Array(segCount * 6);
+  const accentRightPos = new Float32Array(segCount * 6);
+  const accentIndices = makeIndexArray(segCount * 2, N * 6);
 
   const tileLen = 28;
-  const vTmp = new THREE.Vector3();
+  const leftEdge = new THREE.Vector3();
+  const rightEdge = new THREE.Vector3();
+  const vScr0 = new THREE.Vector3();
+  const vScr1 = new THREE.Vector3();
+  const vScr2 = new THREE.Vector3();
+  const vScr3 = new THREE.Vector3();
+
+  let p6 = 0;
+  let u4 = 0;
+  let p12 = 0;
+  let u8 = 0;
+  let ri = 0;
+  let di = 0;
+  let wi = 0;
 
   for (let i = 0; i <= N; i++) {
     const sample = spline.samples[i % N];
     const sDist = i === N ? spline.totalLength : sample.s;
     const vCoord = sDist / tileLen;
+    const rx = sample.right.x;
+    const ry = sample.right.y;
+    const rz = sample.right.z;
+    const ux = sample.up.x;
+    const uy = sample.up.y;
+    const uz = sample.up.z;
 
-    const leftEdge = vTmp.copy(sample.pos).addScaledVector(sample.right, -halfW).clone();
-    const rightEdge = vTmp.copy(sample.pos).addScaledVector(sample.right, halfW).clone();
+    leftEdge.copy(sample.pos).addScaledVector(sample.right, -halfW);
+    rightEdge.copy(sample.pos).addScaledVector(sample.right, halfW);
 
-    roadPositions.push(leftEdge.x, leftEdge.y, leftEdge.z);
-    roadPositions.push(rightEdge.x, rightEdge.y, rightEdge.z);
-    roadNormals.push(sample.up.x, sample.up.y, sample.up.z);
-    roadNormals.push(sample.up.x, sample.up.y, sample.up.z);
-    roadUvs.push(0, vCoord, 1, vCoord);
+    roadPositions[p6] = leftEdge.x;
+    roadPositions[p6 + 1] = leftEdge.y;
+    roadPositions[p6 + 2] = leftEdge.z;
+    roadPositions[p6 + 3] = rightEdge.x;
+    roadPositions[p6 + 4] = rightEdge.y;
+    roadPositions[p6 + 5] = rightEdge.z;
+
+    roadNormals[p6] = ux;
+    roadNormals[p6 + 1] = uy;
+    roadNormals[p6 + 2] = uz;
+    roadNormals[p6 + 3] = ux;
+    roadNormals[p6 + 4] = uy;
+    roadNormals[p6 + 5] = uz;
+
+    roadUvs[u4] = 0;
+    roadUvs[u4 + 1] = vCoord;
+    roadUvs[u4 + 2] = 1;
+    roadUvs[u4 + 3] = vCoord;
 
     // Solid concrete box-girder viaduct under-deck
     const deckDepth = 3.2;
     const deckInset = 2.0;
-    const botL = leftEdge.clone().addScaledVector(sample.right, deckInset).addScaledVector(sample.up, -deckDepth);
-    const botR = rightEdge.clone().addScaledVector(sample.right, -deckInset).addScaledVector(sample.up, -deckDepth);
+    vScr0.copy(leftEdge).addScaledVector(sample.right, deckInset).addScaledVector(sample.up, -deckDepth);
+    vScr1.copy(rightEdge).addScaledVector(sample.right, -deckInset).addScaledVector(sample.up, -deckDepth);
 
-    deckPositions.push(
-      leftEdge.x, leftEdge.y - 0.04, leftEdge.z,
-      rightEdge.x, rightEdge.y - 0.04, rightEdge.z,
-      botR.x, botR.y, botR.z,
-      botL.x, botL.y, botL.z
-    );
-    deckNormals.push(
-      -sample.right.x, -sample.right.y, -sample.right.z,
-      sample.right.x, sample.right.y, sample.right.z,
-      -sample.up.x, -sample.up.y, -sample.up.z,
-      -sample.up.x, -sample.up.y, -sample.up.z
-    );
+    deckPositions[p12] = leftEdge.x;
+    deckPositions[p12 + 1] = leftEdge.y - 0.04;
+    deckPositions[p12 + 2] = leftEdge.z;
+    deckPositions[p12 + 3] = rightEdge.x;
+    deckPositions[p12 + 4] = rightEdge.y - 0.04;
+    deckPositions[p12 + 5] = rightEdge.z;
+    deckPositions[p12 + 6] = vScr1.x;
+    deckPositions[p12 + 7] = vScr1.y;
+    deckPositions[p12 + 8] = vScr1.z;
+    deckPositions[p12 + 9] = vScr0.x;
+    deckPositions[p12 + 10] = vScr0.y;
+    deckPositions[p12 + 11] = vScr0.z;
+
+    deckNormals[p12] = -rx;
+    deckNormals[p12 + 1] = -ry;
+    deckNormals[p12 + 2] = -rz;
+    deckNormals[p12 + 3] = rx;
+    deckNormals[p12 + 4] = ry;
+    deckNormals[p12 + 5] = rz;
+    deckNormals[p12 + 6] = -ux;
+    deckNormals[p12 + 7] = -uy;
+    deckNormals[p12 + 8] = -uz;
+    deckNormals[p12 + 9] = -ux;
+    deckNormals[p12 + 10] = -uy;
+    deckNormals[p12 + 11] = -uz;
 
     // Realistic concrete Jersey barrier walls (1.18m high, tapered slightly outward at top)
     const wallH = 1.18;
-    const lTop = leftEdge.clone().addScaledVector(sample.right, -0.22).addScaledVector(sample.up, wallH);
-    const rTop = rightEdge.clone().addScaledVector(sample.right, 0.22).addScaledVector(sample.up, wallH);
-    wallPos.push(
-      leftEdge.x, leftEdge.y, leftEdge.z,
-      lTop.x, lTop.y, lTop.z,
-      rightEdge.x, rightEdge.y, rightEdge.z,
-      rTop.x, rTop.y, rTop.z
-    );
-    wallNormals.push(
-      sample.right.x, sample.right.y, sample.right.z,
-      sample.right.x, sample.right.y, sample.right.z,
-      -sample.right.x, -sample.right.y, -sample.right.z,
-      -sample.right.x, -sample.right.y, -sample.right.z
-    );
-    wallUvs.push(vCoord * 0.5, 0, vCoord * 0.5, 1, vCoord * 0.5, 0, vCoord * 0.5, 1);
+    vScr0.copy(leftEdge).addScaledVector(sample.right, -0.22).addScaledVector(sample.up, wallH);
+    vScr1.copy(rightEdge).addScaledVector(sample.right, 0.22).addScaledVector(sample.up, wallH);
+    wallPos[p12] = leftEdge.x;
+    wallPos[p12 + 1] = leftEdge.y;
+    wallPos[p12 + 2] = leftEdge.z;
+    wallPos[p12 + 3] = vScr0.x;
+    wallPos[p12 + 4] = vScr0.y;
+    wallPos[p12 + 5] = vScr0.z;
+    wallPos[p12 + 6] = rightEdge.x;
+    wallPos[p12 + 7] = rightEdge.y;
+    wallPos[p12 + 8] = rightEdge.z;
+    wallPos[p12 + 9] = vScr1.x;
+    wallPos[p12 + 10] = vScr1.y;
+    wallPos[p12 + 11] = vScr1.z;
+
+    wallNormals[p12] = rx;
+    wallNormals[p12 + 1] = ry;
+    wallNormals[p12 + 2] = rz;
+    wallNormals[p12 + 3] = rx;
+    wallNormals[p12 + 4] = ry;
+    wallNormals[p12 + 5] = rz;
+    wallNormals[p12 + 6] = -rx;
+    wallNormals[p12 + 7] = -ry;
+    wallNormals[p12 + 8] = -rz;
+    wallNormals[p12 + 9] = -rx;
+    wallNormals[p12 + 10] = -ry;
+    wallNormals[p12 + 11] = -rz;
+
+    const wallV = vCoord * 0.5;
+    wallUvs[u8] = wallV;
+    wallUvs[u8 + 1] = 0;
+    wallUvs[u8 + 2] = wallV;
+    wallUvs[u8 + 3] = 1;
+    wallUvs[u8 + 4] = wallV;
+    wallUvs[u8 + 5] = 0;
+    wallUvs[u8 + 6] = wallV;
+    wallUvs[u8 + 7] = 1;
 
     // Galvanized steel W-beam highway guardrail mounted at mid-height (0.58m..0.88m)
     const gB = 0.54;
     const gT = 0.88;
-    const lGB = leftEdge.clone().addScaledVector(sample.right, 0.08).addScaledVector(sample.up, gB);
-    const lGT = leftEdge.clone().addScaledVector(sample.right, 0.08).addScaledVector(sample.up, gT);
-    const rGB = rightEdge.clone().addScaledVector(sample.right, -0.08).addScaledVector(sample.up, gB);
-    const rGT = rightEdge.clone().addScaledVector(sample.right, -0.08).addScaledVector(sample.up, gT);
-    steelRailPos.push(
-      lGB.x, lGB.y, lGB.z, lGT.x, lGT.y, lGT.z,
-      rGB.x, rGB.y, rGB.z, rGT.x, rGT.y, rGT.z
-    );
-    steelRailNormals.push(
-      sample.right.x, sample.right.y, sample.right.z,
-      sample.right.x, sample.right.y, sample.right.z,
-      -sample.right.x, -sample.right.y, -sample.right.z,
-      -sample.right.x, -sample.right.y, -sample.right.z
-    );
+    vScr0.copy(leftEdge).addScaledVector(sample.right, 0.08).addScaledVector(sample.up, gB);
+    vScr1.copy(leftEdge).addScaledVector(sample.right, 0.08).addScaledVector(sample.up, gT);
+    vScr2.copy(rightEdge).addScaledVector(sample.right, -0.08).addScaledVector(sample.up, gB);
+    vScr3.copy(rightEdge).addScaledVector(sample.right, -0.08).addScaledVector(sample.up, gT);
+    steelRailPos[p12] = vScr0.x;
+    steelRailPos[p12 + 1] = vScr0.y;
+    steelRailPos[p12 + 2] = vScr0.z;
+    steelRailPos[p12 + 3] = vScr1.x;
+    steelRailPos[p12 + 4] = vScr1.y;
+    steelRailPos[p12 + 5] = vScr1.z;
+    steelRailPos[p12 + 6] = vScr2.x;
+    steelRailPos[p12 + 7] = vScr2.y;
+    steelRailPos[p12 + 8] = vScr2.z;
+    steelRailPos[p12 + 9] = vScr3.x;
+    steelRailPos[p12 + 10] = vScr3.y;
+    steelRailPos[p12 + 11] = vScr3.z;
+
+    steelRailNormals[p12] = rx;
+    steelRailNormals[p12 + 1] = ry;
+    steelRailNormals[p12 + 2] = rz;
+    steelRailNormals[p12 + 3] = rx;
+    steelRailNormals[p12 + 4] = ry;
+    steelRailNormals[p12 + 5] = rz;
+    steelRailNormals[p12 + 6] = -rx;
+    steelRailNormals[p12 + 7] = -ry;
+    steelRailNormals[p12 + 8] = -rz;
+    steelRailNormals[p12 + 9] = -rx;
+    steelRailNormals[p12 + 10] = -ry;
+    steelRailNormals[p12 + 11] = -rz;
 
     // Thin tasteful architectural highway reflector strip tucked cleanly under top lip (0.09m thin!)
     const sB = 1.06;
     const sT = 1.15;
-    const lSB = leftEdge.clone().addScaledVector(sample.right, -0.14).addScaledVector(sample.up, sB);
-    const lST = leftEdge.clone().addScaledVector(sample.right, -0.14).addScaledVector(sample.up, sT);
-    const rSB = rightEdge.clone().addScaledVector(sample.right, 0.14).addScaledVector(sample.up, sB);
-    const rST = rightEdge.clone().addScaledVector(sample.right, 0.14).addScaledVector(sample.up, sT);
-    accentLeftPos.push(lSB.x, lSB.y, lSB.z, lST.x, lST.y, lST.z);
-    accentRightPos.push(rSB.x, rSB.y, rSB.z, rST.x, rST.y, rST.z);
+    vScr0.copy(leftEdge).addScaledVector(sample.right, -0.14).addScaledVector(sample.up, sB);
+    vScr1.copy(leftEdge).addScaledVector(sample.right, -0.14).addScaledVector(sample.up, sT);
+    vScr2.copy(rightEdge).addScaledVector(sample.right, 0.14).addScaledVector(sample.up, sB);
+    vScr3.copy(rightEdge).addScaledVector(sample.right, 0.14).addScaledVector(sample.up, sT);
+    accentLeftPos[p6] = vScr0.x;
+    accentLeftPos[p6 + 1] = vScr0.y;
+    accentLeftPos[p6 + 2] = vScr0.z;
+    accentLeftPos[p6 + 3] = vScr1.x;
+    accentLeftPos[p6 + 4] = vScr1.y;
+    accentLeftPos[p6 + 5] = vScr1.z;
+    accentRightPos[p6] = vScr2.x;
+    accentRightPos[p6 + 1] = vScr2.y;
+    accentRightPos[p6 + 2] = vScr2.z;
+    accentRightPos[p6 + 3] = vScr3.x;
+    accentRightPos[p6 + 4] = vScr3.y;
+    accentRightPos[p6 + 5] = vScr3.z;
+
+    p6 += 6;
+    u4 += 4;
+    p12 += 12;
+    u8 += 8;
 
     if (i < N) {
       const a = i * 2;
-      roadIndices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-      accentIndices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      roadIndices[ri] = a;
+      roadIndices[ri + 1] = a + 1;
+      roadIndices[ri + 2] = a + 2;
+      roadIndices[ri + 3] = a + 1;
+      roadIndices[ri + 4] = a + 3;
+      roadIndices[ri + 5] = a + 2;
+
+      accentIndices[ri] = a;
+      accentIndices[ri + 1] = a + 1;
+      accentIndices[ri + 2] = a + 2;
+      accentIndices[ri + 3] = a + 1;
+      accentIndices[ri + 4] = a + 3;
+      accentIndices[ri + 5] = a + 2;
+      ri += 6;
 
       const da = i * 4;
       const db = da + 4;
-      deckIndices.push(da + 0, db + 0, da + 3, db + 0, db + 3, da + 3);
-      deckIndices.push(da + 1, da + 2, db + 1, db + 1, da + 2, db + 2);
-      deckIndices.push(da + 3, db + 3, da + 2, db + 3, db + 2, da + 2);
+      deckIndices[di] = da + 0;
+      deckIndices[di + 1] = db + 0;
+      deckIndices[di + 2] = da + 3;
+      deckIndices[di + 3] = db + 0;
+      deckIndices[di + 4] = db + 3;
+      deckIndices[di + 5] = da + 3;
+      deckIndices[di + 6] = da + 1;
+      deckIndices[di + 7] = da + 2;
+      deckIndices[di + 8] = db + 1;
+      deckIndices[di + 9] = db + 1;
+      deckIndices[di + 10] = da + 2;
+      deckIndices[di + 11] = db + 2;
+      deckIndices[di + 12] = da + 3;
+      deckIndices[di + 13] = db + 3;
+      deckIndices[di + 14] = da + 2;
+      deckIndices[di + 15] = db + 3;
+      deckIndices[di + 16] = db + 2;
+      deckIndices[di + 17] = da + 2;
+      di += 18;
 
-      wallIndices.push(da + 0, da + 1, db + 0, da + 1, db + 1, db + 0);
-      wallIndices.push(da + 2, db + 2, da + 3, da + 3, db + 2, db + 3);
+      wallIndices[wi] = da + 0;
+      wallIndices[wi + 1] = da + 1;
+      wallIndices[wi + 2] = db + 0;
+      wallIndices[wi + 3] = da + 1;
+      wallIndices[wi + 4] = db + 1;
+      wallIndices[wi + 5] = db + 0;
+      wallIndices[wi + 6] = da + 2;
+      wallIndices[wi + 7] = db + 2;
+      wallIndices[wi + 8] = da + 3;
+      wallIndices[wi + 9] = da + 3;
+      wallIndices[wi + 10] = db + 2;
+      wallIndices[wi + 11] = db + 3;
 
-      steelRailIndices.push(da + 0, da + 1, db + 0, da + 1, db + 1, db + 0);
-      steelRailIndices.push(da + 2, db + 2, da + 3, da + 3, db + 2, db + 3);
+      steelRailIndices[wi] = da + 0;
+      steelRailIndices[wi + 1] = da + 1;
+      steelRailIndices[wi + 2] = db + 0;
+      steelRailIndices[wi + 3] = da + 1;
+      steelRailIndices[wi + 4] = db + 1;
+      steelRailIndices[wi + 5] = db + 0;
+      steelRailIndices[wi + 6] = da + 2;
+      steelRailIndices[wi + 7] = db + 2;
+      steelRailIndices[wi + 8] = da + 3;
+      steelRailIndices[wi + 9] = da + 3;
+      steelRailIndices[wi + 10] = db + 2;
+      steelRailIndices[wi + 11] = db + 3;
+      wi += 12;
     }
   }
 
-  // Build FIA Red/White Raised Curbs along curved corner zones
-  let curbVertCount = 0;
+  // Build FIA Red/White Raised Curbs along curved corner zones (exact pre-allocation pass)
+  let curbSegCount = 0;
   for (let i = 0; i < N; i++) {
-    const f0 = spline.samples[i];
-    const f1 = spline.samples[(i + 1) % N];
-    if (Math.abs(f0.curvature) < 0.005) continue;
+    if (Math.abs(spline.samples[i].curvature) >= 0.005) curbSegCount++;
+  }
+  const curbVertCount = curbSegCount * 8;
+  const curbPos = new Float32Array(curbVertCount * 3);
+  const curbNormals = new Float32Array(curbVertCount * 3);
+  const curbUvs = new Float32Array(curbVertCount * 2);
+  const curbIndices = makeIndexArray(curbVertCount, curbSegCount * 12);
 
-    // Place apex curb on BOTH inside & outside edges of sharp corners
-    for (const side of [-1, 1] as const) {
-      const innerD = side * (halfW - 1.35);
-      const outerD = side * (halfW - 0.15);
-      const p0In = f0.pos.clone().addScaledVector(f0.right, innerD).addScaledVector(f0.up, 0.04);
-      const p0Out = f0.pos.clone().addScaledVector(f0.right, outerD).addScaledVector(f0.up, 0.15);
-      const p1In = f1.pos.clone().addScaledVector(f1.right, innerD).addScaledVector(f1.up, 0.04);
-      const p1Out = f1.pos.clone().addScaledVector(f1.right, outerD).addScaledVector(f1.up, 0.15);
-
+  if (curbSegCount > 0) {
+    let cp = 0;
+    let cu = 0;
+    let ci = 0;
+    let b = 0;
+    const segStepLen = spline.totalLength / N;
+    for (let i = 0; i < N; i++) {
+      const f0 = spline.samples[i];
+      if (Math.abs(f0.curvature) < 0.005) continue;
+      const f1 = spline.samples[(i + 1) % N];
       const v0 = f0.s / 14;
-      const v1 = (f0.s + spline.totalLength / N) / 14;
+      const v1 = (f0.s + segStepLen) / 14;
 
-      curbPos.push(
-        p0In.x, p0In.y, p0In.z,
-        p0Out.x, p0Out.y, p0Out.z,
-        p1In.x, p1In.y, p1In.z,
-        p1Out.x, p1Out.y, p1Out.z
-      );
-      for (let k = 0; k < 4; k++) curbNormals.push(f0.up.x, f0.up.y, f0.up.z);
-      curbUvs.push(0, v0, 1, v0, 0, v1, 1, v1);
+      // Place apex curb on BOTH inside & outside edges of sharp corners
+      for (const side of [-1, 1] as const) {
+        const innerD = side * (halfW - 1.35);
+        const outerD = side * (halfW - 0.15);
+        vScr0.copy(f0.pos).addScaledVector(f0.right, innerD).addScaledVector(f0.up, 0.04);
+        vScr1.copy(f0.pos).addScaledVector(f0.right, outerD).addScaledVector(f0.up, 0.15);
+        vScr2.copy(f1.pos).addScaledVector(f1.right, innerD).addScaledVector(f1.up, 0.04);
+        vScr3.copy(f1.pos).addScaledVector(f1.right, outerD).addScaledVector(f1.up, 0.15);
 
-      const b = curbVertCount;
-      if (side > 0) curbIndices.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
-      else curbIndices.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
-      curbVertCount += 4;
+        curbPos[cp] = vScr0.x;
+        curbPos[cp + 1] = vScr0.y;
+        curbPos[cp + 2] = vScr0.z;
+        curbPos[cp + 3] = vScr1.x;
+        curbPos[cp + 4] = vScr1.y;
+        curbPos[cp + 5] = vScr1.z;
+        curbPos[cp + 6] = vScr2.x;
+        curbPos[cp + 7] = vScr2.y;
+        curbPos[cp + 8] = vScr2.z;
+        curbPos[cp + 9] = vScr3.x;
+        curbPos[cp + 10] = vScr3.y;
+        curbPos[cp + 11] = vScr3.z;
+
+        for (let k = 0; k < 4; k++) {
+          curbNormals[cp + k * 3] = f0.up.x;
+          curbNormals[cp + k * 3 + 1] = f0.up.y;
+          curbNormals[cp + k * 3 + 2] = f0.up.z;
+        }
+        curbUvs[cu] = 0;
+        curbUvs[cu + 1] = v0;
+        curbUvs[cu + 2] = 1;
+        curbUvs[cu + 3] = v0;
+        curbUvs[cu + 4] = 0;
+        curbUvs[cu + 5] = v1;
+        curbUvs[cu + 6] = 1;
+        curbUvs[cu + 7] = v1;
+
+        if (side > 0) {
+          curbIndices[ci] = b;
+          curbIndices[ci + 1] = b + 1;
+          curbIndices[ci + 2] = b + 2;
+          curbIndices[ci + 3] = b + 1;
+          curbIndices[ci + 4] = b + 3;
+          curbIndices[ci + 5] = b + 2;
+        } else {
+          curbIndices[ci] = b;
+          curbIndices[ci + 1] = b + 2;
+          curbIndices[ci + 2] = b + 1;
+          curbIndices[ci + 3] = b + 1;
+          curbIndices[ci + 4] = b + 2;
+          curbIndices[ci + 5] = b + 3;
+        }
+        cp += 12;
+        cu += 8;
+        ci += 6;
+        b += 4;
+      }
     }
   }
 
   // Road PBR Material (damp tire tracks reflect dusk sky, streetlights & brake lights!)
   const roadGeo = new THREE.BufferGeometry();
-  roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadPositions, 3));
-  roadGeo.setAttribute('normal', new THREE.Float32BufferAttribute(roadNormals, 3));
-  roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(roadUvs, 2));
-  roadGeo.setIndex(roadIndices);
+  roadGeo.setAttribute('position', new THREE.BufferAttribute(roadPositions, 3));
+  roadGeo.setAttribute('normal', new THREE.BufferAttribute(roadNormals, 3));
+  roadGeo.setAttribute('uv', new THREE.BufferAttribute(roadUvs, 2));
+  roadGeo.setIndex(new THREE.BufferAttribute(roadIndices, 1));
 
   const roadMat = new THREE.MeshStandardMaterial({
     map: roadPBR.map,
@@ -234,10 +426,10 @@ export function buildTrackMesh(spline: TrackSpline, options?: TrackBuildOptions)
 
   if (curbVertCount > 0) {
     const curbGeo = new THREE.BufferGeometry();
-    curbGeo.setAttribute('position', new THREE.Float32BufferAttribute(curbPos, 3));
-    curbGeo.setAttribute('normal', new THREE.Float32BufferAttribute(curbNormals, 3));
-    curbGeo.setAttribute('uv', new THREE.Float32BufferAttribute(curbUvs, 2));
-    curbGeo.setIndex(curbIndices);
+    curbGeo.setAttribute('position', new THREE.BufferAttribute(curbPos, 3));
+    curbGeo.setAttribute('normal', new THREE.BufferAttribute(curbNormals, 3));
+    curbGeo.setAttribute('uv', new THREE.BufferAttribute(curbUvs, 2));
+    curbGeo.setIndex(new THREE.BufferAttribute(curbIndices, 1));
     const curbMat = new THREE.MeshStandardMaterial({
       map: curbTex,
       roughness: 0.55,
@@ -251,9 +443,9 @@ export function buildTrackMesh(spline: TrackSpline, options?: TrackBuildOptions)
 
   // Concrete Viaduct Box-Girder Under-Deck
   const deckGeo = new THREE.BufferGeometry();
-  deckGeo.setAttribute('position', new THREE.Float32BufferAttribute(deckPositions, 3));
-  deckGeo.setAttribute('normal', new THREE.Float32BufferAttribute(deckNormals, 3));
-  deckGeo.setIndex(deckIndices);
+  deckGeo.setAttribute('position', new THREE.BufferAttribute(deckPositions, 3));
+  deckGeo.setAttribute('normal', new THREE.BufferAttribute(deckNormals, 3));
+  deckGeo.setIndex(new THREE.BufferAttribute(deckIndices, 1));
   const deckMat = new THREE.MeshStandardMaterial({
     color: 0x2c3340,
     roughness: 0.78,
@@ -265,10 +457,10 @@ export function buildTrackMesh(spline: TrackSpline, options?: TrackBuildOptions)
 
   // Concrete Jersey Barriers (tinted weathered Manx dry-stone walls on Isle of Man TT!)
   const wallGeo = new THREE.BufferGeometry();
-  wallGeo.setAttribute('position', new THREE.Float32BufferAttribute(wallPos, 3));
-  wallGeo.setAttribute('normal', new THREE.Float32BufferAttribute(wallNormals, 3));
-  wallGeo.setAttribute('uv', new THREE.Float32BufferAttribute(wallUvs, 2));
-  wallGeo.setIndex(wallIndices);
+  wallGeo.setAttribute('position', new THREE.BufferAttribute(wallPos, 3));
+  wallGeo.setAttribute('normal', new THREE.BufferAttribute(wallNormals, 3));
+  wallGeo.setAttribute('uv', new THREE.BufferAttribute(wallUvs, 2));
+  wallGeo.setIndex(new THREE.BufferAttribute(wallIndices, 1));
   const wallMat = new THREE.MeshStandardMaterial({
     map: concreteTex,
     color:
@@ -290,9 +482,9 @@ export function buildTrackMesh(spline: TrackSpline, options?: TrackBuildOptions)
 
   // Galvanized Brushed Steel W-Beam Guardrails (dark rural iron trim on Manx dry-stone walls)
   const steelGeo = new THREE.BufferGeometry();
-  steelGeo.setAttribute('position', new THREE.Float32BufferAttribute(steelRailPos, 3));
-  steelGeo.setAttribute('normal', new THREE.Float32BufferAttribute(steelRailNormals, 3));
-  steelGeo.setIndex(steelRailIndices);
+  steelGeo.setAttribute('position', new THREE.BufferAttribute(steelRailPos, 3));
+  steelGeo.setAttribute('normal', new THREE.BufferAttribute(steelRailNormals, 3));
+  steelGeo.setIndex(new THREE.BufferAttribute(steelRailIndices, 1));
   const steelMat = new THREE.MeshStandardMaterial({
     color: cfg.theme === 'manx' ? 0x525860 : 0x9aa5b4,
     roughness: cfg.theme === 'manx' ? 0.56 : 0.34,
@@ -304,10 +496,10 @@ export function buildTrackMesh(spline: TrackSpline, options?: TrackBuildOptions)
   disposables.push(steelGeo, steelMat);
 
   // Subtle architectural LED reflector strip along barrier crown (tasteful modern realism)
-  const makeAccent = (positions: number[], hexColor: number) => {
+  const makeAccent = (positions: Float32Array, hexColor: number) => {
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geo.setIndex(accentIndices);
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setIndex(new THREE.BufferAttribute(accentIndices, 1));
     geo.computeVertexNormals();
     const mat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(hexColor).multiplyScalar(1.05),
