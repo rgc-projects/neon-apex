@@ -9,6 +9,7 @@ import {
   placementToRect,
   readViewportMetrics,
   resolveActiveHudLayout,
+  resolveJoystickZone,
   resolveLayoutRects,
 } from '../settings/TouchHudLayout';
 import { InputState, RacerHUDTelemetry } from '../types';
@@ -400,14 +401,10 @@ export class TouchControls {
     this.steerRightBtn.style.width = `${singleW}px`;
     this.steerRightBtn.style.height = `${steerRect.height}px`;
 
-    // Left joystick / tilt-drift pad: size touch zone generously around placed joystick without colliding with top-left Claw buttons
+    // The idle circle remains at its saved position inside the larger floating start area.
     const joyP = profile.controls.joystick;
     const joyRect = resolvedMap.get('joystick') ?? placementToRect('joystick', joyP, vp, this.activeGlobalScale);
-    const zonePad = Math.max(32, joyP.hitPad + 24);
-    const zoneLeft = Math.max(0, joyRect.left - zonePad);
-    const zoneTop = Math.max(0, joyRect.top - zonePad);
-    const zoneW = Math.min(vp.width - zoneLeft, joyRect.width + zonePad * 2);
-    const zoneH = Math.min(vp.height - zoneTop, joyRect.height + zonePad * 2);
+    const { left: zoneLeft, top: zoneTop, width: zoneW, height: zoneH } = resolveJoystickZone(joyRect, vp, this.steerMode);
     this.joystickZone.style.left = `${zoneLeft}px`;
     this.joystickZone.style.top = `${zoneTop}px`;
     this.joystickZone.style.width = `${zoneW}px`;
@@ -688,7 +685,8 @@ export class TouchControls {
   };
 
   private beginJoystickAt(clientX: number, clientY: number): void {
-    this.joystickBase.classList.remove('dragging');
+    // Stop any return animation before measuring home on a rapid re-touch.
+    this.joystickBase.classList.add('dragging');
     this.joystickBase.style.transform = 'translate3d(0px, 0px, 0px)';
     const baseRect = this.joystickBase.getBoundingClientRect();
 
@@ -702,7 +700,6 @@ export class TouchControls {
 
     const shiftX = this.joyOriginX - this.joyHomeX;
     const shiftY = this.joyOriginY - this.joyHomeY;
-    this.joystickBase.classList.add('dragging');
     this.joystickBase.style.transform = `translate3d(${shiftX.toFixed(1)}px, ${shiftY.toFixed(1)}px, 0px)`;
     this.updateJoystickStickVisual(0, 0, 0);
   }

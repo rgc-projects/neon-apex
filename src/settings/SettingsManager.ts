@@ -177,7 +177,7 @@ export function createDefaultSettings(): GameSettings {
   return {
     graphics: buildPresetGraphics(preset, false),
     controls: {
-      steerMode: isMobileDevice() ? 'buttons' : 'joystick',
+      steerMode: 'joystick',
       steeringAssist: 'standard',
       speedAssist: false,
       nitroIntensity: 'standard',

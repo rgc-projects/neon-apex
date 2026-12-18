@@ -5,6 +5,12 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ---
 
+## [2.5.2] — 2026-12-18 · Android 23 · Windows 2.5.2.0
+
+- 恢复浮动摇杆作为默认转向方式，保留已保存的转向偏好。横屏默认布局的摇杆起手区扩至左侧 48%、下方 60%，镜像布局同步扩展；快速重新落指时圆盘直接跟随新触点。圆盘大小、灵敏度和车辆物理不变。
+
+---
+
 ## [2.5.1] — 2026-12-18 · Android 22 · Windows 2.5.1.0
 
 - **全部 5 台首发超跑保持免费开放（`CarShop.ts`, `wallet.ts`, `portable.ts`, `i18n.ts`）**：新老玩家开局即享全部 5 台基础超跑（`APEX-V12 / PHANTOM-X / KATANA-RS / VALKYRIE-GT / ECLIPSE-EVO`）免费直选、直接改装与车行展厅「免费开放」标识，同时保留完整车行购车架构供后续新增付费超跑扩展。

@@ -12,6 +12,7 @@ import {
   mirrorLayoutProfile,
   placementToRect,
   rectToPlacement,
+  resolveJoystickZone,
   resolveLayoutRects,
   type ViewportMetrics,
 } from '../src/settings/TouchHudLayout';
@@ -202,6 +203,17 @@ for (const presetId of HUD_PRESET_IDS) {
                 cases++;
                 const ids = getVisibleControlIds(steerMode, autoThrottle);
                 const rects = resolveLayoutRects(prof, ids, vp, scale, { width: 120, height: 28 });
+                if (steerMode === 'joystick') {
+                  const joy = rects.find(r => r.id === 'joystick')!;
+                  const zone = resolveJoystickZone(joy, vp, steerMode);
+                  const x = vp.width * (mirrored ? 0.6 : 0.4);
+                  const y = vp.height * 0.72;
+                  assert.ok(zone.left <= x && x < zone.left + zone.width && zone.top <= y && y < zone.top + zone.height,
+                    `Thumb start outside zone: ${vpName} ${presetId} ${mirrored} ${JSON.stringify(zone)}`);
+                  assert.ok(zone.left <= joy.left && zone.top <= joy.top);
+                  assert.ok(zone.left + zone.width >= joy.left + joy.width && zone.top + zone.height >= joy.top + joy.height);
+                  assert.ok(zone.left >= 0 && zone.top >= 0 && zone.left + zone.width <= vp.width && zone.top + zone.height <= vp.height);
+                }
                 const overlaps = detectControlOverlaps(rects);
                 assert.equal(
                   overlaps.length,

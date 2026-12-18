@@ -436,6 +436,32 @@ export function placementToRect(
   };
 }
 
+/** Invisible start area only. Keep the placed circle and the tilt drift pad independent. */
+export function resolveJoystickZone(rect: ComputedControlRect, vp: ViewportMetrics, mode: SteerMode) {
+  const pad = Math.max(32, rect.placement.hitPad + 24);
+  let left = Math.max(0, rect.left - pad);
+  let top = Math.max(0, rect.top - pad);
+  let right = Math.min(vp.width, left + rect.width + 2 * pad);
+  let bottom = Math.min(vp.height, top + rect.height + 2 * pad);
+
+  // Reach inward with either thumb, including mirrored layouts. A custom upper
+  // pad stays local instead of spanning the HUD. Action buttons are painted above this zone.
+  if (mode === 'joystick' && rect.cy >= vp.height / 2) {
+    const reach = Math.round(vp.width * 0.48);
+    if (rect.cx <= vp.width / 2) {
+      left = 0;
+      right = Math.max(right, reach);
+    } else {
+      left = Math.min(left, vp.width - reach);
+      right = vp.width;
+    }
+    const startY = Math.round(vp.height * (vp.width >= vp.height ? 0.4 : 0.6));
+    top = Math.min(top, Math.max(vp.safeTop + 110, startY));
+    bottom = vp.height;
+  }
+  return { left, top, width: right - left, height: bottom - top };
+}
+
 export function rectToPlacement(
   id: HudControlId,
   left: number,
