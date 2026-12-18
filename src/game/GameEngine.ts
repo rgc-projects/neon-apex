@@ -1783,6 +1783,18 @@ export class GameEngine {
       this.dirRimLight.intensity = 0.68;
       this.scene.environmentIntensity = 1.0;
       this.baseExposure = 1.16;
+    } else if (cfg.theme === 'dune') {
+      // Radiant Sahara futuristic golden desert & glass pyramid daylight lighting
+      this.hemiLight.color.setHex(0x9ad8ff);
+      this.hemiLight.groundColor.setHex(0xc99346);
+      this.hemiLight.intensity = 1.68;
+      this.dirKeyLight.color.setHex(0xfff4d4);
+      this.dirKeyLight.intensity = 2.56;
+      this.dirKeyLight.position.set(220, 275, -160);
+      this.dirRimLight.color.setHex(0x7dd3fc);
+      this.dirRimLight.intensity = 0.72;
+      this.scene.environmentIntensity = 1.0;
+      this.baseExposure = 1.15;
     } else {
       // Tokyo Bayshore twilight-to-night expressway
       this.hemiLight.color.setHex(0xa4c6ee);

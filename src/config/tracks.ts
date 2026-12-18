@@ -4,6 +4,7 @@ import { NUJIANG_72_TRACK } from './nujiangTrack';
 import { AURORA_FJORD_TRACK } from './auroraFjordTrack';
 import { SUPER_AKINA_TRACK } from './superAkinaTrack';
 import { REDROCK_CANYON_TRACK } from './redrockCanyonTrack';
+import { SOLAR_DUNE_TRACK } from './solarDuneTrack';
 
 /** Helper to cleanly scale track XZ coordinates by modern highway factor while keeping elevation natural */
 function scalePoints(
@@ -572,4 +573,5 @@ export const TRACK_CONFIGS: TrackConfig[] = [
   AURORA_FJORD_TRACK,
   SUPER_AKINA_TRACK,
   REDROCK_CANYON_TRACK,
+  SOLAR_DUNE_TRACK,
 ];

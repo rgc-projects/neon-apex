@@ -178,7 +178,8 @@ for (const route of getAllRoutes())
   }
 mem.put(STORAGE_KEY_V3, stress.getStoreSnapshot());
 const full = migrateLegacyToProfile(mem);
-assert.equal(Object.keys(full.entries).length, 63);
+const expectedPbCount = getAllRoutes().reduce((sum, r) => sum + (r.mode === 'race' ? 3 : 1), 0);
+assert.equal(Object.keys(full.entries).length, expectedPbCount);
 const { prefs, favorites, shop, masteryDelta, ...legacy } = full;
 const v1 = { ...legacy, schemaVersion: 1 as const };
 const code = encodeLegacyBackupCode(v1);
@@ -201,7 +202,7 @@ assert.throws(() => normalizeProfile({ ...full, wallet: { ...full.wallet, credit
 assert.throws(() => normalizeProfile({ ...full, ownedByCar: { [id]: ['engine:fake'] } }));
 assert.throws(() => normalizeProfile({ ...full, schemaVersion: 3 }));
 console.log(
-  '[PASS] 63 PB combinations, NAP1 CRC, version, validation and Unicode round trip:',
+  `[PASS] ${expectedPbCount} PB combinations, NAP1 CRC, version, validation and Unicode round trip:`,
   Buffer.byteLength(JSON.stringify(full)),
   'B'
 );

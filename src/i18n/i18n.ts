@@ -1849,6 +1849,11 @@ const TRACK_EN_DESC: Record<string, { title: string; sub: string; desc: string }
     sub: '5.4 KM SUNLIT DESERT CANYON',
     desc: 'Wide 30m sunlit desert highway carving through layered terracotta cliffs and natural stone arches—forgiving sweeping drift corners, a 28° sunbowl and twin mesa jumps.',
   },
+  'solar-dune': {
+    title: 'SOLAR DUNE MIRAGE',
+    sub: '5.65 KM FUTURISTIC GOLDEN DESERT',
+    desc: 'Sunlit 31m cyber-Sahara speedway blasting straight through a colossal glass pyramid atrium, leaping over mirror pools into a 32° turquoise oasis bowl and hovering obelisk S-curves.',
+  },
 };
 
 type LangListener = (lang: Language) => void;

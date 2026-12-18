@@ -472,7 +472,9 @@ export function buildTrackMesh(spline: TrackSpline, options?: TrackBuildOptions)
             ? 0x475569
             : cfg.theme === 'akina'
               ? 0xdbe2ea
-              : 0xffffff,
+              : cfg.theme === 'dune'
+                ? 0xe8cc99
+                : 0xffffff,
     roughness: cfg.theme === 'manx' || cfg.theme === 'nujiang' ? 0.92 : 0.82,
     metalness: cfg.theme === 'manx' || cfg.theme === 'nujiang' ? 0.04 : 0.14,
     side: THREE.DoubleSide,
@@ -793,9 +795,9 @@ export function buildTrackMesh(spline: TrackSpline, options?: TrackBuildOptions)
     } else if (cfg.theme === 'nujiang') {
       const inZone = t < 0.048 || (t > 0.485 && t < 0.545) || t > 0.955;
       if (!inZone) continue;
-    } else if (cfg.theme === 'canyon') {
-      // Sparse daylight highway poles only near start/finish plaza & canyon overlook
-      if (t > 0.06 && t < 0.94) continue;
+    } else if (cfg.theme === 'canyon' || cfg.theme === 'dune') {
+      // Sparse daylight highway poles only near start/finish plaza & overlook
+      if (t > 0.045 && t < 0.945) continue;
     } else if (cfg.theme === 'akina') {
       // Warm sodium mountain pass streetlamps glowing vividly along every banked serpentine plunge & straight!
       if (i % lampInterval !== 0) continue;
@@ -951,7 +953,13 @@ export function buildTrackMesh(spline: TrackSpline, options?: TrackBuildOptions)
             { t: 0.892, l1: '暮光回头弯  TWILIGHT BEND', l2: 'CLASSIC BANKED CORNER → VALLEY DROP', bg: '#991b1b' },
             { t: 0.962, l1: '星港终弯  FINAL BEND', l2: 'FINAL HAIRPIN → ASTRAL GRANDSTAND', bg: '#065f46' },
           ]
-        : [0.16, 0.48, 0.78].map((t) => {
+        : cfg.theme === 'dune'
+          ? [
+              { t: 0.022, l1: '黄金金字塔  SOLAR PYRAMID', l2: 'GLASS ATRIUM DRIVE-THROUGH · JUMP AHEAD', bg: '#92400e' },
+              { t: 0.275, l1: '绿洲镜湖碗弯  OASIS BOWL', l2: '32° TURQUOISE MIRROR LAKE SWEEP', bg: '#0f766e' },
+              { t: 0.565, l1: '方尖碑长廊  OBELISK RUN', l2: 'HOVER MONOLITH S-CURVES → TWIN PYRAMIDS', bg: '#92400e' },
+            ]
+          : [0.16, 0.48, 0.78].map((t) => {
           const [sL1, sL2, sBg] = signMeta[cfg.id] ?? signMeta[cfg.theme] ?? signMeta.city;
           return { t, l1: sL1, l2: sL2, bg: sBg };
         });

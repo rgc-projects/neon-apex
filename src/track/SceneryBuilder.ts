@@ -7,7 +7,7 @@ import {
   createOceanNormalTexture,
   createRealisticSkyTexture,
 } from '../utils/textures';
-import { clamp, createSeededRandom, smoothstep } from '../utils/math';
+import { clamp, createSeededRandom, lerp, smoothstep } from '../utils/math';
 
 export interface SceneryBuildResult {
   group: THREE.Group;
@@ -47,7 +47,7 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
 
   // 1. Photorealistic Atmospheric Sky Dome (natural clouds, twilight scattering, sunlit daytime & subtle stars)
   const isMegaSea = cfg.theme === 'island' || cfg.theme === 'manx' || cfg.theme === 'fjord';
-  const isDaytime = cfg.theme === 'canyon';
+  const isDaytime = cfg.theme === 'canyon' || cfg.theme === 'dune';
   const isDusk = cfg.theme === 'bridge' || isMegaSea || cfg.theme === 'nujiang';
   const skyTex = createRealisticSkyTexture(
     cfg.skyTopHex,
@@ -84,6 +84,8 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
     oceanNormal.repeat.set(70, 70);
   } else if (cfg.theme === 'akina') {
     oceanNormal.repeat.set(28, 28);
+  } else if (cfg.theme === 'dune') {
+    oceanNormal.repeat.set(18, 18);
   }
   disposables.push(oceanNormal);
 
@@ -126,25 +128,27 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
   } else {
     groundMat = new THREE.MeshStandardMaterial({
       color:
-        cfg.theme === 'canyon'
-          ? 0xc87842
-          : cfg.theme === 'mountain' || cfg.theme === 'akina'
-            ? 0x0f171e
-            : 0x0f1520,
-      roughness: cfg.theme === 'canyon' ? 0.94 : 0.92,
+        cfg.theme === 'dune'
+          ? 0xd9a354
+          : cfg.theme === 'canyon'
+            ? 0xc87842
+            : cfg.theme === 'mountain' || cfg.theme === 'akina'
+              ? 0x0f171e
+              : 0x0f1520,
+      roughness: cfg.theme === 'canyon' || cfg.theme === 'dune' ? 0.94 : 0.92,
       metalness: 0.04,
     });
   }
   const groundPlane = new THREE.Mesh(groundGeo, groundMat);
   groundPlane.position.set(
-    isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'canyon' ? trackCenterX : 0,
+    isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'canyon' || cfg.theme === 'dune' ? trackCenterX : 0,
     cfg.theme === 'nujiang'
       ? 4
       : cfg.theme === 'fjord'
         ? 0
         : cfg.theme === 'bridge' || isMegaSea
           ? -2
-          : cfg.theme === 'canyon'
+          : cfg.theme === 'canyon' || cfg.theme === 'dune'
             ? -12
             : cfg.theme === 'tunnel'
               ? -56
@@ -153,7 +157,7 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
                 : cfg.theme === 'mountain'
                   ? -18
                   : -22,
-    isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'canyon' ? trackCenterZ : 0
+    isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'canyon' || cfg.theme === 'dune' ? trackCenterZ : 0
   );
   group.add(groundPlane);
   disposables.push(groundGeo, groundMat);
@@ -173,7 +177,8 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
     cfg.theme === 'nujiang' ||
     cfg.theme === 'fjord' ||
     cfg.theme === 'akina' ||
-    cfg.theme === 'canyon'
+    cfg.theme === 'canyon' ||
+    cfg.theme === 'dune'
   ) {
     const floorY = groundPlane.position.y;
     const pierList: {
@@ -291,6 +296,8 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
     buildSuperAkinaWorld(spline, group, disposables, rand, groundPlane.position.y, oceanNormal);
   } else if (cfg.theme === 'canyon') {
     buildRedrockCanyonWorld(spline, group, disposables, rand, groundPlane.position.y);
+  } else if (cfg.theme === 'dune') {
+    buildSolarDuneWorld(spline, group, disposables, rand, groundPlane.position.y, oceanNormal, animatedBeacons);
   } else {
     buildRealisticSubterraneanCavern(spline, group, disposables, rand, animatedFans);
   }
@@ -310,8 +317,8 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
     group,
     update: (dt: number, elapsed: number, camPos: THREE.Vector3) => {
       skyDome.position.copy(camPos);
-      if (cfg.theme === 'bridge' || cfg.theme === 'city' || isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina') {
-        oceanNormal.offset.y += dt * (cfg.theme === 'nujiang' ? 0.18 : cfg.theme === 'akina' ? 0.045 : 0.08);
+      if (cfg.theme === 'bridge' || cfg.theme === 'city' || isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'dune') {
+        oceanNormal.offset.y += dt * (cfg.theme === 'nujiang' ? 0.18 : cfg.theme === 'akina' || cfg.theme === 'dune' ? 0.045 : 0.08);
         oceanNormal.offset.x = Math.sin(elapsed * 0.25) * 0.08;
       }
       for (const fan of animatedFans) {
@@ -3754,4 +3761,587 @@ function buildRedrockCanyonWorld(
   towerGroup.add(towerBase, towerDeck, solarRoof);
   group.add(towerGroup);
   disposables.push(towerBaseGeo, towerDeckGeo, solarPanelGeo, whiteSteelMat, solarBlueMat);
+}
+
+/**
+ * Solar Dune Mirage Futuristic Golden Desert & Glass Pyramid World (`theme === 'dune'`):
+ * - Fast spatial-grid carved 132x132 luminous golden Sahara dune field (strict >= 9.5m under-road clearance)
+ * - Colossal Drive-Through Glass & Gold Exoskeleton Pyramid Atrium straddling the main straight (open 46m x 26m portals)
+ * - Shimmering turquoise desert Oasis Mirror Lake nestled inside the 32° banked bowl + instanced date palms
+ * - 2 colossal golden horizon Twin Pyramids + 20 hovering futuristic energy obelisks + 4 solar arch gates
+ */
+function buildSolarDuneWorld(
+  spline: TrackSpline,
+  group: THREE.Group,
+  disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[],
+  rand: () => number,
+  floorY: number,
+  waterNormal: THREE.CanvasTexture,
+  animatedBeacons: THREE.Object3D[]
+): void {
+  const hw = spline.halfWidth;
+
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (let i = 0; i < spline.sampleCount; i += 3) {
+    const p = spline.samples[i].pos;
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.z < minZ) minZ = p.z;
+    if (p.z > maxZ) maxZ = p.z;
+  }
+  const cx = (minX + maxX) * 0.5;
+  const cz = (minZ + maxZ) * 0.5;
+  const spanX = Math.max(maxX - minX + 2000, 3400);
+  const spanZ = Math.max(maxZ - minZ + 2000, 3400);
+
+  // Fast 110m spatial hash grid over road samples for O(1) terrain carving (<15ms build!)
+  const cellSize = 110;
+  type RoadCellSample = { x: number; y: number; z: number; bankDrop: number };
+  const grid = new Map<string, RoadCellSample[]>();
+  const roadSamples: RoadCellSample[] = [];
+  for (let i = 0; i < spline.sampleCount; i += 3) {
+    const s = spline.samples[i];
+    const entry: RoadCellSample = {
+      x: s.pos.x,
+      y: s.pos.y,
+      z: s.pos.z,
+      bankDrop: hw * Math.sin(Math.abs(s.bank)),
+    };
+    roadSamples.push(entry);
+    const key = `${Math.floor(entry.x / cellSize)}_${Math.floor(entry.z / cellSize)}`;
+    let bucket = grid.get(key);
+    if (!bucket) {
+      bucket = [];
+      grid.set(key, bucket);
+    }
+    bucket.push(entry);
+  }
+
+  const queryRoad = (x: number, z: number): { minDist: number; roadY: number; bankDrop: number } => {
+    const gx = Math.floor(x / cellSize);
+    const gz = Math.floor(z / cellSize);
+    let bestSq = Infinity;
+    let best: RoadCellSample | null = null;
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dz = -2; dz <= 2; dz++) {
+        const bucket = grid.get(`${gx + dx}_${gz + dz}`);
+        if (!bucket) continue;
+        for (let k = 0; k < bucket.length; k++) {
+          const r = bucket[k];
+          const ex = r.x - x;
+          const ez = r.z - z;
+          const dSq = ex * ex + ez * ez;
+          if (dSq < bestSq) {
+            bestSq = dSq;
+            best = r;
+          }
+        }
+      }
+    }
+    if (!best) return { minDist: 260, roadY: 20, bankDrop: 0 };
+    return { minDist: Math.sqrt(bestSq), roadY: best.y, bankDrop: best.bankDrop };
+  };
+
+  // Sculpted sweeping Sahara crescent dune noise
+  const fbmDunes = (x: number, z: number): number => {
+    const ridge1 = Math.sin(x * 0.0031 + z * 0.0019 + Math.sin(z * 0.0016) * 1.4);
+    const ridge2 = Math.cos(x * 0.0017 - z * 0.0034) * 0.62;
+    const ripple = Math.sin(x * 0.0095 + z * 0.0065) * 0.18;
+    // Sharpen dune crests slightly like wind-sculpted barchan dunes
+    const v = (ridge1 + ridge2 + ripple + 1.8) * 0.28;
+    return Math.max(0, Math.pow(Math.max(0, v), 1.35));
+  };
+
+  // Turquoise Oasis Basin nestled cleanly inside the 32° Oasis Mirror Bowl!
+  const oasisX = 835;
+  const oasisZ = -580;
+  const oasisWaterY = 6.2;
+
+  // 1. Sculpted Golden Sahara Sand Dune Terrain (132x132, zero road clipping)
+  const segs = 132;
+  const terrGeo = new THREE.PlaneGeometry(spanX, spanZ, segs, segs);
+  terrGeo.rotateX(-Math.PI / 2);
+  const posAttr = terrGeo.attributes.position as THREE.BufferAttribute;
+  const colors = new Float32Array(posAttr.count * 3);
+
+  const cWetSand = new THREE.Color(0xc49553);
+  const cLightGold = new THREE.Color(0xf2cb7c);
+  const cAmberDune = new THREE.Color(0xdba04c);
+  const cDeepOchre = new THREE.Color(0xbd7934);
+  const cOasisShore = new THREE.Color(0x6fb392);
+  const cTmp = new THREE.Color();
+
+  for (let i = 0; i < posAttr.count; i++) {
+    const wx = posAttr.getX(i) + cx;
+    const wz = posAttr.getZ(i) + cz;
+    const info = queryRoad(wx, wz);
+
+    const safeClear = hw + 26;
+    const rimDist = hw + 130;
+    const corridorT = smoothstep(safeClear, rimDist, info.minDist);
+
+    const duneH = (10 + fbmDunes(wx, wz) * 112) * corridorT;
+    const safeFloor = info.roadY - info.bankDrop - 9.5;
+    let wy =
+      info.minDist < safeClear
+        ? Math.min(safeFloor, floorY + 6)
+        : Math.max(floorY - 2, safeFloor * (1 - corridorT) + (floorY + duneH) * corridorT);
+
+    // Carve gentle Oasis Basin so turquoise water sparkles inside the 32° Oasis Bowl
+    const dOasis = Math.hypot(wx - oasisX, wz - oasisZ);
+    if (dOasis < 235) {
+      const basinT = smoothstep(235, 115, dOasis);
+      wy = lerp(wy, oasisWaterY - 4.5, basinT);
+    }
+
+    posAttr.setXYZ(i, wx, wy, wz);
+
+    // Sunlit golden dune shading + lush oasis shoreline tint
+    const crest = clamp((wy - floorY) / 88, 0, 1);
+    const windBand = Math.sin(wx * 0.014 + wz * 0.011) * 0.5 + 0.5;
+    cTmp.copy(cWetSand).lerp(cAmberDune, clamp(crest * 1.4, 0, 1)).lerp(cLightGold, windBand * 0.45 + crest * 0.3);
+    if (crest > 0.65) {
+      cTmp.lerp(cDeepOchre, (crest - 0.65) * 0.45);
+    }
+    if (dOasis < 235 && wy < oasisWaterY + 5.5) {
+      const shoreT = smoothstep(235, 155, dOasis) * smoothstep(oasisWaterY + 5.5, oasisWaterY + 0.5, wy);
+      cTmp.lerp(cOasisShore, shoreT * 0.68);
+    }
+    colors[i * 3] = cTmp.r;
+    colors[i * 3 + 1] = cTmp.g;
+    colors[i * 3 + 2] = cTmp.b;
+  }
+
+  terrGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  terrGeo.computeVertexNormals();
+  const terrMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.9,
+    metalness: 0.04,
+  });
+  group.add(new THREE.Mesh(terrGeo, terrMat));
+  disposables.push(terrGeo, terrMat);
+
+  // 2. Shimmering Turquoise Desert Oasis Mirror Lake (inside 32° Bowl!) & Courtyard Reflection Pool
+  const oasisGeo = new THREE.CircleGeometry(195, 48);
+  oasisGeo.rotateX(-Math.PI / 2);
+  const oasisMat = new THREE.MeshStandardMaterial({
+    color: 0x0ea5a8,
+    normalMap: waterNormal,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughness: 0.16,
+    metalness: 0.42,
+    envMapIntensity: 1.25,
+  });
+  const oasisMesh = new THREE.Mesh(oasisGeo, oasisMat);
+  oasisMesh.position.set(oasisX, oasisWaterY, oasisZ);
+  group.add(oasisMesh);
+  disposables.push(oasisGeo, oasisMat);
+
+  // Courtyard Reflection Pool under Jump Ramp #1 (z ~ -560) & Energy Canal under Jump Ramp #2
+  const poolGeo = new THREE.PlaneGeometry(118, 92);
+  poolGeo.rotateX(-Math.PI / 2);
+  const pool1 = new THREE.Mesh(poolGeo, oasisMat);
+  pool1.position.set(0, 10.5, -575);
+  group.add(pool1);
+  const pool2 = new THREE.Mesh(poolGeo, oasisMat);
+  pool2.position.set(275, 14.5, 745);
+  pool2.rotation.y = 0.62;
+  group.add(pool2);
+  disposables.push(poolGeo);
+
+  // Shared Architectural Futuristic Gold / Sandstone / Glass / Cyan Glow Materials
+  const goldMetalMat = new THREE.MeshStandardMaterial({
+    color: 0xf4c44e,
+    roughness: 0.28,
+    metalness: 0.84,
+    envMapIntensity: 1.35,
+  });
+  const obsidianMat = new THREE.MeshStandardMaterial({
+    color: 0x1e2430,
+    roughness: 0.42,
+    metalness: 0.68,
+  });
+  const warmStoneMat = new THREE.MeshStandardMaterial({
+    color: 0xdcb46e,
+    roughness: 0.76,
+    metalness: 0.1,
+  });
+  const pyramidGlassMat = new THREE.MeshStandardMaterial({
+    color: 0x67e8f9,
+    emissive: 0x0c4a6e,
+    emissiveIntensity: 0.42,
+    roughness: 0.14,
+    metalness: 0.72,
+    transparent: true,
+    opacity: 0.46,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const cyanGlowMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(0x38f9ff).multiplyScalar(1.55),
+    toneMapped: false,
+  });
+  const goldGlowMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(0xfde047).multiplyScalar(1.45),
+    toneMapped: false,
+  });
+  disposables.push(goldMetalMat, obsidianMat, warmStoneMat, pyramidGlassMat, cyanGlowMat, goldGlowMat);
+
+  // 3. SIGNATURE LANDMARK: Colossal Drive-Through Grand Solar Glass Pyramid!
+  // Locate the straight sample closest to (0, 22, -316) so BOTH forward & reverse variants align perfectly!
+  let pyrSample = spline.samples[0];
+  let pyrBestSq = Infinity;
+  for (let i = 0; i < spline.sampleCount; i += 2) {
+    const p = spline.samples[i].pos;
+    const dSq = p.x * p.x + (p.z + 316) * (p.z + 316);
+    if (dSq < pyrBestSq) {
+      pyrBestSq = dSq;
+      pyrSample = spline.samples[i];
+    }
+  }
+  const pyrGroup = new THREE.Group();
+  pyrGroup.position.set(pyrSample.pos.x, pyrSample.pos.y, pyrSample.pos.z);
+  const pyrForward = new THREE.Vector3(pyrSample.tangent.x, 0, pyrSample.tangent.z).normalize();
+  const pyrRight = new THREE.Vector3().crossVectors(pyrForward, new THREE.Vector3(0, 1, 0)).normalize();
+  pyrGroup.quaternion.setFromRotationMatrix(
+    new THREE.Matrix4().makeBasis(pyrRight, new THREE.Vector3(0, 1, 0), pyrForward.clone().negate())
+  );
+
+  // Pyramid dimensions (local Y=0 is road deck; base extends down to Y=-34 into dunes; crown at Y=+92)
+  const baseHalf = 82;
+  const topHalf = 16;
+  const baseY = -34;
+  const crownY = 92;
+  const portalHalfW = hw + 8.5; // ~24m half-width -> 48m wide open highway gateway!
+  const portalH = 26;           // 26m tall open clearance above road!
+
+  // Helper to build a sloped quad face from 4 3D vertices
+  const makeQuadGeo = (a: number[], b: number[], c: number[], d: number[]): THREE.BufferGeometry => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...d], 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    g.computeVertexNormals();
+    disposables.push(g);
+    return g;
+  };
+
+  // Left (-X) & Right (+X) full sloped translucent glass walls (completely outside the highway!)
+  const leftGlassGeo = makeQuadGeo(
+    [-baseHalf, baseY, baseHalf],
+    [-baseHalf, baseY, -baseHalf],
+    [-topHalf, crownY, -topHalf],
+    [-topHalf, crownY, topHalf]
+  );
+  const rightGlassGeo = makeQuadGeo(
+    [baseHalf, baseY, -baseHalf],
+    [baseHalf, baseY, baseHalf],
+    [topHalf, crownY, topHalf],
+    [topHalf, crownY, -topHalf]
+  );
+  pyrGroup.add(new THREE.Mesh(leftGlassGeo, pyramidGlassMat), new THREE.Mesh(rightGlassGeo, pyramidGlassMat));
+
+  // Front (+Z) & Rear (-Z) sloped glass faces split around the 48m x 26m open drive-through portals!
+  // Compute slope Z at portalH (y = 26): tPortal = (26 - (-34)) / (92 - (-34)) = 60 / 126
+  const tPortal = (portalH - baseY) / (crownY - baseY);
+  const zPortal = lerp(baseHalf, topHalf, tPortal);
+  const xPortalEdge = lerp(baseHalf, topHalf, tPortal);
+  for (const dir of [-1, 1] as const) {
+    // Upper glass gable strictly ABOVE portalH (26m..92m)
+    const upperGeo = makeQuadGeo(
+      [-xPortalEdge, portalH, dir * zPortal],
+      [xPortalEdge, portalH, dir * zPortal],
+      [topHalf, crownY, dir * topHalf],
+      [-topHalf, crownY, dir * topHalf]
+    );
+    // Left flanking lower wing strictly outside -portalHalfW
+    const wingLGeo = makeQuadGeo(
+      [-baseHalf, baseY, dir * baseHalf],
+      [-portalHalfW, baseY, dir * baseHalf],
+      [-portalHalfW, portalH, dir * zPortal],
+      [-xPortalEdge, portalH, dir * zPortal]
+    );
+    // Right flanking lower wing strictly outside +portalHalfW
+    const wingRGeo = makeQuadGeo(
+      [portalHalfW, baseY, dir * baseHalf],
+      [baseHalf, baseY, dir * baseHalf],
+      [xPortalEdge, portalH, dir * zPortal],
+      [portalHalfW, portalH, dir * zPortal]
+    );
+    pyrGroup.add(
+      new THREE.Mesh(upperGeo, pyramidGlassMat),
+      new THREE.Mesh(wingLGeo, pyramidGlassMat),
+      new THREE.Mesh(wingRGeo, pyramidGlassMat)
+    );
+  }
+
+  // 4 Monumental Golden Exoskeleton Corner Ribs rising from desert base to truncated crown
+  const ribCorners: [number, number][] = [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ];
+  const ribGeo = new THREE.BoxGeometry(3.2, 1, 3.2);
+  const ribStart = new THREE.Vector3();
+  const ribEnd = new THREE.Vector3();
+  const ribDir = new THREE.Vector3();
+  const yUp = new THREE.Vector3(0, 1, 0);
+  for (const [sx, sz] of ribCorners) {
+    ribStart.set(sx * baseHalf, baseY, sz * baseHalf);
+    ribEnd.set(sx * topHalf, crownY, sz * topHalf);
+    ribDir.subVectors(ribEnd, ribStart);
+    const ribLen = ribDir.length();
+    const rib = new THREE.Mesh(ribGeo, goldMetalMat);
+    rib.position.copy(ribStart).add(ribEnd).multiplyScalar(0.5);
+    rib.scale.set(1, ribLen, 1);
+    rib.quaternion.setFromUnitVectors(yUp, ribDir.normalize());
+    pyrGroup.add(rib);
+  }
+  disposables.push(ribGeo);
+
+  // Truncated Crown Frame + Hovering Rotating Golden Apex Capstone Crystal!
+  const crownBeamGeo = new THREE.BoxGeometry(topHalf * 2 + 3.2, 2.8, 2.8);
+  const crownSideGeo = new THREE.BoxGeometry(2.8, 2.8, topHalf * 2 + 3.2);
+  for (const s of [-1, 1]) {
+    const b1 = new THREE.Mesh(crownBeamGeo, goldMetalMat);
+    b1.position.set(0, crownY, s * topHalf);
+    const b2 = new THREE.Mesh(crownSideGeo, goldMetalMat);
+    b2.position.set(s * topHalf, crownY, 0);
+    pyrGroup.add(b1, b2);
+  }
+  const capPivot = new THREE.Group();
+  capPivot.position.set(0, crownY + 18, 0);
+  const capGeo = new THREE.ConeGeometry(15.5, 22, 4);
+  capGeo.rotateY(Math.PI * 0.25);
+  const capMesh = new THREE.Mesh(capGeo, goldMetalMat);
+  const haloRingGeo = new THREE.TorusGeometry(20, 0.85, 8, 32);
+  haloRingGeo.rotateX(Math.PI * 0.5);
+  const haloRing = new THREE.Mesh(haloRingGeo, cyanGlowMat);
+  haloRing.position.y = -11;
+  capPivot.add(capMesh, haloRing);
+  pyrGroup.add(capPivot);
+  animatedBeacons.push(capPivot);
+  disposables.push(crownBeamGeo, crownSideGeo, capGeo, haloRingGeo);
+
+  // 5 Interior Golden-Cyan Atrium Portal Arches framing the highway drive-through!
+  const archLegGeo = new THREE.BoxGeometry(2.4, portalH, 2.8);
+  const archTopGeo = new THREE.BoxGeometry(portalHalfW * 2 + 2.4, 2.2, 2.8);
+  const archGlowGeo = new THREE.BoxGeometry(portalHalfW * 2 - 2.0, 0.65, 0.65);
+  for (const zOff of [-52, -26, 0, 26, 52]) {
+    const legL = new THREE.Mesh(archLegGeo, obsidianMat);
+    legL.position.set(-portalHalfW, portalH * 0.5, zOff);
+    const legR = new THREE.Mesh(archLegGeo, obsidianMat);
+    legR.position.set(portalHalfW, portalH * 0.5, zOff);
+    const topB = new THREE.Mesh(archTopGeo, goldMetalMat);
+    topB.position.set(0, portalH, zOff);
+    const glowB = new THREE.Mesh(archGlowGeo, zOff === 0 ? goldGlowMat : cyanGlowMat);
+    glowB.position.set(0, portalH - 1.35, zOff);
+    pyrGroup.add(legL, legR, topB, glowB);
+  }
+  disposables.push(archLegGeo, archTopGeo, archGlowGeo);
+  group.add(pyrGroup);
+
+  // 4. Two Colossal Golden Horizon Twin Pyramids in the distant dunes
+  const horizonPyramids = [
+    { x: 1460, z: 420, baseR: 220, height: 215, rot: 0.35 },
+    { x: -640, z: -980, baseR: 185, height: 180, rot: 0.78 },
+    { x: -720, z: 680, baseR: 155, height: 148, rot: 0.15 },
+  ];
+  const distPyrGeo = new THREE.ConeGeometry(1, 1, 4);
+  const distCapGeo = new THREE.ConeGeometry(0.24, 0.24, 4);
+  for (const hp of horizonPyramids) {
+    const body = new THREE.Mesh(distPyrGeo, warmStoneMat);
+    body.position.set(hp.x, floorY + hp.height * 0.45, hp.z);
+    body.scale.set(hp.baseR, hp.height, hp.baseR);
+    body.rotation.y = hp.rot;
+    const cap = new THREE.Mesh(distCapGeo, goldMetalMat);
+    cap.position.set(hp.x, floorY + hp.height * 0.45 + hp.height * 0.382, hp.z);
+    cap.scale.set(hp.baseR, hp.height, hp.baseR);
+    cap.rotation.y = hp.rot;
+    group.add(body, cap);
+  }
+  disposables.push(distPyrGeo, distCapGeo);
+
+  // 5. Hovering Futuristic Energy Obelisks flanking the desert speedway (InstancedMesh!)
+  const obeliskPlacements: { x: number; y: number; z: number; h: number; rotY: number }[] = [];
+  for (let i = 70; i < spline.sampleCount - 70; i += 95) {
+    const s = spline.samples[i];
+    // Skip right next to the Grand Glass Pyramid footprint
+    if (Math.hypot(s.pos.x, s.pos.z + 316) < 155) continue;
+    const side = ((i / 95) | 0) % 2 === 0 ? 1 : -1;
+    const dist = hw + 28 + rand() * 14;
+    const ox = s.pos.x + s.flatRight.x * side * dist;
+    const oz = s.pos.z + s.flatRight.z * side * dist;
+    if (queryRoad(ox, oz).minDist < hw + 22) continue;
+    obeliskPlacements.push({
+      x: ox,
+      y: s.pos.y - 4,
+      z: oz,
+      h: 22 + rand() * 14,
+      rotY: rand() * Math.PI,
+    });
+  }
+
+  if (obeliskPlacements.length > 0) {
+    const pedGeo = new THREE.BoxGeometry(6.5, 5.5, 6.5);
+    const shaftGeo = new THREE.CylinderGeometry(1.1, 2.4, 1, 4);
+    const tipGeo = new THREE.ConeGeometry(1.1, 3.6, 4);
+    const bandGeo = new THREE.BoxGeometry(3.8, 0.9, 3.8);
+    const pedInst = new THREE.InstancedMesh(pedGeo, warmStoneMat, obeliskPlacements.length);
+    const shaftInst = new THREE.InstancedMesh(shaftGeo, obsidianMat, obeliskPlacements.length);
+    const tipInst = new THREE.InstancedMesh(tipGeo, goldMetalMat, obeliskPlacements.length);
+    const bandInst = new THREE.InstancedMesh(bandGeo, cyanGlowMat, obeliskPlacements.length);
+    const dummy = new THREE.Object3D();
+
+    obeliskPlacements.forEach((o, idx) => {
+      dummy.position.set(o.x, o.y + 1.5, o.z);
+      dummy.rotation.set(0, o.rotY, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      pedInst.setMatrixAt(idx, dummy.matrix);
+
+      // Hovering 5m above pedestal!
+      const shaftBaseY = o.y + 9.2;
+      dummy.position.set(o.x, shaftBaseY + o.h * 0.5, o.z);
+      dummy.scale.set(1, o.h, 1);
+      dummy.updateMatrix();
+      shaftInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(o.x, shaftBaseY + o.h + 1.8, o.z);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      tipInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(o.x, shaftBaseY + o.h * 0.68, o.z);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      bandInst.setMatrixAt(idx, dummy.matrix);
+    });
+    group.add(pedInst, shaftInst, tipInst, bandInst);
+    disposables.push(pedGeo, shaftGeo, tipGeo, bandGeo);
+  }
+
+  // 6. Four Monumental Futuristic Solar Arch Gates spanning high above the highway (+22m clearance)
+  const gateTs = [0.22, 0.49, 0.72, 0.87];
+  const sLegGeo = new THREE.BoxGeometry(2.6, 28, 3.2);
+  const sSpanGeo = new THREE.BoxGeometry(hw * 2 + 12, 2.4, 3.4);
+  const sNeonGeo = new THREE.BoxGeometry(hw * 2 + 8, 0.65, 0.75);
+  for (const gt of gateTs) {
+    const f = spline.getFrameAtDistance(gt * spline.totalLength);
+    if (Math.hypot(f.pos.x, f.pos.z + 316) < 140) continue;
+    const gObj = new THREE.Group();
+    gObj.position.copy(f.pos);
+    const fwd = new THREE.Vector3(f.tangent.x, 0, f.tangent.z).normalize();
+    const rgt = new THREE.Vector3().crossVectors(fwd, yUp).normalize();
+    gObj.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(rgt, yUp, fwd.clone().negate()));
+
+    const lL = new THREE.Mesh(sLegGeo, goldMetalMat);
+    lL.position.set(-(hw + 5.2), 11, 0);
+    lL.rotation.z = -0.14;
+    const lR = new THREE.Mesh(sLegGeo, goldMetalMat);
+    lR.position.set(hw + 5.2, 11, 0);
+    lR.rotation.z = 0.14;
+    const span = new THREE.Mesh(sSpanGeo, obsidianMat);
+    span.position.set(0, 23.5, 0);
+    const glow = new THREE.Mesh(sNeonGeo, gt === 0.49 ? cyanGlowMat : goldGlowMat);
+    glow.position.set(0, 22.1, 0);
+    gObj.add(lL, lR, span, glow);
+    group.add(gObj);
+  }
+  disposables.push(sLegGeo, sSpanGeo, sNeonGeo);
+
+  // 7. Instanced Desert Date Palms around the Turquoise Oasis Shore & Reflection Pools
+  const palms: { x: number; y: number; z: number; s: number; rotY: number }[] = [];
+  for (let i = 0; i < 110; i++) {
+    const ang = (i / 110) * Math.PI * 2 + (rand() - 0.5) * 0.08;
+    const rad = 186 + rand() * 52;
+    const px = oasisX + Math.cos(ang) * rad;
+    const pz = oasisZ + Math.sin(ang) * rad;
+    const roadInfo = queryRoad(px, pz);
+    if (roadInfo.minDist < hw + 18) continue;
+    palms.push({
+      x: px,
+      y: oasisWaterY + 0.5 + rand() * 2.5,
+      z: pz,
+      s: 0.85 + rand() * 0.55,
+      rotY: rand() * Math.PI * 2,
+    });
+  }
+  // Additional palms flanking the Pyramid Courtyard pool
+  for (let i = 0; i < 24; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const px = side * (hw + 24 + rand() * 22);
+    const pz = -520 - (i >> 1) * 14 + (rand() - 0.5) * 6;
+    if (queryRoad(px, pz).minDist < hw + 18) continue;
+    palms.push({
+      x: px,
+      y: 12.5,
+      z: pz,
+      s: 0.9 + rand() * 0.4,
+      rotY: rand() * Math.PI * 2,
+    });
+  }
+
+  if (palms.length > 0) {
+    // Sculpted 6-frond arched desert palm canopy (single merged geometry -> 2 InstancedMeshes total!)
+    const pTrunkGeo = new THREE.CylinderGeometry(0.22, 0.44, 10.5, 6);
+    const frondPos: number[] = [];
+    const frondIdx: number[] = [];
+    const frondCount = 6;
+    for (let f = 0; f < frondCount; f++) {
+      const ang = (f / frondCount) * Math.PI * 2;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      const px = -sa;
+      const pz = ca;
+      const baseV = frondPos.length / 3;
+      // 4 cross-sections arching outward and drooping gently like real date palm fronds
+      const rings: [number, number, number][] = [
+        [0.0, 0.35, 0.25],
+        [1.8, 1.25, 0.85],
+        [3.8, 0.95, 0.65],
+        [5.4, -0.35, 0.12],
+      ];
+      for (const [r, y, hwF] of rings) {
+        frondPos.push(ca * r - px * hwF, y, sa * r - pz * hwF);
+        frondPos.push(ca * r + px * hwF, y, sa * r + pz * hwF);
+      }
+      for (let s = 0; s < rings.length - 1; s++) {
+        const a = baseV + s * 2;
+        frondIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+    const pCanopyGeo = new THREE.BufferGeometry();
+    pCanopyGeo.setAttribute('position', new THREE.Float32BufferAttribute(frondPos, 3));
+    pCanopyGeo.setIndex(frondIdx);
+    pCanopyGeo.computeVertexNormals();
+
+    const pTrunkMat = new THREE.MeshStandardMaterial({ color: 0x7c5838, roughness: 0.92, metalness: 0.02 });
+    const pLeafMat = new THREE.MeshStandardMaterial({
+      color: 0x2f8f46,
+      roughness: 0.74,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    });
+    const trunkInst = new THREE.InstancedMesh(pTrunkGeo, pTrunkMat, palms.length);
+    const canopyInst = new THREE.InstancedMesh(pCanopyGeo, pLeafMat, palms.length);
+    const dummy = new THREE.Object3D();
+
+    palms.forEach((p, idx) => {
+      dummy.position.set(p.x, p.y + 4.8 * p.s, p.z);
+      dummy.rotation.set(0.08, p.rotY, 0.06);
+      dummy.scale.setScalar(p.s);
+      dummy.updateMatrix();
+      trunkInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(p.x, p.y + 9.8 * p.s, p.z);
+      dummy.rotation.set(0.06, p.rotY, 0.04);
+      dummy.scale.setScalar(p.s);
+      dummy.updateMatrix();
+      canopyInst.setMatrixAt(idx, dummy.matrix);
+    });
+    group.add(trunkInst, canopyInst);
+    disposables.push(pTrunkGeo, pCanopyGeo, pTrunkMat, pLeafMat);
+  }
 }

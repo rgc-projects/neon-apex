@@ -7,6 +7,23 @@ import { RaceRouteDef, TrackConfig } from '../types';
  */
 export const REVERSE_ROUTES: RaceRouteDef[] = [
   {
+    id: 'solar-dune:reverse',
+    trackId: 'solar-dune',
+    direction: 'reverse',
+    kind: 'circuit',
+    mode: 'race',
+    startT: 0,
+    endT: 1,
+    defaultLaps: 3,
+    nameZh: '未来沙海 · 黄金金字塔 · 逆向',
+    nameEn: 'Solar Dune Mirage · Reverse',
+    descZh: '反向冲刺黄金沙海与绿洲镜湖，反切 32° 碧湖大碗弯并压轴冲穿透明玻璃金字塔中庭！',
+    descEn: 'Run the golden Sahara dunes in reverse—carve the 32° oasis mirror bowl and blast through the glass pyramid finale!',
+    tagZh: '逆向 5.65km',
+    tagEn: 'REVERSE 5.65km',
+    estimatedMinutes: 2,
+  },
+  {
     id: 'redrock-canyon:reverse',
     trackId: 'redrock-canyon',
     direction: 'reverse',
@@ -132,6 +149,25 @@ export const REVERSE_ROUTES: RaceRouteDef[] = [
  * Open A->B race intervals layered onto closed parent tracks (zero spline slicing).
  */
 export const SECTOR_ROUTES: RaceRouteDef[] = [
+  {
+    id: 'solar-dune:sector-pyramid',
+    trackId: 'solar-dune',
+    direction: 'forward',
+    kind: 'sector',
+    mode: 'time-trial',
+    startT: 0.015,
+    endT: 0.45,
+    checkpointFractions: [0.33, 0.66],
+    targetTimes: { gold: 32, silver: 38, bronze: 46 },
+    defaultLaps: 1,
+    nameZh: '黄金金字塔 · 绿洲冲刺段',
+    nameEn: 'Solar Dune · Pyramid & Oasis',
+    descZh: '2.45km 晴昼极速段：直穿科幻玻璃金字塔中庭、飞跃水镜跳台，全油滑过 32° 绿洲碧湖大碗弯！',
+    descEn: '2.45km sunlit sprint straight through the glass pyramid atrium, courtyard jump, and 32° turquoise oasis bowl!',
+    tagZh: '金字塔段 2.45km',
+    tagEn: 'PYRAMID SECTOR',
+    estimatedMinutes: 1,
+  },
   {
     id: 'redrock-canyon:sector-sunbowl',
     trackId: 'redrock-canyon',
