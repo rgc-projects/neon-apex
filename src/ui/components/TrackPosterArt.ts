@@ -14,7 +14,8 @@ export interface TrackBiomeMeta {
     | 'canyon'
     | 'aurora'
     | 'redrock'
-    | 'dune';
+    | 'dune'
+    | 'sakura';
 }
 
 const BIOME_BY_ID: Record<string, TrackBiomeMeta> = {
@@ -30,6 +31,7 @@ const BIOME_BY_ID: Record<string, TrackBiomeMeta> = {
   'super-akina': { tagZh: '月夜秋名连环发卡 · 圣地', tagEn: 'SUPER AKINA · DRIFT MECCA', artVariant: 'mountain' },
   'redrock-canyon': { tagZh: '红岩大峡谷 · 落日', tagEn: 'REDROCK MESA · SUNSET', artVariant: 'redrock' },
   'solar-dune': { tagZh: '科幻黄金沙海 · 晴昼', tagEn: 'SOLAR PYRAMID · DAYLIGHT', artVariant: 'dune' },
+  'sakura-cloudline': { tagZh: '春樱云海圣山 · 晴昼', tagEn: 'SAKURA FUJI · SPRING', artVariant: 'sakura' },
 };
 
 export function getTrackBiomeMeta(track: TrackConfig): TrackBiomeMeta {
@@ -40,6 +42,7 @@ export function getTrackBiomeMeta(track: TrackConfig): TrackBiomeMeta {
   if (track.theme === 'mountain') return { tagZh: '盘山赛道', tagEn: 'MOUNTAIN PASS', artVariant: 'mountain' };
   if (track.theme === 'island') return { tagZh: '海岛公路', tagEn: 'COASTAL ISLAND', artVariant: 'island' };
   if (track.theme === 'dune') return { tagZh: '黄金沙海', tagEn: 'SOLAR DUNE', artVariant: 'dune' };
+  if (track.theme === 'sakura') return { tagZh: '春樱花道', tagEn: 'SAKURA CLOUDLINE', artVariant: 'sakura' };
   return { tagZh: '未来都市', tagEn: 'NEON CITY', artVariant: 'city' };
 }
 
@@ -148,6 +151,17 @@ function buildSilhouetteLayer(variant: TrackBiomeMeta['artVariant'], accent: str
         <polygon points="18,90 56,48 94,90" fill="#2c2216" opacity="0.72"/>
         <path d="M0 92 Q78 82 148 94 T280 88 V120 H0 Z" fill="#241a0d" opacity="0.92"/>
         <path d="M0 95 Q140 84 280 95" fill="none" stroke="${accent}" stroke-width="2.2" opacity="0.9"/>
+      `;
+    case 'sakura':
+      return `
+        <path d="M62 88 L142 22 L222 88 Z" fill="#2c3e66" opacity="0.78"/>
+        <path d="M114 45 L142 22 L170 45 L158 41 L142 47 L126 41 Z" fill="#f8fafc" opacity="0.95"/>
+        <path d="M0 90 Q140 84 280 90 V120 H0 Z" fill="#183254" opacity="0.88"/>
+        <g fill="#f9a8d4" opacity="0.72">
+          <circle cx="34" cy="46" r="22"/><circle cx="62" cy="54" r="16"/>
+          <circle cx="246" cy="44" r="24"/><circle cx="218" cy="54" r="15"/>
+        </g>
+        <path d="M0 96 Q140 86 280 96" fill="none" stroke="${accent}" stroke-width="2.2" opacity="0.9"/>
       `;
   }
 }

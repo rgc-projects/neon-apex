@@ -1795,6 +1795,18 @@ export class GameEngine {
       this.dirRimLight.intensity = 0.72;
       this.scene.environmentIntensity = 1.0;
       this.baseExposure = 1.15;
+    } else if (cfg.theme === 'sakura') {
+      // Crisp Japanese springtime daylight with soft cherry-blossom skylight & snow-peak clarity
+      this.hemiLight.color.setHex(0xa8dcff);
+      this.hemiLight.groundColor.setHex(0x6e9478);
+      this.hemiLight.intensity = 1.7;
+      this.dirKeyLight.color.setHex(0xfff7e6);
+      this.dirKeyLight.intensity = 2.48;
+      this.dirKeyLight.position.set(190, 265, -180);
+      this.dirRimLight.color.setHex(0xfbcfe8);
+      this.dirRimLight.intensity = 0.76;
+      this.scene.environmentIntensity = 1.0;
+      this.baseExposure = 1.16;
     } else {
       // Tokyo Bayshore twilight-to-night expressway
       this.hemiLight.color.setHex(0xa4c6ee);

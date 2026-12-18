@@ -1854,6 +1854,11 @@ const TRACK_EN_DESC: Record<string, { title: string; sub: string; desc: string }
     sub: '5.65 KM FUTURISTIC GOLDEN DESERT',
     desc: 'Sunlit 31m cyber-Sahara speedway blasting straight through a colossal glass pyramid atrium, leaping over mirror pools into a 32° turquoise oasis bowl and hovering obelisk S-curves.',
   },
+  'sakura-cloudline': {
+    title: 'SAKURA CLOUDLINE',
+    sub: '5.21 KM SPRING BLOSSOM & FUJI LAKE',
+    desc: 'Sunlit 30m springtime boulevard beneath arched cherry blossom canopies and drifting petals, overlooking snow-capped Mt. Fuji, floating vermilion Torii gates, and twin lakeside jumps.',
+  },
 };
 
 type LangListener = (lang: Language) => void;

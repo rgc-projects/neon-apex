@@ -47,7 +47,7 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
 
   // 1. Photorealistic Atmospheric Sky Dome (natural clouds, twilight scattering, sunlit daytime & subtle stars)
   const isMegaSea = cfg.theme === 'island' || cfg.theme === 'manx' || cfg.theme === 'fjord';
-  const isDaytime = cfg.theme === 'canyon' || cfg.theme === 'dune';
+  const isDaytime = cfg.theme === 'canyon' || cfg.theme === 'dune' || cfg.theme === 'sakura';
   const isDusk = cfg.theme === 'bridge' || isMegaSea || cfg.theme === 'nujiang';
   const skyTex = createRealisticSkyTexture(
     cfg.skyTopHex,
@@ -84,7 +84,7 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
     oceanNormal.repeat.set(70, 70);
   } else if (cfg.theme === 'akina') {
     oceanNormal.repeat.set(28, 28);
-  } else if (cfg.theme === 'dune') {
+  } else if (cfg.theme === 'dune' || cfg.theme === 'sakura') {
     oceanNormal.repeat.set(18, 18);
   }
   disposables.push(oceanNormal);
@@ -128,36 +128,40 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
   } else {
     groundMat = new THREE.MeshStandardMaterial({
       color:
-        cfg.theme === 'dune'
-          ? 0xd9a354
-          : cfg.theme === 'canyon'
-            ? 0xc87842
-            : cfg.theme === 'mountain' || cfg.theme === 'akina'
-              ? 0x0f171e
-              : 0x0f1520,
-      roughness: cfg.theme === 'canyon' || cfg.theme === 'dune' ? 0.94 : 0.92,
+        cfg.theme === 'sakura'
+          ? 0x3f6e49
+          : cfg.theme === 'dune'
+            ? 0xd9a354
+            : cfg.theme === 'canyon'
+              ? 0xc87842
+              : cfg.theme === 'mountain' || cfg.theme === 'akina'
+                ? 0x0f171e
+                : 0x0f1520,
+      roughness: cfg.theme === 'canyon' || cfg.theme === 'dune' || cfg.theme === 'sakura' ? 0.94 : 0.92,
       metalness: 0.04,
     });
   }
   const groundPlane = new THREE.Mesh(groundGeo, groundMat);
   groundPlane.position.set(
-    isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'canyon' || cfg.theme === 'dune' ? trackCenterX : 0,
+    isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'canyon' || cfg.theme === 'dune' || cfg.theme === 'sakura' ? trackCenterX : 0,
     cfg.theme === 'nujiang'
       ? 4
       : cfg.theme === 'fjord'
         ? 0
         : cfg.theme === 'bridge' || isMegaSea
           ? -2
-          : cfg.theme === 'canyon' || cfg.theme === 'dune'
-            ? -12
-            : cfg.theme === 'tunnel'
-              ? -56
-              : cfg.theme === 'akina'
-                ? -14
-                : cfg.theme === 'mountain'
-                  ? -18
-                  : -22,
-    isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'canyon' || cfg.theme === 'dune' ? trackCenterZ : 0
+          : cfg.theme === 'sakura'
+            ? -10
+            : cfg.theme === 'canyon' || cfg.theme === 'dune'
+              ? -12
+              : cfg.theme === 'tunnel'
+                ? -56
+                : cfg.theme === 'akina'
+                  ? -14
+                  : cfg.theme === 'mountain'
+                    ? -18
+                    : -22,
+    isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'canyon' || cfg.theme === 'dune' || cfg.theme === 'sakura' ? trackCenterZ : 0
   );
   group.add(groundPlane);
   disposables.push(groundGeo, groundMat);
@@ -178,7 +182,8 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
     cfg.theme === 'fjord' ||
     cfg.theme === 'akina' ||
     cfg.theme === 'canyon' ||
-    cfg.theme === 'dune'
+    cfg.theme === 'dune' ||
+    cfg.theme === 'sakura'
   ) {
     const floorY = groundPlane.position.y;
     const pierList: {
@@ -269,6 +274,7 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
   const animatedBeacons: THREE.Object3D[] = [];
   const animatedFlags: { mesh: THREE.Object3D; phase: number }[] = [];
   const animatedAuroras: { mesh: THREE.Mesh; baseY: number; phase: number }[] = [];
+  const animatedUpdaters: ((dt: number, elapsed: number) => void)[] = [];
 
   if (cfg.theme === 'city') {
     buildRealisticCitySkyline(spline, group, disposables, rand, groundPlane.position.y);
@@ -298,6 +304,8 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
     buildRedrockCanyonWorld(spline, group, disposables, rand, groundPlane.position.y);
   } else if (cfg.theme === 'dune') {
     buildSolarDuneWorld(spline, group, disposables, rand, groundPlane.position.y, oceanNormal, animatedBeacons);
+  } else if (cfg.theme === 'sakura') {
+    buildSakuraCloudlineWorld(spline, group, disposables, rand, groundPlane.position.y, oceanNormal, animatedUpdaters);
   } else {
     buildRealisticSubterraneanCavern(spline, group, disposables, rand, animatedFans);
   }
@@ -317,9 +325,12 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
     group,
     update: (dt: number, elapsed: number, camPos: THREE.Vector3) => {
       skyDome.position.copy(camPos);
-      if (cfg.theme === 'bridge' || cfg.theme === 'city' || isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'dune') {
-        oceanNormal.offset.y += dt * (cfg.theme === 'nujiang' ? 0.18 : cfg.theme === 'akina' || cfg.theme === 'dune' ? 0.045 : 0.08);
+      if (cfg.theme === 'bridge' || cfg.theme === 'city' || isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'dune' || cfg.theme === 'sakura') {
+        oceanNormal.offset.y += dt * (cfg.theme === 'nujiang' ? 0.18 : cfg.theme === 'akina' || cfg.theme === 'dune' || cfg.theme === 'sakura' ? 0.045 : 0.08);
         oceanNormal.offset.x = Math.sin(elapsed * 0.25) * 0.08;
+      }
+      for (const fn of animatedUpdaters) {
+        fn(dt, elapsed);
       }
       for (const fan of animatedFans) {
         fan.rotation.z += dt * 7.5;
@@ -4344,4 +4355,473 @@ function buildSolarDuneWorld(
     group.add(trunkInst, canopyInst);
     disposables.push(pTrunkGeo, pCanopyGeo, pTrunkMat, pLeafMat);
   }
+}
+
+/**
+ * Sakura Cloudline Bright Springtime Cherry Blossom & Alpine Lake World (`theme === 'sakura'`):
+ * - Fast spatial-grid carved 132x132 spring hillside & turquoise highland lake basin (zero road clipping)
+ * - Colossal Snow-Capped Mt. Fuji horizon peak + floating sunlit cloud collar framed on the main straight
+ * - Sunlit Sakura Blossom Canopy Corridor (240+ instanced flowering cherry trees + arched overhead blossom boughs)
+ * - Lightweight 220-petal drifting sakura snow InstancedMesh (1 draw call, zero per-frame allocations)
+ * - Iconic Vermilion Floating Lakeside Torii, 2 highway shrine Torii gates & hilltop Five-Story Pagoda
+ */
+function buildSakuraCloudlineWorld(
+  spline: TrackSpline,
+  group: THREE.Group,
+  disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[],
+  rand: () => number,
+  floorY: number,
+  waterNormal: THREE.CanvasTexture,
+  animatedUpdaters: ((dt: number, elapsed: number) => void)[]
+): void {
+  const hw = spline.halfWidth;
+
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (let i = 0; i < spline.sampleCount; i += 3) {
+    const p = spline.samples[i].pos;
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.z < minZ) minZ = p.z;
+    if (p.z > maxZ) maxZ = p.z;
+  }
+  const cx = (minX + maxX) * 0.5;
+  const cz = (minZ + maxZ) * 0.5;
+  const spanX = Math.max(maxX - minX + 2000, 3400);
+  const spanZ = Math.max(maxZ - minZ + 2000, 3400);
+
+  // Fast 110m spatial hash grid for O(1) road clearance queries
+  const cellSize = 110;
+  type RoadCellSample = { x: number; y: number; z: number; bankDrop: number };
+  const grid = new Map<string, RoadCellSample[]>();
+  for (let i = 0; i < spline.sampleCount; i += 3) {
+    const s = spline.samples[i];
+    const entry: RoadCellSample = {
+      x: s.pos.x,
+      y: s.pos.y,
+      z: s.pos.z,
+      bankDrop: hw * Math.sin(Math.abs(s.bank)),
+    };
+    const key = `${Math.floor(entry.x / cellSize)}_${Math.floor(entry.z / cellSize)}`;
+    let bucket = grid.get(key);
+    if (!bucket) {
+      bucket = [];
+      grid.set(key, bucket);
+    }
+    bucket.push(entry);
+  }
+
+  const queryRoad = (x: number, z: number): { minDist: number; roadY: number; bankDrop: number } => {
+    const gx = Math.floor(x / cellSize);
+    const gz = Math.floor(z / cellSize);
+    let bestSq = Infinity;
+    let best: RoadCellSample | null = null;
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dz = -2; dz <= 2; dz++) {
+        const bucket = grid.get(`${gx + dx}_${gz + dz}`);
+        if (!bucket) continue;
+        for (let k = 0; k < bucket.length; k++) {
+          const r = bucket[k];
+          const ex = r.x - x;
+          const ez = r.z - z;
+          const dSq = ex * ex + ez * ez;
+          if (dSq < bestSq) {
+            bestSq = dSq;
+            best = r;
+          }
+        }
+      }
+    }
+    if (!best) return { minDist: 260, roadY: 18, bankDrop: 0 };
+    return { minDist: Math.sqrt(bestSq), roadY: best.y, bankDrop: best.bankDrop };
+  };
+
+  // Shimmering Highland Lake basin nestled inside the 28° Lakeside Cloud Bowl
+  const lakeX = 610;
+  const lakeZ = -420;
+  const lakeWaterY = 4.2;
+
+  const fbmSpring = (x: number, z: number): number => {
+    const n1 = Math.sin(x * 0.0024 + 0.5) * Math.cos(z * 0.0022 - 0.6);
+    const n2 = Math.sin(x * 0.0052 - z * 0.0044) * 0.52;
+    const n3 = Math.cos(x * 0.0105 + z * 0.009) * 0.22;
+    return Math.max(0, (n1 + n2 + n3 + 1.65) * 0.34);
+  };
+
+  // 1. Lush Spring Mountain & Lake Basin Terrain (132x132, strict >= 9.5m road clearance)
+  const segs = 132;
+  const terrGeo = new THREE.PlaneGeometry(spanX, spanZ, segs, segs);
+  terrGeo.rotateX(-Math.PI / 2);
+  const posAttr = terrGeo.attributes.position as THREE.BufferAttribute;
+  const colors = new Float32Array(posAttr.count * 3);
+
+  const cMeadow = new THREE.Color(0x529457);
+  const cPineSlope = new THREE.Color(0x2f6448);
+  const cRidge = new THREE.Color(0x637e6d);
+  const cBlossomPatch = new THREE.Color(0xdba2be);
+  const cShore = new THREE.Color(0x88b09c);
+  const cTmp = new THREE.Color();
+
+  for (let i = 0; i < posAttr.count; i++) {
+    const wx = posAttr.getX(i) + cx;
+    const wz = posAttr.getZ(i) + cz;
+    const info = queryRoad(wx, wz);
+
+    const safeClear = hw + 25;
+    const rimDist = hw + 135;
+    const corridorT = smoothstep(safeClear, rimDist, info.minDist);
+
+    const ridgeH = (12 + fbmSpring(wx, wz) * 142) * corridorT;
+    const safeFloor = info.roadY - info.bankDrop - 9.5;
+    let wy =
+      info.minDist < safeClear
+        ? Math.min(safeFloor, floorY + 6)
+        : Math.max(floorY - 2, safeFloor * (1 - corridorT) + (floorY + ridgeH) * corridorT);
+
+    // Carve broad scenic Azure Highland Lake basin
+    const dLake = Math.hypot(wx - lakeX, wz - lakeZ);
+    if (dLake < 410) {
+      const basinT = smoothstep(410, 220, dLake);
+      wy = lerp(wy, lakeWaterY - 5.5, basinT);
+    }
+
+    posAttr.setXYZ(i, wx, wy, wz);
+
+    const elevT = clamp((wy - floorY) / 115, 0, 1);
+    const blossomPatch = smoothstep(0.55, 0.85, Math.sin(wx * 0.0085) * Math.cos(wz * 0.0075) * 0.5 + 0.5);
+    cTmp.copy(cMeadow).lerp(cPineSlope, clamp(elevT * 1.4, 0, 1)).lerp(cRidge, Math.max(0, elevT - 0.55) * 1.2);
+    if (wy > 8 && wy < 78) {
+      cTmp.lerp(cBlossomPatch, blossomPatch * 0.28);
+    }
+    if (dLake < 410 && wy < lakeWaterY + 5) {
+      cTmp.lerp(cShore, smoothstep(lakeWaterY + 5, lakeWaterY + 0.4, wy) * 0.65);
+    }
+    colors[i * 3] = cTmp.r;
+    colors[i * 3 + 1] = cTmp.g;
+    colors[i * 3 + 2] = cTmp.b;
+  }
+
+  terrGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  terrGeo.computeVertexNormals();
+  const terrMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.9,
+    metalness: 0.04,
+  });
+  group.add(new THREE.Mesh(terrGeo, terrMat));
+  disposables.push(terrGeo, terrMat);
+
+  // 2. Crystal Azure Highland Cloud Lake
+  const lakeGeo = new THREE.CircleGeometry(375, 56);
+  lakeGeo.rotateX(-Math.PI / 2);
+  const lakeMat = new THREE.MeshStandardMaterial({
+    color: 0x228be6,
+    normalMap: waterNormal,
+    normalScale: new THREE.Vector2(0.5, 0.5),
+    roughness: 0.16,
+    metalness: 0.38,
+    envMapIntensity: 1.25,
+  });
+  const lakeMesh = new THREE.Mesh(lakeGeo, lakeMat);
+  lakeMesh.position.set(lakeX, lakeWaterY, lakeZ);
+  group.add(lakeMesh);
+  disposables.push(lakeGeo, lakeMat);
+
+  // 3. SIGNATURE HORIZON LANDMARK: Majestic Snow-Capped Mt. Fuji Peak framed straight ahead!
+  const fujiGroup = new THREE.Group();
+  fujiGroup.position.set(110, floorY - 12, -1620);
+  const fujiBaseGeo = new THREE.CylinderGeometry(92, 820, 620, 32, 1, false);
+  const fujiSnowGeo = new THREE.CylinderGeometry(95, 386, 242, 32, 1, false);
+  const fujiSlopeMat = new THREE.MeshStandardMaterial({
+    color: 0x3b527c,
+    roughness: 0.86,
+    metalness: 0.04,
+    fog: false,
+  });
+  const fujiSnowMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: 0xdbeafe,
+    emissiveIntensity: 0.16,
+    roughness: 0.58,
+    metalness: 0.04,
+    fog: false,
+  });
+  const fujiBase = new THREE.Mesh(fujiBaseGeo, fujiSlopeMat);
+  fujiBase.position.y = 310;
+  const fujiSnow = new THREE.Mesh(fujiSnowGeo, fujiSnowMat);
+  fujiSnow.position.y = 501;
+  // Soft luminous sunlit cloud sea ring wrapping Mt. Fuji's mid-slope
+  const cloudRingGeo = new THREE.TorusGeometry(540, 46, 8, 36);
+  cloudRingGeo.rotateX(Math.PI * 0.5);
+  const cloudRingMat = new THREE.MeshBasicMaterial({
+    color: 0xfff5f9,
+    transparent: true,
+    opacity: 0.45,
+    depthWrite: false,
+    fog: false,
+  });
+  const cloudRing = new THREE.Mesh(cloudRingGeo, cloudRingMat);
+  cloudRing.position.y = 175;
+  cloudRing.scale.set(1.18, 0.34, 1.0);
+  fujiGroup.add(fujiBase, fujiSnow, cloudRing);
+  group.add(fujiGroup);
+  disposables.push(fujiBaseGeo, fujiSnowGeo, fujiSlopeMat, fujiSnowMat, cloudRingGeo, cloudRingMat);
+
+  // 4. Vermilion Lake Torii + 2 Highway Shrine Torii Portals (clearance +21m, deep-grounded pillars)
+  const vermilionMat = new THREE.MeshStandardMaterial({ color: 0xd93829, roughness: 0.44, metalness: 0.14 });
+  const blackCapMat = new THREE.MeshStandardMaterial({ color: 0x1e222b, roughness: 0.48, metalness: 0.25 });
+  const goldTrimMat = new THREE.MeshStandardMaterial({ color: 0xf5c542, roughness: 0.32, metalness: 0.78 });
+  disposables.push(vermilionMat, blackCapMat, goldTrimMat);
+
+  const buildTorii = (spanW: number, pillarH: number, extendBelow = 0): THREE.Group => {
+    const tg = new THREE.Group();
+    const totalPillarH = pillarH + extendBelow;
+    const pGeo = new THREE.CylinderGeometry(pillarH * 0.045, pillarH * 0.062, totalPillarH, 10);
+    const topGeo = new THREE.BoxGeometry(spanW * 1.32, pillarH * 0.085, pillarH * 0.11);
+    const capGeo = new THREE.BoxGeometry(spanW * 1.36, pillarH * 0.045, pillarH * 0.125);
+    const subGeo = new THREE.BoxGeometry(spanW * 1.12, pillarH * 0.06, pillarH * 0.085);
+    const plaqueGeo = new THREE.BoxGeometry(pillarH * 0.14, pillarH * 0.16, pillarH * 0.09);
+    disposables.push(pGeo, topGeo, capGeo, subGeo, plaqueGeo);
+
+    const pCenterY = pillarH - totalPillarH * 0.5;
+    const pL = new THREE.Mesh(pGeo, vermilionMat);
+    pL.position.set(-spanW * 0.5, pCenterY, 0);
+    const pR = new THREE.Mesh(pGeo, vermilionMat);
+    pR.position.set(spanW * 0.5, pCenterY, 0);
+    const top = new THREE.Mesh(topGeo, vermilionMat);
+    top.position.set(0, pillarH, 0);
+    const cap = new THREE.Mesh(capGeo, blackCapMat);
+    cap.position.set(0, pillarH + pillarH * 0.065, 0);
+    const sub = new THREE.Mesh(subGeo, vermilionMat);
+    sub.position.set(0, pillarH * 0.82, 0);
+    const plaque = new THREE.Mesh(plaqueGeo, goldTrimMat);
+    plaque.position.set(0, pillarH * 0.91, 0);
+    tg.add(pL, pR, top, cap, sub, plaque);
+    return tg;
+  };
+
+  // Giant Floating Lakeside Torii standing prominently in the turquoise water visible from the Lake Bowl!
+  const lakeTorii = buildTorii(32, 36, 12);
+  lakeTorii.position.set(lakeX + 10, lakeWaterY - 1, lakeZ + 55);
+  lakeTorii.rotation.y = -0.55;
+  group.add(lakeTorii);
+
+  // Two monumental Shrine Torii Portals straddling the highway (+21m clear, +38m deep-grounded pillars!)
+  const yUp = new THREE.Vector3(0, 1, 0);
+  for (const gt of [0.075, 0.72]) {
+    const f = spline.getFrameAtDistance(gt * spline.totalLength);
+    const gate = buildTorii(hw * 2 + 12, 23, 38);
+    gate.position.set(f.pos.x, f.pos.y - 1.5, f.pos.z);
+    const fwd = new THREE.Vector3(f.tangent.x, 0, f.tangent.z).normalize();
+    const rgt = new THREE.Vector3().crossVectors(fwd, yUp).normalize();
+    gate.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(rgt, yUp, fwd.clone().negate()));
+    group.add(gate);
+  }
+
+  // 5. Hilltop Five-Story Vermilion & White Pagoda overlooking the Lake & Fuji
+  const pagoda = new THREE.Group();
+  pagoda.position.set(420, 34, -550);
+  const pagWallMat = new THREE.MeshStandardMaterial({ color: 0xf8f3ee, roughness: 0.72 });
+  const pagRoofGeo = new THREE.ConeGeometry(1, 0.42, 4);
+  pagRoofGeo.rotateY(Math.PI * 0.25);
+  const pagCoreGeo = new THREE.BoxGeometry(1, 1, 1);
+  const spireGeo = new THREE.CylinderGeometry(0.22, 0.55, 16, 8);
+  disposables.push(pagWallMat, pagRoofGeo, pagCoreGeo, spireGeo);
+  for (let tier = 0; tier < 5; tier++) {
+    const w = 16 - tier * 1.8;
+    const y = tier * 8.6;
+    const core = new THREE.Mesh(pagCoreGeo, tier % 2 === 0 ? vermilionMat : pagWallMat);
+    core.position.y = y + 4.2;
+    core.scale.set(w * 0.72, 8.0, w * 0.72);
+    const roof = new THREE.Mesh(pagRoofGeo, blackCapMat);
+    roof.position.y = y + 9.0;
+    roof.scale.set(w * 1.18, w * 0.56, w * 1.18);
+    pagoda.add(core, roof);
+  }
+  const pagSpire = new THREE.Mesh(spireGeo, goldTrimMat);
+  pagSpire.position.y = 5 * 8.6 + 8.5;
+  pagoda.add(pagSpire);
+  group.add(pagoda);
+
+  // 6. Organic Multi-Cluster Sakura Cherry Trees + Overhead Blossom Canopy Boughs (3 InstancedMeshes!)
+  const sakuraTrees: { x: number; y: number; z: number; s: number; rotY: number; archIn: number }[] = [];
+  for (let i = 10; i < spline.sampleCount - 10; i += 14) {
+    const f = spline.samples[i];
+    const onMainBlossomCorridor = Math.abs(f.pos.x) < 42 && f.pos.z < -40 && f.pos.z > -540;
+    const sides = onMainBlossomCorridor ? ([-1, 1] as const) : [((i / 14) | 0) % 2 === 0 ? -1 : 1];
+    for (const side of sides) {
+      const dist = onMainBlossomCorridor ? hw + 9.5 + rand() * 3.5 : hw + 13 + rand() * 24;
+      const tx = f.pos.x + f.flatRight.x * side * dist;
+      const tz = f.pos.z + f.flatRight.z * side * dist;
+      // Keep lake water clear of trees
+      if (Math.hypot(tx - lakeX, tz - lakeZ) < 355) continue;
+      if (queryRoad(tx, tz).minDist < hw + 8.5) continue;
+      sakuraTrees.push({
+        x: tx,
+        y: f.pos.y - 2.2,
+        z: tz,
+        s: onMainBlossomCorridor ? 1.15 + rand() * 0.25 : 0.85 + rand() * 0.52,
+        rotY: rand() * Math.PI * 2,
+        archIn: onMainBlossomCorridor ? -side : 0,
+      });
+    }
+  }
+
+  if (sakuraTrees.length > 0) {
+    const mergeNonIndexed = (parts: THREE.BufferGeometry[]): THREE.BufferGeometry => {
+      const converted = parts.map((p) => (p.index ? p.toNonIndexed() : p));
+      let totalVerts = 0;
+      for (const p of converted) totalVerts += p.attributes.position.count;
+      const posArr = new Float32Array(totalVerts * 3);
+      const normArr = new Float32Array(totalVerts * 3);
+      let cursor = 0;
+      for (const p of converted) {
+        if (!p.attributes.normal) p.computeVertexNormals();
+        posArr.set(p.attributes.position.array as Float32Array, cursor * 3);
+        normArr.set(p.attributes.normal.array as Float32Array, cursor * 3);
+        cursor += p.attributes.position.count;
+        p.dispose();
+      }
+      const out = new THREE.BufferGeometry();
+      out.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+      out.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+      return out;
+    };
+
+    // Sculpted forked cherry trunk (main trunk + 2 spreading boughs, deeply rooted)
+    const trunkMain = new THREE.CylinderGeometry(0.34, 0.72, 11.5, 7);
+    trunkMain.translate(0, 2.2, 0);
+    const branchL = new THREE.CylinderGeometry(0.18, 0.34, 5.2, 6);
+    branchL.rotateZ(0.55);
+    branchL.translate(-1.8, 7.6, 0.5);
+    const branchR = new THREE.CylinderGeometry(0.18, 0.34, 5.0, 6);
+    branchR.rotateZ(-0.52);
+    branchR.rotateY(0.9);
+    branchR.translate(1.7, 7.8, -0.8);
+    const trunkGeo = mergeNonIndexed([trunkMain, branchL, branchR]);
+
+    // Organic 6-puff cherry blossom cluster (soft petal pink)
+    const pinkPuffs: THREE.BufferGeometry[] = [];
+    const pinkSpecs: [number, number, number, number, number, number][] = [
+      [0, 0.4, 0, 4.4, 2.9, 4.2],
+      [-3.4, -0.4, 1.4, 3.3, 2.3, 3.1],
+      [3.5, -0.3, -1.2, 3.4, 2.4, 3.2],
+      [1.2, 1.1, 2.9, 3.0, 2.2, 2.9],
+      [-1.8, 0.8, -2.8, 3.1, 2.2, 3.0],
+      [0.4, 2.3, 0.2, 2.8, 2.0, 2.7],
+    ];
+    for (const [px, py, pz, sx, sy, sz] of pinkSpecs) {
+      const g = new THREE.IcosahedronGeometry(1, 0);
+      g.scale(sx, sy, sz);
+      g.translate(px, py, pz);
+      pinkPuffs.push(g);
+    }
+    const crownPinkGeo = mergeNonIndexed(pinkPuffs);
+
+    // Lighter sunlit sakura-white upper highlight blossoms (4 airy clusters)
+    const lightPuffs: THREE.BufferGeometry[] = [];
+    const lightSpecs: [number, number, number, number, number, number][] = [
+      [-2.1, 1.8, 1.7, 2.5, 1.7, 2.4],
+      [2.4, 1.6, -1.5, 2.6, 1.8, 2.5],
+      [0.2, 2.6, -1.8, 2.3, 1.6, 2.2],
+      [2.6, 0.3, 2.1, 2.2, 1.6, 2.1],
+    ];
+    for (const [px, py, pz, sx, sy, sz] of lightSpecs) {
+      const g = new THREE.IcosahedronGeometry(1, 0);
+      g.scale(sx, sy, sz);
+      g.translate(px, py, pz);
+      lightPuffs.push(g);
+    }
+    const crownLightGeo = mergeNonIndexed(lightPuffs);
+
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x453024, roughness: 0.94, metalness: 0.02 });
+    const sakuraPinkMat = new THREE.MeshStandardMaterial({
+      color: 0xf79ac0,
+      roughness: 0.74,
+      metalness: 0.02,
+      flatShading: true,
+    });
+    const sakuraWhiteMat = new THREE.MeshStandardMaterial({
+      color: 0xffe4f0,
+      roughness: 0.66,
+      metalness: 0.02,
+      flatShading: true,
+    });
+
+    const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, sakuraTrees.length);
+    const pinkInst = new THREE.InstancedMesh(crownPinkGeo, sakuraPinkMat, sakuraTrees.length);
+    const whiteInst = new THREE.InstancedMesh(crownLightGeo, sakuraWhiteMat, sakuraTrees.length);
+    const dummy = new THREE.Object3D();
+
+    sakuraTrees.forEach((tr, idx) => {
+      dummy.position.set(tr.x, tr.y, tr.z);
+      dummy.rotation.set(0, tr.rotY, tr.archIn * 0.18);
+      dummy.scale.setScalar(tr.s);
+      dummy.updateMatrix();
+      trunkInst.setMatrixAt(idx, dummy.matrix);
+
+      // Lean sculpted blossom clusters gracefully inward high above the corridor (+14m..+18m clearance!)
+      const leanX = tr.archIn * 4.8 * tr.s;
+      dummy.position.set(tr.x + leanX, tr.y + 10.6 * tr.s, tr.z);
+      dummy.rotation.set(0, tr.rotY, 0);
+      dummy.scale.setScalar(tr.s);
+      dummy.updateMatrix();
+      pinkInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(tr.x + leanX * 1.15, tr.y + 11.4 * tr.s, tr.z);
+      dummy.rotation.set(0, tr.rotY + 0.5, 0);
+      dummy.scale.setScalar(tr.s);
+      dummy.updateMatrix();
+      whiteInst.setMatrixAt(idx, dummy.matrix);
+    });
+    group.add(trunkInst, pinkInst, whiteInst);
+    disposables.push(trunkGeo, crownPinkGeo, crownLightGeo, trunkMat, sakuraPinkMat, sakuraWhiteMat);
+  }
+
+  // 7. Lightweight Drifting Sakura Petals (1 single InstancedMesh, 220 petals, zero per-frame allocs!)
+  const petalCount = 220;
+  const petalGeo = new THREE.PlaneGeometry(0.46, 0.3);
+  const petalMat = new THREE.MeshBasicMaterial({
+    color: 0xfbcfe8,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.88,
+  });
+  const petalInst = new THREE.InstancedMesh(petalGeo, petalMat, petalCount);
+  const petalSeeds = new Float32Array(petalCount * 6);
+  for (let i = 0; i < petalCount; i++) {
+    const sample = spline.samples[Math.floor(rand() * spline.sampleCount)];
+    const off = i * 6;
+    petalSeeds[off + 0] = sample.pos.x + (rand() - 0.5) * 44;
+    petalSeeds[off + 1] = sample.pos.y + 2 + rand() * 16;
+    petalSeeds[off + 2] = sample.pos.z + (rand() - 0.5) * 44;
+    petalSeeds[off + 3] = rand() * Math.PI * 2; // phase
+    petalSeeds[off + 4] = 1.6 + rand() * 2.2;   // fall speed
+    petalSeeds[off + 5] = sample.pos.y + 1.5;   // base floor Y
+  }
+  const petalDummy = new THREE.Object3D();
+  const updatePetals = (_dt: number, elapsed: number) => {
+    for (let i = 0; i < petalCount; i++) {
+      const off = i * 6;
+      const bx = petalSeeds[off + 0];
+      const by = petalSeeds[off + 1];
+      const bz = petalSeeds[off + 2];
+      const ph = petalSeeds[off + 3];
+      const spd = petalSeeds[off + 4];
+      const floor = petalSeeds[off + 5];
+      const span = 18;
+      const y = floor + (((by - floor - elapsed * spd) % span) + span) % span;
+      const x = bx + Math.sin(elapsed * 1.4 + ph) * 3.8;
+      const z = bz + Math.cos(elapsed * 1.1 + ph * 1.3) * 3.2;
+      petalDummy.position.set(x, y, z);
+      petalDummy.rotation.set(elapsed * 2.1 + ph, elapsed * 1.7 + ph, Math.sin(elapsed + ph));
+      petalDummy.updateMatrix();
+      petalInst.setMatrixAt(i, petalDummy.matrix);
+    }
+    petalInst.instanceMatrix.needsUpdate = true;
+  };
+  updatePetals(0, 0);
+  petalInst.frustumCulled = false;
+  group.add(petalInst);
+  disposables.push(petalGeo, petalMat);
+  animatedUpdaters.push(updatePetals);
 }

@@ -474,7 +474,9 @@ export function buildTrackMesh(spline: TrackSpline, options?: TrackBuildOptions)
               ? 0xdbe2ea
               : cfg.theme === 'dune'
                 ? 0xe8cc99
-                : 0xffffff,
+                : cfg.theme === 'sakura'
+                  ? 0xe9e2ea
+                  : 0xffffff,
     roughness: cfg.theme === 'manx' || cfg.theme === 'nujiang' ? 0.92 : 0.82,
     metalness: cfg.theme === 'manx' || cfg.theme === 'nujiang' ? 0.04 : 0.14,
     side: THREE.DoubleSide,
@@ -795,7 +797,7 @@ export function buildTrackMesh(spline: TrackSpline, options?: TrackBuildOptions)
     } else if (cfg.theme === 'nujiang') {
       const inZone = t < 0.048 || (t > 0.485 && t < 0.545) || t > 0.955;
       if (!inZone) continue;
-    } else if (cfg.theme === 'canyon' || cfg.theme === 'dune') {
+    } else if (cfg.theme === 'canyon' || cfg.theme === 'dune' || cfg.theme === 'sakura') {
       // Sparse daylight highway poles only near start/finish plaza & overlook
       if (t > 0.045 && t < 0.945) continue;
     } else if (cfg.theme === 'akina') {
@@ -959,7 +961,13 @@ export function buildTrackMesh(spline: TrackSpline, options?: TrackBuildOptions)
               { t: 0.275, l1: '绿洲镜湖碗弯  OASIS BOWL', l2: '32° TURQUOISE MIRROR LAKE SWEEP', bg: '#0f766e' },
               { t: 0.565, l1: '方尖碑长廊  OBELISK RUN', l2: 'HOVER MONOLITH S-CURVES → TWIN PYRAMIDS', bg: '#92400e' },
             ]
-          : [0.16, 0.48, 0.78].map((t) => {
+          : cfg.theme === 'sakura'
+            ? [
+                { t: 0.022, l1: '樱吹雪花廊  SAKURA CANOPY', l2: 'SPRING BLOSSOM AVENUE → MOUNT FUJI VIEW', bg: '#9d174d' },
+                { t: 0.345, l1: '云海观湖碗弯  LAKE BOWL', l2: '28° FUJI LAKE SWEEP · FLOATING TORII', bg: '#0369a1' },
+                { t: 0.785, l1: '鸟居云岭段  SHRINE RIDGE', l2: 'BLOSSOM DESCENT JUMP → FINISH STRAIGHT', bg: '#9d174d' },
+              ]
+            : [0.16, 0.48, 0.78].map((t) => {
           const [sL1, sL2, sBg] = signMeta[cfg.id] ?? signMeta[cfg.theme] ?? signMeta.city;
           return { t, l1: sL1, l2: sL2, bg: sBg };
         });

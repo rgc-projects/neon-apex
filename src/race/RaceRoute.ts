@@ -7,6 +7,23 @@ import { RaceRouteDef, TrackConfig } from '../types';
  */
 export const REVERSE_ROUTES: RaceRouteDef[] = [
   {
+    id: 'sakura-cloudline:reverse',
+    trackId: 'sakura-cloudline',
+    direction: 'reverse',
+    kind: 'circuit',
+    mode: 'race',
+    startT: 0,
+    endT: 1,
+    defaultLaps: 3,
+    nameZh: '樱吹雪 · 云海花道 · 逆向',
+    nameEn: 'Sakura Cloudline · Reverse',
+    descZh: '反向漫游春樱花廊与湖心鸟居，反切 28° 观湖大碗弯并迎着飘落樱雪冲刺终点！',
+    descEn: 'Reverse run through the sunlit cherry blossom canopy, lakeside floating Torii, and 28° Fuji cloud bowl!',
+    tagZh: '逆向 5.21km',
+    tagEn: 'REVERSE 5.21km',
+    estimatedMinutes: 2,
+  },
+  {
     id: 'solar-dune:reverse',
     trackId: 'solar-dune',
     direction: 'reverse',
@@ -149,6 +166,25 @@ export const REVERSE_ROUTES: RaceRouteDef[] = [
  * Open A->B race intervals layered onto closed parent tracks (zero spline slicing).
  */
 export const SECTOR_ROUTES: RaceRouteDef[] = [
+  {
+    id: 'sakura-cloudline:sector-blossom',
+    trackId: 'sakura-cloudline',
+    direction: 'forward',
+    kind: 'sector',
+    mode: 'time-trial',
+    startT: 0.02,
+    endT: 0.50,
+    checkpointFractions: [0.33, 0.66],
+    targetTimes: { gold: 34, silver: 40, bronze: 48 },
+    defaultLaps: 1,
+    nameZh: '樱吹雪 · 湖心飞跃段',
+    nameEn: 'Sakura · Blossom & Lake Jump',
+    descZh: '2.50km 晴樱极速段：穿行漫天樱吹雪拱廊，爬升五重塔云岭并滑过 28° 湖碗完成水上鸟居飞跃！',
+    descEn: '2.50km springtime sprint through the sakura canopy, pagoda cloud ridge, 28° lake bowl, and Torii bay jump!',
+    tagZh: '春樱段 2.50km',
+    tagEn: 'SAKURA SECTOR',
+    estimatedMinutes: 1,
+  },
   {
     id: 'solar-dune:sector-pyramid',
     trackId: 'solar-dune',
