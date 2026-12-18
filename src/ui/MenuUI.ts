@@ -561,7 +561,8 @@ export class MenuUI {
     cosmeticManager.subscribe(() => {
       this.syncCarSelectionUI();
     });
-    liveProfile?.onEdit(() => {
+    liveProfile?.onEdit((kind) => {
+      if (kind === 'preferences') return;
       this.syncCarSelectionUI();
     });
     masteryManager.subscribe(() => {

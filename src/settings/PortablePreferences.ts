@@ -9,8 +9,8 @@ import {
   type HudLayoutConfig,
 } from './TouchHudLayout';
 
-function extractHudLayoutConfig(repo: ProfileRepository): HudLayoutConfig {
-  const hl = repo.snapshot().hudLayouts;
+function extractHudLayoutConfig(snap: ReturnType<ProfileRepository['snapshot']>): HudLayoutConfig {
+  const hl = snap.hudLayouts;
   if (!hl) return createDefaultHudLayoutConfig();
   const customSlots: HudLayoutConfig['customSlots'] = {};
   for (const id of HUD_CUSTOM_SLOT_IDS) {
@@ -37,7 +37,7 @@ export function bindPortablePreferences(repo: ProfileRepository) {
       if (value === 'tilt' && typeof DeviceOrientationEvent === 'undefined') value = 'joystick';
       if (value !== previous[key]) Object.assign(controls, { [key]: value });
     }
-    const nextHud = extractHudLayoutConfig(repo);
+    const nextHud = extractHudLayoutConfig(snap);
     if (!same(nextHud, previous.hudLayout)) {
       controls.hudLayout = nextHud;
     }
@@ -53,8 +53,8 @@ export function bindPortablePreferences(repo: ProfileRepository) {
   };
   if (repo.healthy) restore();
   const offRestore = repo.onRestore(restore);
-  const offControls = settingsManager.subscribe(({ controls }, section) => {
-    if (applying || (section !== 'controls' && section !== 'all')) return;
+  const offControls = settingsManager.subscribe(({ controls }, section, transient) => {
+    if (applying || transient || (section !== 'controls' && section !== 'all')) return;
     const patch: Partial<Portable> = {};
     for (const key of portableKeys) {
       if (key !== 'language' && controls[key] !== previous[key]) Object.assign(patch, { [key]: controls[key] });

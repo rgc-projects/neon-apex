@@ -102,6 +102,14 @@ export class GameEngine {
   private smaaPass: SMAAPass | null = null;
   private useDirectRender = false;
   private lastPipelineKey = '';
+  private lastViewportW = 0;
+  private lastViewportH = 0;
+  private lastViewportDpr = 0;
+  private lastDrawDistance: GraphicsSettings['drawDistance'] | null = null;
+  private lastParticles: GraphicsSettings['particles'] | null = null;
+  private lastLowPreset: boolean | null = null;
+  private resizeRafId = 0;
+  private pauseRenderDirty = true;
 
   private readonly scene = new THREE.Scene();
   private readonly cameraController: CameraController;
@@ -293,6 +301,7 @@ export class GameEngine {
         this.contextLost = false;
         this.webglLostEl?.classList.add('hidden');
         this.precompileScene();
+        this.pauseRenderDirty = true;
         this.lastTime = performance.now();
         this.audio.resumeIfAllowed();
       },
@@ -1329,6 +1338,10 @@ export class GameEngine {
   }
 
   private disposePipeline(): void {
+    if (this.bloomPass) {
+      // Three.js r170 UnrealBloomPass.dispose() omits materialHighPassFilter
+      (this.bloomPass as UnrealBloomPass & { materialHighPassFilter?: THREE.Material }).materialHighPassFilter?.dispose();
+    }
     if (this.composer) {
       for (const pass of this.composer.passes) {
         const disposablePass = pass as { dispose?: () => void };
@@ -1336,8 +1349,8 @@ export class GameEngine {
       }
       this.composer.dispose();
       this.composer = null;
-    }
-    if (this.renderTarget) {
+      this.renderTarget = null;
+    } else if (this.renderTarget) {
       this.renderTarget.dispose();
       this.renderTarget = null;
     }
@@ -1368,20 +1381,47 @@ export class GameEngine {
     const h = Math.max(1, Math.round(window.visualViewport?.height ?? window.innerHeight));
     const dpr = this.computeEffectiveDpr(g.resolutionScale);
     const mobile = isMobileDevice();
+    const dprChanged = forceRebuild || dpr !== this.lastViewportDpr;
+    const sizeChanged = dprChanged || w !== this.lastViewportW || h !== this.lastViewportH;
+
+    this.pauseRenderDirty = true;
 
     if (this.showroomStage.getMode() === 'track' && !(import.meta.env.DEV && document.body.classList.contains('devlab-open'))) {
       this.syncExposure();
     }
-    this.renderer.setPixelRatio(dpr);
-    this.renderer.setSize(w, h);
-    this.cameraController.setAspect(w / Math.max(h, 1));
-    this.cameraController.setDrawDistance(drawDistanceToFar(g.drawDistance));
-    this.particles.setQuality(g.particles);
-    this.speedLines.setQuality(g.particles);
-    this.speedLines.resize(w, h);
+
+    if (sizeChanged) {
+      if (dprChanged) {
+        this.renderer.setPixelRatio(dpr);
+      }
+      this.renderer.setSize(w, h);
+      this.cameraController.setAspect(w / Math.max(h, 1));
+      this.lastViewportW = w;
+      this.lastViewportH = h;
+      this.lastViewportDpr = dpr;
+    }
+
+    if (forceRebuild || g.drawDistance !== this.lastDrawDistance) {
+      this.cameraController.setDrawDistance(drawDistanceToFar(g.drawDistance));
+      this.lastDrawDistance = g.drawDistance;
+    }
+
+    if (forceRebuild || g.particles !== this.lastParticles) {
+      this.particles.setQuality(g.particles);
+      this.speedLines.setQuality(g.particles);
+      this.lastParticles = g.particles;
+    }
+
+    if (sizeChanged) {
+      this.speedLines.resize(w, h);
+    }
+
     const isLowPreset = g.qualityPreset === 'low';
-    this.showcaseCar?.setLowQualityMode(isLowPreset);
-    this.playerRacer?.model.setLowQualityMode(isLowPreset);
+    if (forceRebuild || isLowPreset !== this.lastLowPreset) {
+      this.showcaseCar?.setLowQualityMode(isLowPreset);
+      this.playerRacer?.model.setLowQualityMode(isLowPreset);
+      this.lastLowPreset = isLowPreset;
+    }
 
     if (!g.showFps) {
       this.hud.updateFps(60, 16.6, false);
@@ -1444,8 +1484,10 @@ export class GameEngine {
         }
         this.sceneCompiled = false;
       }
-    } else if (this.composer) {
-      this.composer.setPixelRatio(dpr);
+    } else if (this.composer && sizeChanged) {
+      if (dprChanged) {
+        this.composer.setPixelRatio(dpr);
+      }
       this.composer.setSize(w, h);
       if (this.bloomPass) {
         const bloomScale = g.bloom === 'soft' ? 0.5 : mobile ? 0.65 : 1.0;
@@ -2392,10 +2434,12 @@ export class GameEngine {
     if (this.state === 'RACING' || this.state === 'COUNTDOWN') {
       this.pausedFromState = this.state;
       this.state = 'PAUSED';
+      this.pauseRenderDirty = true;
       this.pauseOverlay.classList.remove('hidden');
       this.audio.setEngineActive(false, false);
     } else if (this.state === 'PAUSED') {
       this.state = this.pausedFromState;
+      this.lastTime = performance.now();
       this.pauseOverlay.classList.add('hidden');
       this.audio.setEngineActive(true, this.pausedFromState === 'RACING');
     }
@@ -2643,12 +2687,16 @@ export class GameEngine {
   }
 
   private onResize = (): void => {
-    if (this.contextLost) return;
-    this.applyGraphicsSettings((import.meta.env.DEV ? this.previewGraphics : undefined) ?? settingsManager.settings.graphics, false);
-    if (this.state === 'MENU' && !(import.meta.env.DEV && document.body.classList.contains('devlab-open'))) {
-      this.frameGarage(!!this.garageUI?.isOpen());
-    }
-    this.hud.updateRotateHint();
+    if (this.contextLost || this.resizeRafId !== 0) return;
+    this.resizeRafId = requestAnimationFrame(() => {
+      this.resizeRafId = 0;
+      if (this.contextLost) return;
+      this.applyGraphicsSettings((import.meta.env.DEV ? this.previewGraphics : undefined) ?? settingsManager.settings.graphics, false);
+      if (this.state === 'MENU' && !(import.meta.env.DEV && document.body.classList.contains('devlab-open'))) {
+        this.frameGarage(!!this.garageUI?.isOpen());
+      }
+      this.hud.updateRotateHint();
+    });
   };
 
   private loop = (now: number): void => {
@@ -2675,9 +2723,13 @@ export class GameEngine {
 
     try {
       if (this.state === 'PAUSED') {
+        const devLabOpen = import.meta.env.DEV && document.body.classList.contains('devlab-open');
         if (import.meta.env.DEV) this.labFrame?.(0, now);
-        this.renderScene();
-        this.recordFpsTick(now, performance.now() - frameStart, g.showFps);
+        if (this.pauseRenderDirty || devLabOpen) {
+          this.pauseRenderDirty = false;
+          this.renderScene();
+          this.recordFpsTick(now, performance.now() - frameStart, g.showFps);
+        }
         return;
       }
 
@@ -3507,6 +3559,10 @@ export class GameEngine {
 
   public dispose(): void {
     cancelAnimationFrame(this.animFrameId);
+    if (this.resizeRafId !== 0) {
+      cancelAnimationFrame(this.resizeRafId);
+      this.resizeRafId = 0;
+    }
     this.cleanupHudPreviewOverlay(false);
     this.hudLayoutEditor.dispose();
     this.unsubscribeProfile?.();

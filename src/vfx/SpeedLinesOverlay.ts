@@ -15,6 +15,7 @@ export class SpeedLinesOverlay {
   private readonly streaks: SpeedStreak[] = [];
   private w = 1;
   private h = 1;
+  private lastDpr = 0;
   private quality: 'low' | 'medium' | 'high' = 'high';
   private densityScale = 1.0;
   private wasClear = true;
@@ -36,13 +37,16 @@ export class SpeedLinesOverlay {
   }
 
   public setQuality(level: 'low' | 'medium' | 'high'): void {
+    const prevQuality = this.quality;
     this.quality = level;
     this.densityScale = level === 'low' ? 0 : level === 'medium' ? 0.55 : 1.0;
     this.canvas.style.display = level === 'low' ? 'none' : 'block';
     if (level === 'low') {
-      this.ctx.clearRect(0, 0, this.w, this.h);
-      this.wasClear = true;
-    } else {
+      if (!this.wasClear) {
+        this.ctx.clearRect(0, 0, this.w, this.h);
+        this.wasClear = true;
+      }
+    } else if (prevQuality !== level) {
       this.resize(this.w, this.h);
     }
   }
@@ -50,8 +54,14 @@ export class SpeedLinesOverlay {
   public resize(width: number, height: number): void {
     const maxDpr = this.quality === 'high' ? 1.5 : 0.75;
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
-    this.w = Math.max(1, width);
-    this.h = Math.max(1, height);
+    const nextW = Math.max(1, width);
+    const nextH = Math.max(1, height);
+    if (nextW === this.w && nextH === this.h && dpr === this.lastDpr) {
+      return;
+    }
+    this.w = nextW;
+    this.h = nextH;
+    this.lastDpr = dpr;
     this.canvas.width = Math.max(1, Math.floor(this.w * dpr));
     this.canvas.height = Math.max(1, Math.floor(this.h * dpr));
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

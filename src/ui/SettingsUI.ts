@@ -48,6 +48,7 @@ export class SettingsUI {
   private readonly bodyEl = document.getElementById('settings-body')!;
   private activeTab: SettingsTab = 'graphics';
   private suppressRender = false;
+  private pendingControlsFlush = false;
 
   constructor(private readonly callbacks: SettingsUICallbacks) {
     this.tabButtons.forEach((btn) => {
@@ -92,6 +93,18 @@ export class SettingsUI {
         this.renderActiveTab();
       }
     });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.flushPendingControls();
+    });
+  }
+
+  private flushPendingControls(): void {
+    if (!this.pendingControlsFlush) return;
+    this.pendingControlsFlush = false;
+    this.suppressRender = true;
+    settingsManager.flushControls();
+    this.suppressRender = false;
   }
 
   public isOpen(): boolean {
@@ -106,6 +119,7 @@ export class SettingsUI {
   }
 
   public close(): void {
+    this.flushPendingControls();
     this.modal.classList.add('hidden');
     if (this.activeTab==='save') {
       closeSaveTab();
@@ -135,6 +149,7 @@ export class SettingsUI {
   }
 
   private renderActiveTab(): void {
+    this.flushPendingControls();
     closeSaveTab();
     this.syncTabs();
     const hideReset = this.activeTab === 'save' ? 'none' : '';
@@ -663,10 +678,12 @@ export class SettingsUI {
       const lbl = this.bodyEl.querySelector('#val-sens');
       if (lbl) lbl.textContent = `${val}%`;
       this.syncRangeFills();
+      this.pendingControlsFlush = true;
       this.suppressRender = true;
-      settingsManager.updateControls({ steerSensitivity: val / 100 });
+      settingsManager.updateControls({ steerSensitivity: val / 100 }, { transient: true });
       this.suppressRender = false;
     });
+    slSens.addEventListener('change', () => this.flushPendingControls());
 
     const slScale = this.bodyEl.querySelector<HTMLInputElement>('#sl-scale')!;
     slScale.addEventListener('input', () => {
@@ -674,10 +691,12 @@ export class SettingsUI {
       const lbl = this.bodyEl.querySelector('#val-scale');
       if (lbl) lbl.textContent = `${val}%`;
       this.syncRangeFills();
+      this.pendingControlsFlush = true;
       this.suppressRender = true;
-      settingsManager.updateControls({ buttonScale: val / 100 });
+      settingsManager.updateControls({ buttonScale: val / 100 }, { transient: true });
       this.suppressRender = false;
     });
+    slScale.addEventListener('change', () => this.flushPendingControls());
 
     const slOpacity = this.bodyEl.querySelector<HTMLInputElement>('#sl-opacity')!;
     slOpacity.addEventListener('input', () => {
@@ -685,10 +704,12 @@ export class SettingsUI {
       const lbl = this.bodyEl.querySelector('#val-opacity');
       if (lbl) lbl.textContent = `${val}%`;
       this.syncRangeFills();
+      this.pendingControlsFlush = true;
       this.suppressRender = true;
-      settingsManager.updateControls({ buttonOpacity: val / 100 });
+      settingsManager.updateControls({ buttonOpacity: val / 100 }, { transient: true });
       this.suppressRender = false;
     });
+    slOpacity.addEventListener('change', () => this.flushPendingControls());
 
     const slEdge = this.bodyEl.querySelector<HTMLInputElement>('#sl-edge-inset');
     slEdge?.addEventListener('input', () => {
@@ -696,10 +717,12 @@ export class SettingsUI {
       const lbl = this.bodyEl.querySelector('#val-edge-inset');
       if (lbl) lbl.textContent = `${val}px`;
       this.syncRangeFills();
+      this.pendingControlsFlush = true;
       this.suppressRender = true;
-      settingsManager.updateControls({ edgeInsetPx: val });
+      settingsManager.updateControls({ edgeInsetPx: val }, { transient: true });
       this.suppressRender = false;
     });
+    slEdge?.addEventListener('change', () => this.flushPendingControls());
   }
 
   private renderAudioTab(): void {

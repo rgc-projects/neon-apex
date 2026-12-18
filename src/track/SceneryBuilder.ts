@@ -330,6 +330,11 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
       }
     },
     dispose: () => {
+      group.traverse((obj) => {
+        if (obj instanceof THREE.InstancedMesh) {
+          obj.dispose();
+        }
+      });
       disposables.forEach((d) => d.dispose());
     },
   };
@@ -425,6 +430,7 @@ function chunkLargeInstancedMeshes(root: THREE.Group): void {
     }
 
     parent.remove(inst);
+    inst.dispose();
   }
 }
 

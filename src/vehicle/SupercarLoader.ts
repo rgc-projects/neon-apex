@@ -12,6 +12,7 @@ class SupercarAssetManager {
   private readonly cachedTemplates = new Map<string, THREE.Group>();
   private dracoLoader: DRACOLoader | null = null;
   private gltfLoader: GLTFLoader | null = null;
+  private inFlight = 0;
 
   private ensureLoaders(): GLTFLoader {
     if (!this.gltfLoader) {
@@ -22,6 +23,16 @@ class SupercarAssetManager {
       this.gltfLoader.setDRACOLoader(this.dracoLoader);
     }
     return this.gltfLoader;
+  }
+
+  /** Free Draco WASM worker pool once no loads are in flight; recreated lazily on any future cache miss. */
+  public releaseDecodersIfIdle(): void {
+    if (this.inFlight > 0) return;
+    if (this.dracoLoader) {
+      this.dracoLoader.dispose();
+      this.dracoLoader = null;
+    }
+    this.gltfLoader = null;
   }
 
   public loadModel(modelFile = 'supercar.glb'): Promise<THREE.Group> {
@@ -36,11 +47,14 @@ class SupercarAssetManager {
 
     const base = import.meta.env.BASE_URL || './';
     const loader = this.ensureLoaders();
+    this.inFlight += 1;
 
     const promise = new Promise<THREE.Group>((resolve, reject) => {
       loader.load(
         `${base}models/${modelFile}`,
         (gltf) => {
+          this.inFlight = Math.max(0, this.inFlight - 1);
+          this.templatePromises.delete(modelFile);
           const root = gltf.scene;
           root.updateMatrixWorld(true);
           this.cachedTemplates.set(modelFile, root);
@@ -48,6 +62,7 @@ class SupercarAssetManager {
         },
         undefined,
         (err) => {
+          this.inFlight = Math.max(0, this.inFlight - 1);
           this.templatePromises.delete(modelFile);
           reject(err);
         }
@@ -71,13 +86,20 @@ class SupercarAssetManager {
     if (unique.length === 0) return;
     // Load the primary showcase car immediately, then stagger the remaining fleet
     const [first, ...rest] = unique;
-    void this.loadModel(first).catch(() => undefined).then(() => {
-      for (const file of rest) {
-        void this.loadModel(file).catch(() => {
-          // Individual fallback handled per CarModel instance
-        });
-      }
-    });
+    void this.loadModel(first)
+      .catch(() => undefined)
+      .then(() =>
+        Promise.allSettled(
+          rest.map((file) =>
+            this.loadModel(file).catch(() => {
+              // Individual fallback handled per CarModel instance
+            })
+          )
+        )
+      )
+      .finally(() => {
+        this.releaseDecodersIfIdle();
+      });
   }
 }
 

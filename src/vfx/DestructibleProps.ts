@@ -239,6 +239,7 @@ export class DestructibleProps {
   }
 
   public dispose(): void {
+    this.instMeshes.forEach((m) => m.dispose());
     this.disposables.forEach((d) => d.dispose());
   }
 }

@@ -375,6 +375,16 @@ export class TrackSpline {
     return res;
   }
 
+  /** Allocation-free scalar curvature lookup mathematically identical to getFrameAtDistance(sRaw).curvature */
+  public getCurvatureAtDistance(sRaw: number): number {
+    const s = wrapDistance(Number.isFinite(sRaw) ? sRaw : 0, this.totalLength);
+    const fIdx = (s / this.totalLength) * this.sampleCount;
+    const i0 = ((Math.floor(fIdx) % this.sampleCount) + this.sampleCount) % this.sampleCount;
+    const i1 = (i0 + 1) % this.sampleCount;
+    const alpha = fIdx - Math.floor(fIdx);
+    return lerp(this.samples[i0].curvature, this.samples[i1].curvature, alpha);
+  }
+
   public trackToWorld(s: number, d: number, h: number, out = new THREE.Vector3()): THREE.Vector3 {
     const f = this.getFrameAtDistance(s);
     out.copy(f.pos).addScaledVector(f.right, d).addScaledVector(f.up, h);

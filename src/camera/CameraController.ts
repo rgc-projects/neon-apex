@@ -42,6 +42,8 @@ export class CameraController {
   private readonly _targetUp = new THREE.Vector3();
   private readonly _hoodPos = new THREE.Vector3();
   private readonly _menuOffset = new THREE.Vector3();
+  private readonly _worldUp = new THREE.Vector3(0, 1, 0);
+  private readonly _followDir = new THREE.Vector3();
 
   constructor(aspect: number) {
     this.camera = new THREE.PerspectiveCamera(64, aspect, 0.25, 9800);
@@ -348,7 +350,7 @@ export class CameraController {
         .copy(this._hoodPos)
         .addScaledVector(racer.worldForward, 36)
         .addScaledVector(racer.worldUp, -0.45);
-      this._targetUp.copy(racer.frame.up).lerp(new THREE.Vector3(0, 1, 0), 0.35).normalize();
+      this._targetUp.copy(racer.frame.up).lerp(this._worldUp, 0.35).normalize();
 
       this.camera.position.copy(this._hoodPos);
       this.camera.up.copy(this._targetUp);
@@ -427,7 +429,7 @@ export class CameraController {
     const apexLookBias = racer.isDrifting ? racer.driftDir * (isMobLandscape ? 2.6 : 3.1) : 0;
 
     // Follow road-aligned forward blended with car forward so hairpin exits stay crystal clear!
-    const followDir = racer.frame.tangent.clone().lerp(racer.worldForward, racer.isDrifting ? 0.32 : 0.55).normalize();
+    const followDir = this._followDir.copy(racer.frame.tangent).lerp(racer.worldForward, racer.isDrifting ? 0.32 : 0.55).normalize();
     const followRight = racer.frame.right;
     const followUp = racer.frame.up;
 

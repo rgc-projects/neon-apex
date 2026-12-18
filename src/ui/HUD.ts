@@ -82,7 +82,28 @@ export class HUD {
   private lastScoreText = '';
   private lastSpeedText = '';
   private lastGearText = '';
+  private lastSpeedDash = '';
+  private lastRpmDash = '';
+  private lastOverdriveMode: 'hidden' | 'stage1' | 'stage2' | 'hyper' = 'hidden';
+  private lastOverdriveText = '';
+  private lastNitroWidth = '';
+  private lastNitroFillSuper = false;
+  private lastNitroFillInf = false;
+  private lastNitroStatusCls = '';
   private lastNitroStatusText = '';
+  private lastDriftVisible = false;
+  private lastDriftTier = -1;
+  private lastDriftMeters = '';
+  private lastDriftWidth = '';
+  private lastDriftLabel = '';
+  private lastCornerVisible = false;
+  private lastCornerHairpin = false;
+  private lastCornerUrgent = false;
+  private lastCornerArrow = '';
+  private lastCornerType = '';
+  private lastCornerDist = '';
+  private lastWrongWay = false;
+  private lastSlipstream = false;
   private showHyperZones = false;
   private trackAccent = '#00f2ff';
   private lastCalloutText = '';
@@ -105,6 +126,13 @@ export class HUD {
       }
       this.applyRouteHudLabels();
       this.setCameraLabel(this.currentCamMode);
+      // Invalidate localized HUD caches so dynamic labels refresh immediately on language toggle
+      this.lastOverdriveText = '';
+      this.lastNitroStatusText = '';
+      this.lastDriftLabel = '';
+      this.lastDriftMeters = '';
+      this.lastCornerType = '';
+      this.lastCornerDist = '';
     });
   }
 
@@ -348,25 +376,47 @@ export class HUD {
     }
 
     const speedRatio = clamp(telemetry.speedKmh / 540, 0, 1);
-    const speedDash = 355 * (1 - speedRatio);
-    this.speedArc.setAttribute('stroke-dashoffset', speedDash.toFixed(1));
+    const speedDashStr = (355 * (1 - speedRatio)).toFixed(1);
+    if (speedDashStr !== this.lastSpeedDash) {
+      this.lastSpeedDash = speedDashStr;
+      this.speedArc.setAttribute('stroke-dashoffset', speedDashStr);
+    }
 
-    const rpmDash = 280 * (1 - clamp(telemetry.rpmNorm, 0, 1));
-    this.rpmArc.setAttribute('stroke-dashoffset', rpmDash.toFixed(1));
+    const rpmDashStr = (280 * (1 - clamp(telemetry.rpmNorm, 0, 1))).toFixed(1);
+    if (rpmDashStr !== this.lastRpmDash) {
+      this.lastRpmDash = rpmDashStr;
+      this.rpmArc.setAttribute('stroke-dashoffset', rpmDashStr);
+    }
 
     // Overdrive / Hyper Straight pill
     if (telemetry.inHyperZone && !telemetry.nitroLockedByDrift) {
       const rem = telemetry.hyperZoneRemaining;
       const remTxt = rem >= 1000 ? `${(rem / 1000).toFixed(1)} KM` : `${rem}M`;
-      this.overdrivePill.classList.remove('hidden', 'stage2');
-      this.overdrivePill.classList.add('hyper-zone');
-      this.overdrivePill.textContent = t('hudOverdriveInf', { rem: remTxt });
+      const odTxt = t('hudOverdriveInf', { rem: remTxt });
+      if (this.lastOverdriveMode !== 'hyper') {
+        this.lastOverdriveMode = 'hyper';
+        this.overdrivePill.classList.remove('hidden', 'stage2');
+        this.overdrivePill.classList.add('hyper-zone');
+      }
+      if (odTxt !== this.lastOverdriveText) {
+        this.lastOverdriveText = odTxt;
+        this.overdrivePill.textContent = odTxt;
+      }
     } else if (telemetry.overdriveStage >= 1 && !telemetry.isDrifting) {
-      this.overdrivePill.classList.remove('hidden', 'hyper-zone');
-      this.overdrivePill.classList.toggle('stage2', telemetry.overdriveStage === 2);
-      this.overdrivePill.textContent =
-        telemetry.overdriveStage === 2 ? t('hudOverdrive2') : t('hudOverdrive1');
-    } else {
+      const odMode = telemetry.overdriveStage === 2 ? 'stage2' : 'stage1';
+      const odTxt = odMode === 'stage2' ? t('hudOverdrive2') : t('hudOverdrive1');
+      if (this.lastOverdriveMode !== odMode) {
+        this.lastOverdriveMode = odMode;
+        this.overdrivePill.classList.remove('hidden', 'hyper-zone');
+        this.overdrivePill.classList.toggle('stage2', odMode === 'stage2');
+      }
+      if (odTxt !== this.lastOverdriveText) {
+        this.lastOverdriveText = odTxt;
+        this.overdrivePill.textContent = odTxt;
+      }
+    } else if (this.lastOverdriveMode !== 'hidden') {
+      this.lastOverdriveMode = 'hidden';
+      this.lastOverdriveText = '';
       this.overdrivePill.classList.add('hidden');
       this.overdrivePill.classList.remove('stage2', 'hyper-zone');
     }
@@ -374,58 +424,100 @@ export class HUD {
     // Nitro Bar
     const nPct = clamp(telemetry.nitro, 0, 100);
     const isInfZone = telemetry.inHyperZone && !telemetry.nitroLockedByDrift;
-    this.nitroFill.style.width = `${isInfZone ? 100 : nPct.toFixed(1)}%`;
-    const isSuperState = telemetry.isSuperNitro || nPct >= 82;
-    this.nitroFill.classList.toggle('super', isSuperState && !isInfZone);
-    this.nitroFill.classList.toggle('infinite', isInfZone);
+    const nitroW = `${isInfZone ? 100 : nPct.toFixed(1)}%`;
+    if (nitroW !== this.lastNitroWidth) {
+      this.lastNitroWidth = nitroW;
+      this.nitroFill.style.width = nitroW;
+    }
+    const isSuperFill = (telemetry.isSuperNitro || nPct >= 82) && !isInfZone;
+    if (isSuperFill !== this.lastNitroFillSuper) {
+      this.lastNitroFillSuper = isSuperFill;
+      this.nitroFill.classList.toggle('super', isSuperFill);
+    }
+    if (isInfZone !== this.lastNitroFillInf) {
+      this.lastNitroFillInf = isInfZone;
+      this.nitroFill.classList.toggle('infinite', isInfZone);
+    }
 
-    this.nitroStatus.classList.remove('ready', 'super', 'locked', 'infinite');
+    let nCls = '';
+    let nTxt = '';
     if (telemetry.nitroLockedByDrift) {
-      this.nitroStatus.textContent = t('hudNitroLocked');
-      this.nitroStatus.classList.add('locked');
+      nTxt = t('hudNitroLocked');
+      nCls = 'locked';
     } else if (isInfZone && telemetry.isNitroActive) {
-      this.nitroStatus.textContent = t('hudNitroInfActive');
-      this.nitroStatus.classList.add('infinite');
+      nTxt = t('hudNitroInfActive');
+      nCls = 'infinite';
     } else if (isInfZone) {
-      this.nitroStatus.textContent = t('hudNitroInfReady');
-      this.nitroStatus.classList.add('infinite');
+      nTxt = t('hudNitroInfReady');
+      nCls = 'infinite';
     } else if (telemetry.isSuperNitro) {
-      this.nitroStatus.textContent = t('hudNitroSuperActive');
-      this.nitroStatus.classList.add('super');
+      nTxt = t('hudNitroSuperActive');
+      nCls = 'super';
     } else if (telemetry.isNitroActive) {
-      this.nitroStatus.textContent = t('hudNitroBoosting');
-      this.nitroStatus.classList.add('ready');
+      nTxt = t('hudNitroBoosting');
+      nCls = 'ready';
     } else if (nPct >= 82) {
-      this.nitroStatus.textContent = t('hudNitroSuperReady');
-      this.nitroStatus.classList.add('super');
+      nTxt = t('hudNitroSuperReady');
+      nCls = 'super';
     } else if (nPct >= 14) {
-      this.nitroStatus.textContent = t('hudNitroReady');
-      this.nitroStatus.classList.add('ready');
+      nTxt = t('hudNitroReady');
+      nCls = 'ready';
     } else {
-      this.nitroStatus.textContent = t('hudNitroCharge');
+      nTxt = t('hudNitroCharge');
+    }
+    if (nCls !== this.lastNitroStatusCls) {
+      if (this.lastNitroStatusCls) this.nitroStatus.classList.remove(this.lastNitroStatusCls);
+      if (nCls) this.nitroStatus.classList.add(nCls);
+      this.lastNitroStatusCls = nCls;
+    }
+    if (nTxt !== this.lastNitroStatusText) {
+      this.lastNitroStatusText = nTxt;
+      this.nitroStatus.textContent = nTxt;
     }
 
     // Live Drift Charge HUD
     if (telemetry.isDrifting) {
-      this.driftHud.classList.remove('hidden');
+      if (!this.lastDriftVisible) {
+        this.lastDriftVisible = true;
+        this.driftHud.classList.remove('hidden');
+      }
       const bankTag =
         telemetry.bankAngleDeg >= 12 ? t('hudBankTag', { deg: telemetry.bankAngleDeg }) : '';
       const angleTag = telemetry.driftAngleDeg >= 10 ? ` ${telemetry.driftAngleDeg}°` : '';
-      this.driftMeters.textContent = `${telemetry.driftDistance}m${bankTag}`;
-      this.driftFill.style.width = `${Math.round(telemetry.driftChargeNorm * 100)}%`;
+      const metersTxt = `${telemetry.driftDistance}m${bankTag}`;
+      if (metersTxt !== this.lastDriftMeters) {
+        this.lastDriftMeters = metersTxt;
+        this.driftMeters.textContent = metersTxt;
+      }
+      const driftW = `${Math.round(telemetry.driftChargeNorm * 100)}%`;
+      if (driftW !== this.lastDriftWidth) {
+        this.lastDriftWidth = driftW;
+        this.driftFill.style.width = driftW;
+      }
 
-      const labels = [
-        t('hudDriftTier0'),
-        t('hudDriftTier1'),
-        t('hudDriftTier2'),
-        t('hudDriftTier3'),
-      ];
-      const cols = ['#7dd3fc', '#00f2ff', '#ffb800', '#ff2aff'];
-      this.driftLabel.textContent = `${labels[telemetry.driftTier]}${angleTag}`;
-      this.driftLabel.style.color = cols[telemetry.driftTier];
-      this.driftFill.style.background = cols[telemetry.driftTier];
-      this.driftFill.style.boxShadow = `0 0 14px ${cols[telemetry.driftTier]}`;
-    } else {
+      const tier = telemetry.driftTier;
+      const tierLabel =
+        tier === 3
+          ? t('hudDriftTier3')
+          : tier === 2
+            ? t('hudDriftTier2')
+            : tier === 1
+              ? t('hudDriftTier1')
+              : t('hudDriftTier0');
+      const driftLbl = `${tierLabel}${angleTag}`;
+      if (driftLbl !== this.lastDriftLabel) {
+        this.lastDriftLabel = driftLbl;
+        this.driftLabel.textContent = driftLbl;
+      }
+      if (tier !== this.lastDriftTier) {
+        this.lastDriftTier = tier;
+        const col = tier === 3 ? '#ff2aff' : tier === 2 ? '#ffb800' : tier === 1 ? '#00f2ff' : '#7dd3fc';
+        this.driftLabel.style.color = col;
+        this.driftFill.style.background = col;
+        this.driftFill.style.boxShadow = `0 0 14px ${col}`;
+      }
+    } else if (this.lastDriftVisible) {
+      this.lastDriftVisible = false;
       this.driftHud.classList.add('hidden');
     }
 
@@ -433,30 +525,60 @@ export class HUD {
     const uc = telemetry.upcomingCorner;
     if (uc && !telemetry.isWrongWay && telemetry.speedKmh > 90) {
       const urgentMeters = Math.max(75, Math.round((telemetry.speedKmh / 3.6) * 1.35));
-      this.cornerCalloutEl.classList.remove('hidden');
-      this.cornerCalloutEl.classList.toggle('hairpin', uc.isHairpin);
-      this.cornerCalloutEl.classList.toggle('urgent', uc.distanceMeters <= urgentMeters);
-      this.cornerArrowEl.textContent = uc.isHairpin
+      const isUrgent = uc.distanceMeters <= urgentMeters;
+      if (!this.lastCornerVisible) {
+        this.lastCornerVisible = true;
+        this.cornerCalloutEl.classList.remove('hidden');
+      }
+      if (uc.isHairpin !== this.lastCornerHairpin) {
+        this.lastCornerHairpin = uc.isHairpin;
+        this.cornerCalloutEl.classList.toggle('hairpin', uc.isHairpin);
+      }
+      if (isUrgent !== this.lastCornerUrgent) {
+        this.lastCornerUrgent = isUrgent;
+        this.cornerCalloutEl.classList.toggle('urgent', isUrgent);
+      }
+      const arrow = uc.isHairpin
         ? uc.direction > 0
           ? '↷'
           : '↶'
         : uc.direction > 0
           ? '↱'
           : '↰';
+      if (arrow !== this.lastCornerArrow) {
+        this.lastCornerArrow = arrow;
+        this.cornerArrowEl.textContent = arrow;
+      }
       const dirTxt = uc.direction > 0 ? t('hudCornerRight') : t('hudCornerLeft');
       const bankTxt = uc.bankDeg >= 18 ? t('hudBankTag', { deg: uc.bankDeg }) : '';
-      this.cornerTypeEl.textContent = uc.isHairpin
+      const typeTxt = uc.isHairpin
         ? t('hudCornerHairpin', { dir: dirTxt, bank: bankTxt })
         : t('hudCornerTurn', { dir: dirTxt, bank: bankTxt });
-      this.cornerDistEl.textContent = t('hudCornerDist', { m: uc.distanceMeters });
-    } else {
+      if (typeTxt !== this.lastCornerType) {
+        this.lastCornerType = typeTxt;
+        this.cornerTypeEl.textContent = typeTxt;
+      }
+      const distTxt = t('hudCornerDist', { m: uc.distanceMeters });
+      if (distTxt !== this.lastCornerDist) {
+        this.lastCornerDist = distTxt;
+        this.cornerDistEl.textContent = distTxt;
+      }
+    } else if (this.lastCornerVisible) {
+      this.lastCornerVisible = false;
       this.cornerCalloutEl.classList.add('hidden');
     }
 
-    this.wrongWayEl.classList.toggle('hidden', !telemetry.isWrongWay);
+    if (telemetry.isWrongWay !== this.lastWrongWay) {
+      this.lastWrongWay = telemetry.isWrongWay;
+      this.wrongWayEl.classList.toggle('hidden', !telemetry.isWrongWay);
+    }
     const suppressSlip =
       document.body.classList.contains('touch-mode') && this.calloutStack.children.length > 0;
-    this.slipstreamEl.classList.toggle('hidden', !telemetry.isSlipstreaming || suppressSlip);
+    const showSlip = telemetry.isSlipstreaming && !suppressSlip;
+    if (showSlip !== this.lastSlipstream) {
+      this.lastSlipstream = showSlip;
+      this.slipstreamEl.classList.toggle('hidden', !showSlip);
+    }
 
     this.drawMinimap(racers, spline);
   }

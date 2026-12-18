@@ -60,6 +60,9 @@ export class TouchControls {
   private readonly tiltBtn = document.getElementById('btn-hud-tilt')!;
   private readonly fullscreenBtn = document.getElementById('btn-hud-fullscreen')!;
   private readonly hudRightTools = document.querySelector<HTMLElement>('.hud-right-tools');
+  private readonly gasMainEl = document.querySelector<HTMLElement>('#btn-touch-gas .tbtn-main');
+  private readonly nitroMainEl = document.querySelector<HTMLElement>('#btn-touch-nitro .tbtn-main');
+  private readonly nitroSubEl = document.querySelector<HTMLElement>('#btn-touch-nitro .tbtn-sub');
 
   public enabled = false;
   public steerMode: SteerMode = 'joystick';
@@ -96,6 +99,13 @@ export class TouchControls {
   private nitroTapLatched = false;
   private lastIsCountdown = false;
   private lastNitroLocked = false;
+  private lastShowGas: boolean | null = null;
+  private lastGasLabel = '';
+  private lastGasRevPulse = false;
+  private lastNitroMainLabel = '';
+  private lastNitroSubLabel = '';
+  private lastNitroVisualKey = '';
+  private lastDriftBtnTier = 0;
 
   // Pointer slide maps for zero-lift thumb transitions (left steer pad & right action arc)
   private readonly steerPointerMap = new Map<string, SteerButtonKey>();
@@ -234,6 +244,9 @@ export class TouchControls {
     i18n.subscribe(() => {
       this.syncAutoGasUI();
       this.syncTiltUI();
+      this.lastGasLabel = '';
+      this.lastNitroMainLabel = '';
+      this.lastNitroSubLabel = '';
     });
   }
 
@@ -1263,29 +1276,62 @@ export class TouchControls {
     // In Auto-Gas mode, countdown revving is merged directly onto the NITRO button (zero thumb travel on GO!).
     // Separate GAS pedal only appears when Manual Gas mode is active.
     const showGas = !this.autoThrottle;
-    this.gasBtn.classList.toggle('hidden', !showGas);
-    const gasLabel = this.gasBtn.querySelector('.tbtn-main');
-    if (gasLabel) {
-      gasLabel.textContent = isCountdown ? t('touchRevMain') : t('touchGasMain');
+    if (showGas !== this.lastShowGas) {
+      this.lastShowGas = showGas;
+      this.gasBtn.classList.toggle('hidden', !showGas);
     }
-    this.gasBtn.classList.toggle('rev-pulse', isCountdown && showGas);
-
-    const nMain = this.nitroBtn.querySelector('.tbtn-main');
-    const nSub = this.nitroBtn.querySelector('.tbtn-sub');
+    if (this.gasMainEl) {
+      const nextGasLabel = isCountdown ? t('touchRevMain') : t('touchGasMain');
+      if (nextGasLabel !== this.lastGasLabel) {
+        this.lastGasLabel = nextGasLabel;
+        this.gasMainEl.textContent = nextGasLabel;
+      }
+    }
+    const nextGasPulse = isCountdown && showGas;
+    if (nextGasPulse !== this.lastGasRevPulse) {
+      this.lastGasRevPulse = nextGasPulse;
+      this.gasBtn.classList.toggle('rev-pulse', nextGasPulse);
+    }
 
     if (isCountdown) {
       this.nitroTapLatched = false;
-      this.nitroBtn.classList.remove('locked', 'ready', 'super', 'latched');
-      this.nitroBtn.classList.add('rev-pulse');
-      if (nMain) nMain.textContent = t('touchRevMain');
-      if (nSub) nSub.textContent = t('touchNitroRevSub');
+      if (this.lastNitroVisualKey !== 'countdown') {
+        this.lastNitroVisualKey = 'countdown';
+        this.nitroBtn.classList.remove('locked', 'ready', 'super', 'latched');
+        this.nitroBtn.classList.add('rev-pulse');
+      }
+      if (this.nitroMainEl) {
+        const revMain = t('touchRevMain');
+        if (revMain !== this.lastNitroMainLabel) {
+          this.lastNitroMainLabel = revMain;
+          this.nitroMainEl.textContent = revMain;
+        }
+      }
+      if (this.nitroSubEl) {
+        const revSub = t('touchNitroRevSub');
+        if (revSub !== this.lastNitroSubLabel) {
+          this.lastNitroSubLabel = revSub;
+          this.nitroSubEl.textContent = revSub;
+        }
+      }
       return;
     }
 
-    this.nitroBtn.classList.remove('rev-pulse');
-    if (nMain) nMain.textContent = t('touchNitroMain');
+    if (this.nitroMainEl) {
+      const nitroMain = t('touchNitroMain');
+      if (nitroMain !== this.lastNitroMainLabel) {
+        this.lastNitroMainLabel = nitroMain;
+        this.nitroMainEl.textContent = nitroMain;
+      }
+    }
 
-    if (!telemetry) return;
+    if (!telemetry) {
+      if (this.lastNitroVisualKey === 'countdown') {
+        this.lastNitroVisualKey = '';
+        this.nitroBtn.classList.remove('rev-pulse');
+      }
+      return;
+    }
 
     const locked = telemetry.nitroLockedByDrift;
     this.lastNitroLocked = locked;
@@ -1295,13 +1341,19 @@ export class TouchControls {
 
     const isInfZone = !locked && telemetry.inHyperZone;
     const superReady = !locked && (isInfZone || telemetry.isSuperNitro || telemetry.nitro >= 82);
-    const ready = !locked && telemetry.nitro >= 14;
-    this.nitroBtn.classList.toggle('locked', locked);
-    this.nitroBtn.classList.toggle('latched', this.nitroTapLatched && !locked);
-    this.nitroBtn.classList.toggle('ready', ready && !superReady && !this.nitroTapLatched);
-    this.nitroBtn.classList.toggle('super', superReady);
-    if (nSub) {
-      nSub.textContent = locked
+    const latched = this.nitroTapLatched && !locked;
+    const ready = !locked && telemetry.nitro >= 14 && !superReady && !latched;
+    const visualKey = `${locked ? 1 : 0}${latched ? 1 : 0}${ready ? 1 : 0}${superReady ? 1 : 0}`;
+    if (visualKey !== this.lastNitroVisualKey) {
+      this.lastNitroVisualKey = visualKey;
+      this.nitroBtn.classList.remove('rev-pulse');
+      this.nitroBtn.classList.toggle('locked', locked);
+      this.nitroBtn.classList.toggle('latched', latched);
+      this.nitroBtn.classList.toggle('ready', ready);
+      this.nitroBtn.classList.toggle('super', superReady);
+    }
+    if (this.nitroSubEl) {
+      const nextSub = locked
         ? t('touchNitroLocked')
         : this.nitroTapLatched
           ? t('touchNitroLatched')
@@ -1310,11 +1362,21 @@ export class TouchControls {
             : superReady
               ? t('touchNitroSuper')
               : `${Math.round(telemetry.nitro)}%`;
+      if (nextSub !== this.lastNitroSubLabel) {
+        this.lastNitroSubLabel = nextSub;
+        this.nitroSubEl.textContent = nextSub;
+      }
     }
 
-    this.driftBtn.classList.remove('tier-1', 'tier-2', 'tier-3');
-    if (telemetry.isDrifting && telemetry.driftTier > 0) {
-      this.driftBtn.classList.add(`tier-${telemetry.driftTier}`);
+    const nextDriftTier = telemetry.isDrifting && telemetry.driftTier > 0 ? telemetry.driftTier : 0;
+    if (nextDriftTier !== this.lastDriftBtnTier) {
+      if (this.lastDriftBtnTier > 0) {
+        this.driftBtn.classList.remove(`tier-${this.lastDriftBtnTier}`);
+      }
+      if (nextDriftTier > 0) {
+        this.driftBtn.classList.add(`tier-${nextDriftTier}`);
+      }
+      this.lastDriftBtnTier = nextDriftTier;
     }
   }
 }

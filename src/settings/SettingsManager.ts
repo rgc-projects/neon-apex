@@ -208,7 +208,7 @@ export function drawDistanceToFar(mode: DrawDistanceMode): number {
 }
 
 type SettingsChangeSection = 'graphics' | 'controls' | 'audio' | 'all';
-type SettingsListener = (settings: GameSettings, section: SettingsChangeSection) => void;
+type SettingsListener = (settings: GameSettings, section: SettingsChangeSection, transient?: boolean) => void;
 
 const VALID_STEER_MODES: readonly SteerMode[] = ['joystick', 'buttons', 'tilt'];
 const VALID_ASSIST_MODES: readonly SteeringAssistMode[] = ['standard', 'sport', 'manual'];
@@ -306,10 +306,12 @@ export class SettingsManager {
     }
   }
 
-  private emit(section: SettingsChangeSection): void {
-    this.save();
+  private emit(section: SettingsChangeSection, transient = false): void {
+    if (!transient) {
+      this.save();
+    }
     for (const cb of this.listeners) {
-      cb(this.data, section);
+      cb(this.data, section, transient);
     }
   }
 
@@ -343,9 +345,13 @@ export class SettingsManager {
     this.emit('graphics');
   }
 
-  public updateControls(patch: Partial<ControlSettings>): void {
+  public updateControls(patch: Partial<ControlSettings>, opts?: { transient?: boolean }): void {
     this.data.controls = normalizeControlSettings({ ...this.data.controls, ...patch }, this.data.controls);
-    this.emit('controls');
+    this.emit('controls', Boolean(opts?.transient));
+  }
+
+  public flushControls(): void {
+    this.emit('controls', false);
   }
 
   public setActiveHudLayout(id: HudLayoutId): void {

@@ -1082,6 +1082,11 @@ export function buildTrackMesh(spline: TrackSpline, options?: TrackBuildOptions)
       hyperZoneGroup.visible = visible;
     },
     dispose: () => {
+      group.traverse((obj) => {
+        if (obj instanceof THREE.InstancedMesh) {
+          obj.dispose();
+        }
+      });
       disposables.forEach((d) => d.dispose());
     },
   };

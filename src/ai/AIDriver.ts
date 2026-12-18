@@ -35,13 +35,13 @@ export class AIDriver {
     }
 
     const halfW = spline.halfWidth;
-    const fHere = spline.getFrameAtDistance(self.s + 6);
-    const fNear = spline.getFrameAtDistance(self.s + 22);
-    const fMid = spline.getFrameAtDistance(self.s + 48);
-    const fFar = spline.getFrameAtDistance(self.s + 86);
+    const curvHere = spline.getCurvatureAtDistance(self.s + 6);
+    const curvNear = spline.getCurvatureAtDistance(self.s + 22);
+    const curvMid = spline.getCurvatureAtDistance(self.s + 48);
+    const curvFar = spline.getCurvatureAtDistance(self.s + 86);
 
-    const avgCurv = (fHere.curvature * 1.1 + fNear.curvature * 1.4 + fMid.curvature * 1.2 + fFar.curvature * 0.6) / 4.3;
-    const peakCurv = Math.max(Math.abs(fHere.curvature), Math.abs(fNear.curvature), Math.abs(fMid.curvature));
+    const avgCurv = (curvHere * 1.1 + curvNear * 1.4 + curvMid * 1.2 + curvFar * 0.6) / 4.3;
+    const peakCurv = Math.max(Math.abs(curvHere), Math.abs(curvNear), Math.abs(curvMid));
 
     // 1. Optimal racing line (hug corner apex on tight 90° & 180° bends, cruise preferred line on straights)
     let targetD = this.dynamicLaneBias * (halfW - 3.6);
@@ -85,7 +85,7 @@ export class AIDriver {
 
     // 4. Compute desired heading offset to smoothly converge on targetD
     const lookaheadDist = clamp(self.speed * 0.38, 14, 36);
-    const desiredYaw = Math.atan2(targetD - self.d, lookaheadDist) + fHere.curvature * 11.5;
+    const desiredYaw = Math.atan2(targetD - self.d, lookaheadDist) + curvHere * 11.5;
     const yawError = desiredYaw - self.yawOffset;
 
     const steerDeadzone = 0.04;
@@ -100,7 +100,7 @@ export class AIDriver {
     const needsEntryBrake = false;
 
     // 6. Fair Nitro deployment across 4 difficulty tiers
-    const straightAhead = Math.abs(fNear.curvature) < 0.004 && Math.abs(fMid.curvature) < 0.004 && Math.abs(fFar.curvature) < 0.0045;
+    const straightAhead = Math.abs(curvNear) < 0.004 && Math.abs(curvMid) < 0.004 && Math.abs(curvFar) < 0.0045;
     const progressGap = self.totalProgress - player.totalProgress;
     let nitro = false;
     const maxLeadForNitro =
