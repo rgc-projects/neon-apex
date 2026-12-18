@@ -5,9 +5,19 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ---
 
-## [Unreleased] — v2.5.0 Staging (2026-12-16 ~ 2026-12-17 · up to `447573f`)
+## [2.5.0] — 2026-12-18 · Android 21 · Windows 2.5.0.0
 
-> Complete feature wave integrated on `main` and verified via TypeScript, 8 core test suites, 3-target `check:strip` (`taptap / android / web`, 0 `src/dev` leakage), and multi-viewport real-browser visual QA (`1600×900`, `915×412`, `390×844`). Stock vehicle handling (`src/config/cars.ts`, `src/vehicle/CarPhysics.ts`) remains 100% untouched.
+> Formal TapTap & multi-platform release (`Web / Android APK / Windows Desktop`), verified via TypeScript, 8 core test suites (84 PB combinations), 3-target `check:strip` (`taptap / android / web`, 0 `src/dev` leakage, `8.16 MB`), and multi-viewport real-browser visual QA (`1600×900`, `915×412`, `390×844`). Stock vehicle handling (`src/config/cars.ts`, `src/vehicle/CarPhysics.ts`) remains 100% untouched.
+
+### Added — 3 Brand-New Creative Circuits (11 → 14 Mother Tracks · 27 → 36 Playable Routes)
+- **🏜️ Solar Dune Mirage (`未来沙海 · 黄金金字塔`, `5.65 km`, `32°` Oasis Bowl)**: Sunlit futuristic desert speedway blasting straight through a translucent glass pyramid atrium with hovering energy capstone, twin mirror-pool jumps, turquoise oasis lake, sculpted palm groves, and hovering obelisks (plus Reverse & Pyramid Sector).
+- **🌸 Sakura Cloudline (`樱吹雪 · 云海盘山道`, `5.26 km`, `+124m` Mountain Climb)**: Winding 3-tier Japanese cherry-blossom mountain switchback pass ascending from 14m valley village to the 138m Cloud-Sea Five-Story Pagoda Summit overlooking distant snow-capped Mt. Fuji, with multi-cluster sakura groves, drifting petals, and vermilion shrine Torii gates (plus Reverse & Hillclimb Sector).
+- **🎢 Apex Sky Coaster (`星穹过山车 · 360° 立体回环`, `5.36 km`, True 360° Vertical Loop)**: Neon sky-park roller-coaster speedway powered by opt-in rotation-minimizing parallel-transport (Bishop) spline frames & smooth inverted chase/hood camera follow — blast upside-down through a 146m 360° vertical loop, climb a 360° banked Sky Helix braced by a 145m central illuminated spire, and race past a 162m rotating neon Ferris wheel (plus Reverse & 360° Loop Sector).
+
+### Added — Unified 6-Slot Wardrobe Builds, 3-Tier Nitro & Performance Hardening (`d908645` → `d45ecbc`)
+- **Unified 6-Slot Wardrobe & `B-` Share Codes**: Merged visual & performance builds into 6 always-editable vehicle slots (Slot #1 defaults to Stock and is editable), Lobby quick-switch frameless tray, single-tap Save workflow, and mobile touch tap/swipe precision fixes.
+- **3-Tier Nitro Intensity (`SettingsManager.ts`, `SettingsUI.ts`)**: Added Standard / Smooth / Gentle nitro speed-ramp tiers in Controls settings (defaulting to Standard so veteran feel is unchanged).
+- **Low-End Android Stability & Wave 1 + Wave 2 Zero-Loss Optimizations**: Fixed pre-race Rules toggle switches, hardened Mali-G57 WebGL context stability (`SettingsManager` probe context disposal, `SkidMarkSystem` `addUpdateRange`, `AudioEngine` BGM disconnect, main-loop `try/catch`), GPU `InstancedMesh` / Bloom disposal, streaming Track Atlas splines, bit-for-bit verified pre-allocated `TrackBuilder` TypedArrays, ghost frustum culling, and on-demand paused rendering.
 
 ### Added — AAA Showroom UI v3.0 → v5.0 (`1c549ce` → `447573f`)
 - **Zero-Jitter Global Navigation Shell (`src/ui/AppShellNav.ts`)**: Unified top bar across Lobby, Track Atlas, My Garage, Car Dealership, Customize Workshop, Achievements, and Settings, using a locked 3-column CSS Grid (`1fr auto 1fr`) so center nav tabs stay at **0 px horizontal shift** when switching between `NEON APEX` and `← 返回大厅`.

@@ -10,9 +10,9 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
     <Product>NEON APEX</Product>
     <Company>逐梦星空工作室</Company>
-    <FileVersion>2.4.0.0</FileVersion>
-    <AssemblyVersion>2.4.0.0</AssemblyVersion>
-    <Version>2.4.0.0</Version>
+    <FileVersion>2.5.0.0</FileVersion>
+    <AssemblyVersion>2.5.0.0</AssemblyVersion>
+    <Version>2.5.0.0</Version>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <PublishReadyToRun>false</PublishReadyToRun>
