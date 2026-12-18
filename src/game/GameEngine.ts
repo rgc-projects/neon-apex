@@ -147,6 +147,8 @@ export class GameEngine {
   private fpsWindowStart = performance.now();
 
   private state: GameState = 'MENU';
+  private pausedFromState: 'RACING' | 'COUNTDOWN' = 'RACING';
+  private shellNavigating = false;
   private selectedCarIndex = 0;
   private selectedTrackIndex = 0;
   private selectedRoute: RaceRouteDef = buildForwardCircuitRoute(TRACK_CONFIGS[0]);
@@ -630,7 +632,7 @@ export class GameEngine {
           this.appShell.setActivePage('dealership');
           this.showroomStage.setMode('bay');
           if (this.showcaseCar) this.showcaseCar.root.rotation.y = 0.35;
-        } else {
+        } else if (!this.shellNavigating) {
           if (!this.garageUI?.isOpen()) {
             this.appShell.setActivePage('lobby');
             if (!(import.meta.env.DEV && document.body.classList.contains('devlab-open'))) {
@@ -770,7 +772,7 @@ export class GameEngine {
           this.appShell.setActivePage('customize');
           this.showroomStage.setMode(this.garageBackdropPref);
           if (this.showcaseCar) this.showcaseCar.root.rotation.y = 0;
-        } else {
+        } else if (!this.shellNavigating) {
           if (!this.dealershipUI?.isOpen()) {
             this.appShell.setActivePage('lobby');
             if (!(import.meta.env.DEV && document.body.classList.contains('devlab-open'))) {
@@ -1942,37 +1944,45 @@ export class GameEngine {
   private navigateToShellPage(page: ShellPage): void {
     if (this.state !== 'MENU') return;
     this.audio.unlock();
-    if (page !== 'dealership' && this.dealershipUI?.isOpen()) {
-      this.dealershipUI.close(true);
-    }
-    if (page !== 'customize' && this.garageUI?.isOpen()) {
-      this.garageUI.close();
-    }
-    if (page === 'lobby') {
-      this.menuUI.setVisible(true);
-      this.menuUI.closeAllSubPages(false);
-      this.appShell.setActivePage('lobby');
-    } else if (page === 'tracks') {
-      this.menuUI.setVisible(true);
-      this.menuUI.openTrackAtlas();
-      this.appShell.setActivePage('tracks');
-    } else if (page === 'garage') {
-      this.menuUI.setVisible(true);
-      this.menuUI.openMyGarage();
-      this.appShell.setActivePage('garage');
-    } else if (page === 'achievements') {
-      this.menuUI.setVisible(true);
-      this.menuUI.openAchievements();
-      this.appShell.setActivePage('achievements');
-    } else if (page === 'dealership') {
-      this.menuUI.closeAllSubPages(false);
-      this.dealershipUI?.open();
-      this.appShell.setActivePage('dealership');
-    } else if (page === 'customize') {
-      this.menuUI.closeAllSubPages(false);
-      this.menuUI.setVisible(false);
-      this.garageUI?.open();
-      this.appShell.setActivePage('customize');
+    this.shellNavigating = true;
+    try {
+      if (page !== 'dealership' && this.dealershipUI?.isOpen()) {
+        this.dealershipUI.close(true);
+      }
+      if (page !== 'customize' && this.garageUI?.isOpen()) {
+        this.garageUI.close();
+      }
+      if (page !== 'dealership' && page !== 'customize' && !(import.meta.env.DEV && document.body.classList.contains('devlab-open'))) {
+        this.showroomStage.setMode('track');
+      }
+      if (page === 'lobby') {
+        this.menuUI.setVisible(true);
+        this.menuUI.closeAllSubPages(false);
+        this.appShell.setActivePage('lobby');
+      } else if (page === 'tracks') {
+        this.menuUI.setVisible(true);
+        this.menuUI.openTrackAtlas();
+        this.appShell.setActivePage('tracks');
+      } else if (page === 'garage') {
+        this.menuUI.setVisible(true);
+        this.menuUI.openMyGarage();
+        this.appShell.setActivePage('garage');
+      } else if (page === 'achievements') {
+        this.menuUI.setVisible(true);
+        this.menuUI.openAchievements();
+        this.appShell.setActivePage('achievements');
+      } else if (page === 'dealership') {
+        this.menuUI.closeAllSubPages(false);
+        this.dealershipUI?.open();
+        this.appShell.setActivePage('dealership');
+      } else if (page === 'customize') {
+        this.menuUI.closeAllSubPages(false);
+        this.menuUI.setVisible(false);
+        this.garageUI?.open();
+        this.appShell.setActivePage('customize');
+      }
+    } finally {
+      this.shellNavigating = false;
     }
   }
 
@@ -2368,14 +2378,15 @@ export class GameEngine {
   }
 
   private togglePause(): void {
-    if (this.state === 'RACING') {
+    if (this.state === 'RACING' || this.state === 'COUNTDOWN') {
+      this.pausedFromState = this.state;
       this.state = 'PAUSED';
       this.pauseOverlay.classList.remove('hidden');
       this.audio.setEngineActive(false, false);
     } else if (this.state === 'PAUSED') {
-      this.state = 'RACING';
+      this.state = this.pausedFromState;
       this.pauseOverlay.classList.add('hidden');
-      this.audio.setEngineActive(true, true);
+      this.audio.setEngineActive(true, this.pausedFromState === 'RACING');
     }
   }
 
@@ -2422,11 +2433,11 @@ export class GameEngine {
           }
         } else if (this.state === 'MENU') {
           this.menuUI.closeOpenModal();
-        } else if (this.state === 'RACING' || this.state === 'PAUSED') {
+        } else if (this.state === 'RACING' || this.state === 'COUNTDOWN' || this.state === 'PAUSED') {
           this.togglePause();
         }
       } else if (e.code === 'KeyP') {
-        if (this.state === 'RACING' || this.state === 'PAUSED') {
+        if (this.state === 'RACING' || this.state === 'COUNTDOWN' || this.state === 'PAUSED') {
           this.togglePause();
         }
       }

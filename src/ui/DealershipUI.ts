@@ -48,6 +48,8 @@ export class DealershipUI {
   private readonly filterRowEl: HTMLElement;
   private readonly specCardEl: HTMLElement;
   private readonly stripEl: HTMLElement;
+  private readonly toastEl: HTMLDivElement;
+  private toastTimer = 0;
 
   private openState = false;
   private activeFilter: DealerFilter = 'all';
@@ -77,6 +79,10 @@ export class DealershipUI {
     this.filterRowEl = this.root.querySelector('#dealer-filter-row')!;
     this.specCardEl = this.root.querySelector('#dealer-spec-card')!;
     this.stripEl = this.root.querySelector('#dealer-car-strip')!;
+    this.toastEl = document.createElement('div');
+    this.toastEl.className = 'menu-toast hidden';
+    this.toastEl.setAttribute('role', 'status');
+    this.root.appendChild(this.toastEl);
 
     currencyManager.subscribe(() => {
       if (this.openState) this.render();
@@ -93,6 +99,13 @@ export class DealershipUI {
     i18n.subscribe(() => {
       if (this.openState) this.render();
     });
+  }
+
+  public showToast(msg: string): void {
+    this.toastEl.textContent = msg;
+    this.toastEl.classList.remove('hidden');
+    clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => this.toastEl.classList.add('hidden'), 2600);
   }
 
   public isOpen(): boolean {
@@ -309,7 +322,9 @@ export class DealershipUI {
     });
     this.specCardEl.querySelector('#btn-dealer-buy')?.addEventListener('click', () => {
       if (!canAfford) {
-        this.callbacks.onNotify?.(t('shopLockedRaceMsg', { car: car.name, price: formatCredits(entry.price) }));
+        const msg = t('garageInsufficientCr', { need: formatCredits(entry.price - bal) });
+        this.showToast(msg);
+        this.callbacks.onNotify?.(msg);
         return;
       }
       this.callbacks.onRequestBuyCar(car.id as CarId);
