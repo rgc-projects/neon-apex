@@ -15,10 +15,10 @@ export const CAR_SHOP_CATALOG_VERSION = 2;
 
 export const CAR_SHOP_CATALOG: readonly CarShopEntry[] = [
   { carId: 'apex-v12', tier: 'A', price: 0, msrp: 280_000, freeStarter: true },
-  { carId: 'drift-k', tier: 'A', price: 180_000, msrp: 180_000, freeStarter: false },
-  { carId: 'phantom-x', tier: 'S1', price: 680_000, msrp: 680_000, freeStarter: false },
-  { carId: 'valkyrie-gt', tier: 'S1', price: 1_580_000, msrp: 1_580_000, freeStarter: false },
-  { carId: 'eclipse-evo', tier: 'S2', price: 1_980_000, msrp: 1_980_000, freeStarter: false },
+  { carId: 'drift-k', tier: 'A', price: 0, msrp: 180_000, freeStarter: true },
+  { carId: 'phantom-x', tier: 'S1', price: 0, msrp: 680_000, freeStarter: true },
+  { carId: 'valkyrie-gt', tier: 'S1', price: 0, msrp: 1_580_000, freeStarter: true },
+  { carId: 'eclipse-evo', tier: 'S2', price: 0, msrp: 1_980_000, freeStarter: true },
 ];
 
 const BY_ID: Record<CarId, CarShopEntry> = Object.fromEntries(

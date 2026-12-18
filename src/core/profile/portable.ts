@@ -1,5 +1,5 @@
 import { ALL_CAR_IDS, isValidCarId, type CarId } from '../../progression/VehicleVisualLoadout';
-import { getCarPrice } from '../../progression/CarShop';
+import { getCarPrice, getCarShopEntry } from '../../progression/CarShop';
 import { isValidAchievementId } from '../../progression/AchievementCatalog';
 import {
   HUD_CUSTOM_SLOT_IDS,
@@ -155,7 +155,7 @@ export function joinPortable(sources: Profile[]) {
       const [version, cost] = pair;
       const expected = getCarPrice(id);
       check(version === 2 && expected > 0 && cost === expected);
-      if (shop.veteranGrantV1 || free.has(id)) continue;
+      if (shop.veteranGrantV1 || free.has(id) || getCarShopEntry(id).freeStarter) continue;
       const old = shop.paidCars[id];
       if (!old || (version - old[0] || cost - old[1]) > 0) shop.paidCars[id] = [uint(version), uint(cost)];
     }

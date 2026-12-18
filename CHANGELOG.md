@@ -5,6 +5,12 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ---
 
+## [2.5.1] — 2026-12-18 · Android 22 · Windows 2.5.1.0
+
+- **全部 5 台首发超跑保持免费开放（`CarShop.ts`, `wallet.ts`, `portable.ts`, `i18n.ts`）**：新老玩家开局即享全部 5 台基础超跑（`APEX-V12 / PHANTOM-X / KATANA-RS / VALKYRIE-GT / ECLIPSE-EVO`）免费直选、直接改装与车行展厅「免费开放」标识，同时保留完整车行购车架构供后续新增付费超跑扩展。
+
+---
+
 ## [2.5.0] — 2026-12-18 · Android 21 · Windows 2.5.0.0
 
 > Formal TapTap & multi-platform release (`Web / Android APK / Windows Desktop`), verified via TypeScript, 8 core test suites (84 PB combinations), 3-target `check:strip` (`taptap / android / web`, 0 `src/dev` leakage, `8.16 MB`), and multi-viewport real-browser visual QA (`1600×900`, `915×412`, `390×844`). Stock vehicle handling (`src/config/cars.ts`, `src/vehicle/CarPhysics.ts`) remains 100% untouched.

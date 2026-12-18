@@ -10,7 +10,7 @@ import {
 } from '../../progression/CurrencyManager';
 import { createDefaultLoadout } from '../../progression/VehicleVisualLoadout';
 import { createDefaultMechanicalLoadout } from '../../progression/VehicleMechanicalLoadout';
-import { getCarPrice } from '../../progression/CarShop';
+import { getCarPrice, getCarShopEntry } from '../../progression/CarShop';
 import { totalAchievementCredits } from '../../progression/AchievementCatalog';
 import {
   check,
@@ -208,7 +208,7 @@ export function reconcile(
   if (shop) {
     const freeSet = new Set(shop.freeCars);
     for (const carId of carKeys(shop.paidCars)) {
-      if (shop.veteranGrantV1 || freeSet.has(carId)) continue;
+      if (shop.veteranGrantV1 || freeSet.has(carId) || getCarShopEntry(carId).freeStarter) continue;
       const pair = shop.paidCars[carId]!;
       tuple(pair, 2);
       const [version, cost] = pair;

@@ -31,13 +31,15 @@ class Memory {
   removeItem(k: string) { this.map.delete(k); }
 }
 
-// 1. Catalog exact Option B numbers & compact credit formatter
-assert.equal(CAR_SHOP_CATALOG.reduce((s, c) => s + c.price, 0), 4_420_000);
+// 1. Catalog free-open 5-car roster (MSRP preserved) & compact credit formatter
+assert.equal(CAR_SHOP_CATALOG.reduce((s, c) => s + c.price, 0), 0);
+assert.equal(CAR_SHOP_CATALOG.every((c) => c.freeStarter), true);
+assert.equal(CAR_SHOP_CATALOG.reduce((s, c) => s + c.msrp, 0), 4_700_000);
 assert.equal(getCarPrice('apex-v12'), 0);
-assert.equal(getCarPrice('drift-k'), 180_000);
-assert.equal(getCarPrice('phantom-x'), 680_000);
-assert.equal(getCarPrice('valkyrie-gt'), 1_580_000);
-assert.equal(getCarPrice('eclipse-evo'), 1_980_000);
+assert.equal(getCarPrice('drift-k'), 0);
+assert.equal(getCarPrice('phantom-x'), 0);
+assert.equal(getCarPrice('valkyrie-gt'), 0);
+assert.equal(getCarPrice('eclipse-evo'), 0);
 assert.equal(ACHIEVEMENTS.length, 18);
 assert.equal(ACHIEVEMENTS.reduce((s, a) => s + a.rewardCr, 0), 540_000);
 assert.equal(formatCreditsCompact(80_000, true), '80,000 CR');
@@ -102,14 +104,15 @@ assert.equal(repeatLic.milestoneBonus, 0);
 assert.equal(repeatLic.totalCr, Math.round((450 + 170 * 3.0) * 10));
 console.log('[PASS] Option B pricing, compact formatter & anti-inflation repeat caps');
 
-// 3. Fresh player car shop ownership, atomic purchase & NAP2 round-trip
+// 3. Fresh player owns all 5 base supercars for free + run achievements & NAP2 round-trip
 const mem = new Memory();
 const repo = new ProfileRepository(mem);
 repo.bind();
 assert.equal(currencyManager.getBalance(), 80_000);
-assert.equal(repo.isCarOwned('apex-v12'), true);
-assert.equal(repo.isCarOwned('drift-k'), false);
-assert.equal(repo.purchaseCar('drift-k').reason, 'insufficient');
+for (const carId of ALL_CAR_IDS) {
+  assert.equal(repo.isCarOwned(carId), true, `expected ${carId} free & owned`);
+}
+assert.equal(repo.purchaseCar('drift-k').reason, 'already_owned');
 
 // Earn credits via 4 races + achievements so player can buy KATANA-RS (180,000 CR)
 for (let i = 0; i < 4; i++) {
@@ -166,10 +169,9 @@ const balBeforeBuy = currencyManager.getBalance();
 assert.ok(balBeforeBuy >= 180_000, `expected >= 180k, got ${balBeforeBuy}`);
 const buyRes = repo.purchaseCar('drift-k');
 assert.equal(buyRes.ok, true);
-assert.equal(buyRes.cost, 180_000);
-assert.equal(repo.isCarOwned('drift-k'), true);
-assert.equal(currencyManager.getBalance(), balBeforeBuy - 180_000);
-assert.equal(repo.purchaseCar('drift-k').reason, 'already_owned');
+assert.equal(buyRes.cost, 0);
+assert.equal(buyRes.reason, 'already_owned');
+assert.equal(currencyManager.getBalance(), balBeforeBuy);
 
 // Reload & NAP2 round-trip preserve paidCars and achievements exactly
 const reloaded = new ProfileRepository(mem);

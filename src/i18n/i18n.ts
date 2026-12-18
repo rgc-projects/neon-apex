@@ -800,7 +800,7 @@ const ZH = {
 
   // Phase C: Car Shop & Achievements
   shopOwnedTag: '已入库',
-  shopStarterTag: '首发赠车',
+  shopStarterTag: '免费开放',
   shopBuyLaunch: '🔓 购入 {car} · {price}',
   shopBuyLaunchLocked: '🔒 购入 {car} · {price}',
   shopBuyLaunchSubReady: '余额充足 · 点击确认购入并解锁全部赛事与改装',
@@ -1680,7 +1680,7 @@ const EN: Record<I18nKey, string> = {
 
   // Phase C: Car Shop & Achievements
   shopOwnedTag: 'OWNED',
-  shopStarterTag: 'STARTER',
+  shopStarterTag: 'FREE',
   shopBuyLaunch: '🔓 BUY {car} · {price}',
   shopBuyLaunchLocked: '🔒 BUY {car} · {price}',
   shopBuyLaunchSubReady: 'Ready to buy · Unlocks official races & full customization',
