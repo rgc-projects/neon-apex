@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SteeringAssistMode } from '../settings/SettingsManager';
+import { NitroIntensityMode, SteeringAssistMode } from '../settings/SettingsManager';
 import { CarSpec, InputState, RacerHUDTelemetry, UpcomingCornerInfo } from '../types';
 import { SplineSample, TrackSpline } from '../track/TrackSpline';
 import { clamp, damp, lerp, signedTrackDelta, wrapDistance } from '../utils/math';
@@ -59,6 +59,15 @@ const ASSIST_PROFILES: Record<SteeringAssistMode, SteeringAssistProfile> = {
     releaseDecayRate: 2.2,
     counterCatchRate: 18.0,
   },
+};
+
+const NITRO_INTENSITY_PROFILES: Record<
+  NitroIntensityMode,
+  { maxScale: number; accelScale: number; drainScale: number; rampRate: number }
+> = {
+  standard: { maxScale: 1.0, accelScale: 1.0, drainScale: 1.0, rampRate: 0 },
+  smooth: { maxScale: 0.75, accelScale: 0.72, drainScale: 0.85, rampRate: 1.9 },
+  gentle: { maxScale: 0.55, accelScale: 0.52, drainScale: 0.72, rampRate: 1.4 },
 };
 
 export interface PhysicsEvents {
@@ -183,6 +192,8 @@ export class RacerPhysics {
 
   /** Independent speed assist for newcomers (default OFF to preserve classic handling) */
   public speedAssist = false;
+  /** Optional player-selectable nitro surge intensity (default 'standard' = 100% unchanged classic physics) */
+  public nitroIntensity: NitroIntensityMode = 'standard';
   /** When true, RaceProgress owns sector/license completion instead of circuit lap counting */
   public disableLapFinish = false;
   private nitroRamp = 0;
@@ -706,7 +717,8 @@ export class RacerPhysics {
         events?.onNitroStart?.(this.isSuperNitro);
       }
       this.isNitroActive = true;
-      const drainRate = (this.isSuperNitro ? 26 : 20) / this.spec.nitroCapacity;
+      const drainScale = this.isPlayer ? NITRO_INTENSITY_PROFILES[this.nitroIntensity].drainScale : 1.0;
+      const drainRate = ((this.isSuperNitro ? 26 : 20) * drainScale) / this.spec.nitroCapacity;
       this.nitro = Math.max(0, this.nitro - drainRate * dt);
       if (this.nitro <= 0.5) {
         this.isNitroActive = false;
@@ -730,10 +742,17 @@ export class RacerPhysics {
     }
 
     const useSpeedAssist = this.isPlayer && this.speedAssist;
+    const nitroProf = this.isPlayer ? NITRO_INTENSITY_PROFILES[this.nitroIntensity] : NITRO_INTENSITY_PROFILES.standard;
+    const useNitroRamp = useSpeedAssist || nitroProf.rampRate > 0;
+    const nitroRampRate = useSpeedAssist
+      ? nitroProf.rampRate > 0
+        ? Math.min(1.35, nitroProf.rampRate)
+        : 1.35
+      : nitroProf.rampRate;
     if (this.isNitroActive) {
-      this.nitroRamp = useSpeedAssist ? Math.min(1.0, this.nitroRamp + dt * 1.35) : 1.0;
+      this.nitroRamp = useNitroRamp ? Math.min(1.0, this.nitroRamp + dt * nitroRampRate) : 1.0;
     } else {
-      this.nitroRamp = useSpeedAssist ? Math.max(0.35, this.nitroRamp - dt * 2.5) : 1.0;
+      this.nitroRamp = useNitroRamp ? Math.max(0.35, this.nitroRamp - dt * 2.5) : 1.0;
     }
 
     let boostMaxAdd = 0;
@@ -750,11 +769,11 @@ export class RacerPhysics {
     }
 
     if (this.isNitroActive) {
-      const nMult = this.spec.nitroPower * (useSpeedAssist ? this.nitroRamp : 1.0);
+      const nMult = this.spec.nitroPower * (useNitroRamp ? this.nitroRamp : 1.0);
       // Manual Nitro stacks thrillingly on top of Overdrive (515–540 km/h slingshot & Hyper Straight runs!)
-      const nitroAdd = (this.isSuperNitro ? 28 : 18) * nMult;
+      const nitroAdd = (this.isSuperNitro ? 28 : 18) * nMult * nitroProf.maxScale;
       boostMaxAdd = Math.min(48, boostMaxAdd + nitroAdd * (this.overdriveStage === 2 ? 0.65 : this.overdriveStage === 1 ? 0.82 : 1.0));
-      boostAccelAdd += (this.isSuperNitro ? 54 : 36) * nMult;
+      boostAccelAdd += (this.isSuperNitro ? 54 : 36) * nMult * nitroProf.accelScale;
     }
     if (this.miniBoostTimer > 0) {
       boostMaxAdd = Math.max(boostMaxAdd, this.miniBoostPower);

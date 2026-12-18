@@ -136,6 +136,7 @@ export class GameEngine {
   private readonly webglReloadBtn = document.getElementById('btn-webgl-reload');
 
   private contextLost = false;
+  private lastLoopErrorAt = 0;
   private gpPrevPause = false;
   private gpPrevCam = false;
   private gpNotified = false;
@@ -417,10 +418,12 @@ export class GameEngine {
         if (this.playerRacer) {
           this.playerRacer.steeringAssist = s.controls.steeringAssist;
           this.playerRacer.speedAssist = Boolean(s.controls.speedAssist);
+          this.playerRacer.nitroIntensity = s.controls.nitroIntensity ?? 'standard';
           if (this.state === 'RACING' || this.state === 'COUNTDOWN' || this.state === 'PAUSED') {
             this.recordRunAssistUsage();
           }
         }
+        this.menuUI.setNitroIntensity(s.controls.nitroIntensity ?? 'standard');
         this.cameraController.setMode(s.controls.defaultCamera);
         this.hud.setCameraLabel(this.cameraController.mode);
         if (this.ghostVisual && !(s.controls.showGhost ?? true)) {
@@ -518,6 +521,10 @@ export class GameEngine {
       onToggleHyperNitro: () => {
         this.audio.unlock();
         return this.toggleHyperNitro();
+      },
+      onSelectNitroIntensity: (mode) => {
+        this.audio.unlock();
+        settingsManager.updateControls({ nitroIntensity: mode });
       },
       onOpenSettings: () => {
         this.audio.unlock();
@@ -812,6 +819,7 @@ export class GameEngine {
     this.menuUI.setDriftNitroEnabled(this.allowDriftNitro);
     this.menuUI.setOverdriveEnabled(this.enableStraightOverdrive);
     this.menuUI.setHyperNitroEnabled(this.enableHyperNitro);
+    this.menuUI.setNitroIntensity(settingsManager.settings.controls.nitroIntensity ?? 'standard');
     this.syncPauseDriftNitroLabel();
     this.syncPauseOverdriveLabel();
     this.syncPauseHyperNitroLabel();
@@ -2074,6 +2082,7 @@ export class GameEngine {
       racer.enableHyperNitro = this.enableHyperNitro;
       racer.steeringAssist = settingsManager.settings.controls.steeringAssist;
       racer.speedAssist = Boolean(settingsManager.settings.controls.speedAssist);
+      racer.nitroIntensity = settingsManager.settings.controls.nitroIntensity ?? 'standard';
       racer.disableLapFinish = true;
       const startT = !isHudPreview && import.meta.env.DEV ? clamp(this.practiceStartT ?? 0.03, 0, 0.995) : 0.02;
       const startS = startT * this.spline.totalLength;
@@ -2102,6 +2111,7 @@ export class GameEngine {
       racer.enableHyperNitro = this.enableHyperNitro;
       racer.steeringAssist = settingsManager.settings.controls.steeringAssist;
       racer.speedAssist = Boolean(settingsManager.settings.controls.speedAssist);
+      racer.nitroIntensity = settingsManager.settings.controls.nitroIntensity ?? 'standard';
       racer.disableLapFinish = true;
       const startS = route.startT * this.spline.totalLength;
       racer.placeAtDistance(this.spline, startS, 0);
@@ -2151,6 +2161,7 @@ export class GameEngine {
           racer.enableHyperNitro = this.enableHyperNitro;
           racer.steeringAssist = settingsManager.settings.controls.steeringAssist;
           racer.speedAssist = Boolean(settingsManager.settings.controls.speedAssist);
+          racer.nitroIntensity = settingsManager.settings.controls.nitroIntensity ?? 'standard';
           racer.disableLapFinish = false;
           racer.placeOnGrid(this.spline, gridIdx);
           this.racers.push(racer);
@@ -2662,44 +2673,51 @@ export class GameEngine {
     const rawDt = Math.min((now - this.lastTime) / 1000, 0.05);
     this.lastTime = now;
 
-    if (this.state === 'PAUSED') {
-      if (import.meta.env.DEV) this.labFrame?.(0, now);
+    try {
+      if (this.state === 'PAUSED') {
+        if (import.meta.env.DEV) this.labFrame?.(0, now);
+        this.renderScene();
+        this.recordFpsTick(now, performance.now() - frameStart, g.showFps);
+        return;
+      }
+
+      const simDt =
+        this.state === 'FINISH_SLOWMO'
+          ? rawDt * 0.28
+          : import.meta.env.DEV && this.freePracticeActive && this.state === 'RACING'
+            ? rawDt * (this.practiceTimeScale ?? 1)
+            : rawDt;
+      const worldDt = import.meta.env.DEV && this.state === 'MENU' && document.body.classList.contains('devlab-open')
+        ? simDt * Number(document.body.dataset.devlabTimescale ?? '1') : simDt;
+      this.elapsed += worldDt;
+
+      this.trackBuild?.update(worldDt, this.elapsed);
+
+      if (this.state === 'MENU') {
+        this.updateMenuState(rawDt);
+      } else if (this.state === 'COUNTDOWN') {
+        this.updateCountdownState(rawDt);
+      } else if (this.state === 'RACING' || this.state === 'FINISH_SLOWMO') {
+        this.updateRacingState(simDt, rawDt);
+      } else if (this.state === 'RESULTS') {
+        // Gentle finish camera orbit in background of results screen
+        if (this.playerRacer) {
+          this.cameraController.updateRace(rawDt * 0.4, this.playerRacer, true);
+        }
+        this.particles.update(rawDt * 0.3);
+        this.speedLines.update(rawDt, 0, false, false, false, false);
+      }
+
+      if (import.meta.env.DEV) this.labFrame?.(simDt, now);
+      this.sceneryBuild?.update(worldDt, this.elapsed, this.cameraController.camera.position);
       this.renderScene();
       this.recordFpsTick(now, performance.now() - frameStart, g.showFps);
-      return;
-    }
-
-    const simDt =
-      this.state === 'FINISH_SLOWMO'
-        ? rawDt * 0.28
-        : import.meta.env.DEV && this.freePracticeActive && this.state === 'RACING'
-          ? rawDt * (this.practiceTimeScale ?? 1)
-          : rawDt;
-    const worldDt = import.meta.env.DEV && this.state === 'MENU' && document.body.classList.contains('devlab-open')
-      ? simDt * Number(document.body.dataset.devlabTimescale ?? '1') : simDt;
-    this.elapsed += worldDt;
-
-    this.trackBuild?.update(worldDt, this.elapsed);
-
-    if (this.state === 'MENU') {
-      this.updateMenuState(rawDt);
-    } else if (this.state === 'COUNTDOWN') {
-      this.updateCountdownState(rawDt);
-    } else if (this.state === 'RACING' || this.state === 'FINISH_SLOWMO') {
-      this.updateRacingState(simDt, rawDt);
-    } else if (this.state === 'RESULTS') {
-      // Gentle finish camera orbit in background of results screen
-      if (this.playerRacer) {
-        this.cameraController.updateRace(rawDt * 0.4, this.playerRacer, true);
+    } catch (err) {
+      if (now - this.lastLoopErrorAt > 2000) {
+        this.lastLoopErrorAt = now;
+        console.error('[NEON APEX] Frame loop error recovered:', err);
       }
-      this.particles.update(rawDt * 0.3);
-      this.speedLines.update(rawDt, 0, false, false, false, false);
     }
-
-    if (import.meta.env.DEV) this.labFrame?.(simDt, now);
-    this.sceneryBuild?.update(worldDt, this.elapsed, this.cameraController.camera.position);
-    this.renderScene();
-    this.recordFpsTick(now, performance.now() - frameStart, g.showFps);
   };
 
   private recordFpsTick(now: number, workMs: number, showFps: boolean): void {

@@ -485,6 +485,11 @@ const ZH = {
   // v2.2.0 Speed Assist, Routes, Sectors, License & Cosmetics
   optSpeedAssist: '新手速度辅助',
   optSpeedAssistDesc: '开启后渐进释放氮气、柔性限幅叠加加速，并在急弯前适度稳速（不影响漂移手感）',
+  optNitroIntensity: '氮气强度',
+  optNitroIntensityDesc: '调节手动氮气的爆发速度（默认标准；柔和/轻柔更易控弯，不扣纯手控奖励）',
+  nitroStandard: '标准',
+  nitroSmooth: '柔和',
+  nitroGentle: '轻柔',
   catReverse: '🔄逆向',
   catSector: '⏱分段',
   catLicense: '🎓驾照',
@@ -1360,6 +1365,11 @@ const EN: Record<I18nKey, string> = {
   // v2.2.0 Speed Assist, Routes, Sectors, License & Cosmetics
   optSpeedAssist: 'Beginner Speed Assist',
   optSpeedAssistDesc: 'Ramps nitro smoothly, soft-caps stacked boosts, and gently eases speed into sharp bends',
+  optNitroIntensity: 'Nitro Intensity',
+  optNitroIntensityDesc: 'Adjust manual nitro surge speed (Standard default; Smooth/Gentle ease corner control with no reward penalty)',
+  nitroStandard: 'Standard',
+  nitroSmooth: 'Smooth',
+  nitroGentle: 'Gentle',
   catReverse: '🔄REV',
   catSector: '⏱SECT',
   catLicense: '🎓TEST',

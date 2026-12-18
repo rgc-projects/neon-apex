@@ -1018,6 +1018,10 @@ export class AudioEngine {
       bassG.gain.setValueAtTime(0.24, now);
       bassG.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
       bassOsc.connect(bassG).connect(this.musicFilter);
+      bassOsc.onended = () => {
+        bassOsc.disconnect();
+        bassG.disconnect();
+      };
       bassOsc.start(now);
       bassOsc.stop(now + 0.12);
 
@@ -1031,6 +1035,10 @@ export class AudioEngine {
         kG.gain.setValueAtTime(0.45, now);
         kG.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
         kick.connect(kG).connect(this.musicGain!);
+        kick.onended = () => {
+          kick.disconnect();
+          kG.disconnect();
+        };
         kick.start(now);
         kick.stop(now + 0.17);
       }
@@ -1047,6 +1055,11 @@ export class AudioEngine {
           snG.gain.setValueAtTime(0.22, now);
           snG.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
           sn.connect(snF).connect(snG).connect(this.musicFilter);
+          sn.onended = () => {
+            sn.disconnect();
+            snF.disconnect();
+            snG.disconnect();
+          };
           sn.start(now);
           sn.stop(now + 0.15);
         }
@@ -1063,6 +1076,11 @@ export class AudioEngine {
         hhG.gain.setValueAtTime(0.06, now);
         hhG.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
         hh.connect(hhF).connect(hhG).connect(this.musicFilter);
+        hh.onended = () => {
+          hh.disconnect();
+          hhF.disconnect();
+          hhG.disconnect();
+        };
         hh.start(now);
         hh.stop(now + 0.05);
       }
@@ -1078,6 +1096,10 @@ export class AudioEngine {
         lG.gain.setValueAtTime(vol, now);
         lG.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
         lead.connect(lG).connect(this.musicFilter);
+        lead.onended = () => {
+          lead.disconnect();
+          lG.disconnect();
+        };
         lead.start(now);
         lead.stop(now + 0.21);
       }
@@ -1093,6 +1115,10 @@ export class AudioEngine {
           pG.gain.setValueAtTime(0.05, now);
           pG.gain.exponentialRampToValueAtTime(0.001, now + 1.65);
           pad.connect(pG).connect(this.musicFilter);
+          pad.onended = () => {
+            pad.disconnect();
+            pG.disconnect();
+          };
           pad.start(now);
           pad.stop(now + 1.7);
         }

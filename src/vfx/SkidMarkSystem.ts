@@ -80,12 +80,25 @@ export class SkidMarkSystem {
     if (pL && pR) {
       const dist = pL.distanceTo(leftPos);
       if (dist > 0.55 && dist < 12) {
-        this.pushQuad(pL, leftPos, roadUp, 0.21, this._col);
-        this.pushQuad(pR, rightPos, roadUp, 0.21, this._col);
+        const start1 = this.pushQuad(pL, leftPos, roadUp, 0.21, this._col);
+        const start2 = this.pushQuad(pR, rightPos, roadUp, 0.21, this._col);
         pL.copy(leftPos);
         pR.copy(rightPos);
-        (this.geo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-        (this.geo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+        const posAttr = this.geo.attributes.position as THREE.BufferAttribute;
+        const colAttr = this.geo.attributes.color as THREE.BufferAttribute;
+        posAttr.clearUpdateRanges();
+        colAttr.clearUpdateRanges();
+        if (start2 === start1 + 12) {
+          posAttr.addUpdateRange(start1, 24);
+          colAttr.addUpdateRange(start1, 24);
+        } else {
+          posAttr.addUpdateRange(start1, 12);
+          posAttr.addUpdateRange(start2, 12);
+          colAttr.addUpdateRange(start1, 12);
+          colAttr.addUpdateRange(start2, 12);
+        }
+        posAttr.needsUpdate = true;
+        colAttr.needsUpdate = true;
       } else if (dist >= 12) {
         pL.copy(leftPos);
         pR.copy(rightPos);
@@ -102,7 +115,7 @@ export class SkidMarkSystem {
     up: THREE.Vector3,
     halfWidth: number,
     color: THREE.Color
-  ): void {
+  ): number {
     this._dir.subVectors(to, from).normalize();
     this._side.crossVectors(this._dir, up).normalize().multiplyScalar(halfWidth);
 
@@ -138,6 +151,7 @@ export class SkidMarkSystem {
       this.colors[base + v * 3 + 1] = color.g;
       this.colors[base + v * 3 + 2] = color.b;
     }
+    return base;
   }
 
   public clear(): void {

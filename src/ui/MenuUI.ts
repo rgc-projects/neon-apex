@@ -21,7 +21,7 @@ import { createDefaultMechanicalLoadout } from '../progression/VehicleMechanical
 import { computeCheckpointTs, computeRouteDistance } from '../race/RaceProgress';
 import { getAllRoutes, getTrackConfigById } from '../race/RaceRoute';
 import { recordsManager, trophyIcon } from '../records/RecordsManager';
-import { AIDifficulty, settingsManager } from '../settings/SettingsManager';
+import { AIDifficulty, NitroIntensityMode, settingsManager } from '../settings/SettingsManager';
 import { TrackSpline } from '../track/TrackSpline';
 import { RaceRouteDef, TrackConfig } from '../types';
 import { formatTime } from '../utils/math';
@@ -40,6 +40,7 @@ export interface MenuCallbacks {
   onToggleDriftNitro: () => boolean;
   onToggleOverdrive: () => boolean;
   onToggleHyperNitro: () => boolean;
+  onSelectNitroIntensity?: (mode: NitroIntensityMode) => void;
   onOpenSettings: () => void;
   onOpenGarage?: () => void;
   onOpenDealership?: (initialCarIndex?: number) => void;
@@ -118,6 +119,9 @@ export class MenuUI {
   private readonly overdriveStateEl = document.getElementById('overdrive-state')!;
   private readonly hyperNitroBtn = document.getElementById('btn-menu-hyper-nitro')!;
   private readonly hyperNitroStateEl = document.getElementById('hyper-nitro-state')!;
+  private readonly nitroIntensityBtns = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('#menu-nitro-intensity-seg .mods-nitro-btn')
+  );
   private readonly modsTriggerBtn = document.getElementById('btn-menu-mods');
   private readonly modsPopover = document.getElementById('race-mods-popover');
   private readonly modsCloseBtn = document.getElementById('btn-close-mods');
@@ -510,6 +514,17 @@ export class MenuUI {
     this.hyperNitroBtn.addEventListener('click', () => {
       const on = this.callbacks.onToggleHyperNitro();
       this.setHyperNitroEnabled(on);
+    });
+    this.nitroIntensityBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = (btn.dataset.nitroLevel as NitroIntensityMode | undefined) ?? 'standard';
+        this.setNitroIntensity(mode);
+        if (this.callbacks.onSelectNitroIntensity) {
+          this.callbacks.onSelectNitroIntensity(mode);
+        } else {
+          settingsManager.updateControls({ nitroIntensity: mode });
+        }
+      });
     });
     this.modsTriggerBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1317,7 +1332,7 @@ export class MenuUI {
 
   public setDriftNitroEnabled(enabled: boolean): void {
     this.currentDriftNitro = enabled;
-    this.driftNitroBtn.classList.toggle('on', enabled);
+    this.driftNitroBtn.classList.toggle('active', enabled);
     this.driftNitroBtn.setAttribute('aria-checked', String(enabled));
     this.driftNitroStateEl.textContent = enabled ? t('stateOn') : t('stateOff');
     this.syncModsTriggerBadge();
@@ -1326,7 +1341,7 @@ export class MenuUI {
 
   public setOverdriveEnabled(enabled: boolean): void {
     this.currentOverdrive = enabled;
-    this.overdriveBtn.classList.toggle('on', enabled);
+    this.overdriveBtn.classList.toggle('active', enabled);
     this.overdriveBtn.setAttribute('aria-checked', String(enabled));
     this.overdriveStateEl.textContent = enabled ? t('stateOn') : t('stateOff');
     this.syncModsTriggerBadge();
@@ -1335,11 +1350,19 @@ export class MenuUI {
 
   public setHyperNitroEnabled(enabled: boolean): void {
     this.currentHyperNitro = enabled;
-    this.hyperNitroBtn.classList.toggle('on', enabled);
+    this.hyperNitroBtn.classList.toggle('active', enabled);
     this.hyperNitroBtn.setAttribute('aria-checked', String(enabled));
     this.hyperNitroStateEl.textContent = enabled ? t('stateOn') : t('stateOff');
     this.syncModsTriggerBadge();
     if (this.routeMetas.length > 0) this.updateSelectionReadout();
+  }
+
+  public setNitroIntensity(mode: NitroIntensityMode): void {
+    this.nitroIntensityBtns.forEach((btn) => {
+      const active = (btn.dataset.nitroLevel ?? 'standard') === mode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
   }
 
   private renderCars(): void {

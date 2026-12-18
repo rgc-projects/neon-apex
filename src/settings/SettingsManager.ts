@@ -21,6 +21,7 @@ export type DrawDistanceMode = 'near' | 'medium' | 'far';
 export type FpsCap = 30 | 60 | 90 | 120 | 0;
 export type SteerMode = 'joystick' | 'buttons' | 'tilt';
 export type SteeringAssistMode = 'standard' | 'sport' | 'manual';
+export type NitroIntensityMode = 'standard' | 'smooth' | 'gentle';
 export type AIDifficulty = 'rookie' | 'pro' | 'expert' | 'apex';
 
 export interface GraphicsSettings {
@@ -39,6 +40,7 @@ export interface ControlSettings {
   steerMode: SteerMode;
   steeringAssist: SteeringAssistMode;
   speedAssist: boolean;
+  nitroIntensity: NitroIntensityMode;
   autoThrottle: boolean;
   steerSensitivity: number; // 0.7..1.4
   buttonScale: number;      // 0.8..1.25
@@ -94,9 +96,11 @@ export function detectRecommendedPreset(): Exclude<QualityPreset, 'custom'> {
       const renderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
       if (/Adreno\s*\(TM\)\s*(7[3-9]\d|8\d\d)|Apple\s+GPU|Immortalis|Xclipse|Mali-G7(1[0-9]|2\d)/i.test(renderer)) {
         gpuTier = 'high';
-      } else if (/Adreno\s*\(TM\)\s*([3-5]\d\d|61\d)|Mali-G5[127]|PowerVR|SwiftShader|llvmpipe/i.test(renderer)) {
+      } else if (/Adreno\s*\(TM\)\s*([3-5]\d\d|61\d)|Mali-G[35]\d|Mali-T\d+|PowerVR|SwiftShader|llvmpipe/i.test(renderer)) {
         gpuTier = 'low';
       }
+      // Immediately release the probe WebGL context so Android WebView never wastes a context slot
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
     }
   } catch {
     // Fallback to cores/memory heuristics
@@ -130,7 +134,7 @@ export function buildPresetGraphics(
       return {
         qualityPreset: 'medium',
         resolutionScale: 1.0,
-        fpsCap: mobile ? 0 : 60,
+        fpsCap: 60,
         antiAliasing: mobile ? 'off' : 'smaa',
         bloom: mobile ? 'off' : 'soft',
         particles: 'medium',
@@ -176,6 +180,7 @@ export function createDefaultSettings(): GameSettings {
       steerMode: isMobileDevice() ? 'buttons' : 'joystick',
       steeringAssist: 'standard',
       speedAssist: false,
+      nitroIntensity: 'standard',
       autoThrottle: true,
       steerSensitivity: 1.0,
       buttonScale: 1.0,
@@ -207,6 +212,7 @@ type SettingsListener = (settings: GameSettings, section: SettingsChangeSection)
 
 const VALID_STEER_MODES: readonly SteerMode[] = ['joystick', 'buttons', 'tilt'];
 const VALID_ASSIST_MODES: readonly SteeringAssistMode[] = ['standard', 'sport', 'manual'];
+const VALID_NITRO_INTENSITIES: readonly NitroIntensityMode[] = ['standard', 'smooth', 'gentle'];
 const VALID_AI_DIFFS: readonly AIDifficulty[] = ['rookie', 'pro', 'expert', 'apex'];
 const VALID_CAMS: readonly CameraMode[] = ['CHASE', 'HOOD'];
 
@@ -226,6 +232,9 @@ export function normalizeControlSettings(
       ? (src.steeringAssist as SteeringAssistMode)
       : fallback.steeringAssist,
     speedAssist: typeof src.speedAssist === 'boolean' ? src.speedAssist : fallback.speedAssist,
+    nitroIntensity: VALID_NITRO_INTENSITIES.includes(src.nitroIntensity as NitroIntensityMode)
+      ? (src.nitroIntensity as NitroIntensityMode)
+      : fallback.nitroIntensity,
     autoThrottle: typeof src.autoThrottle === 'boolean' ? src.autoThrottle : fallback.autoThrottle,
     steerSensitivity: clampNum(src.steerSensitivity, 0.7, 1.4, fallback.steerSensitivity),
     buttonScale: clampNum(src.buttonScale, 0.8, 1.25, fallback.buttonScale),

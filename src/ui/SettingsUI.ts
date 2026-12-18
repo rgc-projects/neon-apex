@@ -6,6 +6,7 @@ import {
   BloomMode,
   DrawDistanceMode,
   FpsCap,
+  NitroIntensityMode,
   ParticleQuality,
   QualityPreset,
   settingsManager,
@@ -466,6 +467,22 @@ export class SettingsUI {
 
         <div class="set-row">
           <div class="set-row-info">
+            <span class="set-row-title">${t('optNitroIntensity')}</span>
+            <span class="set-row-desc">${t('optNitroIntensityDesc')}</span>
+          </div>
+          ${this.segGroupHtml<NitroIntensityMode>(
+            'nitroIntensity',
+            [
+              { value: 'standard', label: t('nitroStandard') },
+              { value: 'smooth', label: t('nitroSmooth') },
+              { value: 'gentle', label: t('nitroGentle') },
+            ],
+            c.nitroIntensity ?? 'standard'
+          )}
+        </div>
+
+        <div class="set-row">
+          <div class="set-row-info">
             <span class="set-row-title">${t('optDefaultCam')}</span>
           </div>
           ${this.segGroupHtml<CameraMode>(
@@ -587,6 +604,7 @@ export class SettingsUI {
     this.bindSeg('aiDiff', (v) => settingsManager.updateControls({ aiDifficulty: v as AIDifficulty }));
     this.bindSeg('steerMode', (v) => settingsManager.updateControls({ steerMode: v as SteerMode }));
     this.bindSeg('steerAssist', (v) => settingsManager.updateControls({ steeringAssist: v as SteeringAssistMode }));
+    this.bindSeg('nitroIntensity', (v) => settingsManager.updateControls({ nitroIntensity: v as NitroIntensityMode }));
     this.bindSeg('cam', (v) => settingsManager.updateControls({ defaultCamera: v as CameraMode }));
 
     this.bodyEl.querySelector('#sw-speed-assist')?.addEventListener('click', () => {
