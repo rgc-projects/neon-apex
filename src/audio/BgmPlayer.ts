@@ -1,6 +1,32 @@
 import { clamp } from '../utils/math';
 
-export type BgmTrackId = 'lobby' | 'neon' | 'cruiser' | 'touge' | 'sakura';
+export type BgmTrackId =
+  | 'lobby'
+  | 'neon'
+  | 'cruiser'
+  | 'touge'
+  | 'sakura'
+  | 'dune'
+  | 'coaster'
+  | 'aurora';
+
+export interface BgmTrackMeta {
+  id: BgmTrackId;
+  file: string;
+  titleEn: string;
+  titleZh: string;
+}
+
+export const BGM_TRACK_LIST: readonly BgmTrackMeta[] = Object.freeze([
+  { id: 'lobby', file: './audio/bgm/bgm_lobby_synthwave.mp3', titleEn: 'Midnight Alloy', titleZh: '午夜合金 · 展厅' },
+  { id: 'neon', file: './audio/bgm/bgm_neon_cyber.mp3', titleEn: 'Redline Velocity', titleZh: '红线疾速 · 霓虹都市' },
+  { id: 'cruiser', file: './audio/bgm/bgm_midnight_cruiser.mp3', titleEn: 'Velocity Bay', titleZh: '疾风海湾 · 海岸公路' },
+  { id: 'touge', file: './audio/bgm/bgm_electric_stream.mp3', titleEn: 'Apex at Midnight', titleZh: '午夜弯心 · 极限山道' },
+  { id: 'sakura', file: './audio/bgm/bgm_blossom_mountain.mp3', titleEn: 'Petals in the Slipstream', titleZh: '尾流樱吹雪 · 云海花道' },
+  { id: 'dune', file: './audio/bgm/bgm_solar_dune.mp3', titleEn: 'Apex of the Canyon', titleZh: '沙海金字塔 · 炽热峡谷' },
+  { id: 'coaster', file: './audio/bgm/bgm_apex_coaster.mp3', titleEn: 'Zenith Highway', titleZh: '星穹天路 · 立体回环' },
+  { id: 'aurora', file: './audio/bgm/bgm_aurora_fjord.mp3', titleEn: 'Fjord at Midnight', titleZh: '极光峡湾 · 午夜狂飙' },
+]);
 
 export const BGM_TRACK_FILES: Readonly<Record<BgmTrackId, string>> = Object.freeze({
   lobby: './audio/bgm/bgm_lobby_synthwave.mp3',
@@ -8,13 +34,48 @@ export const BGM_TRACK_FILES: Readonly<Record<BgmTrackId, string>> = Object.free
   cruiser: './audio/bgm/bgm_midnight_cruiser.mp3',
   touge: './audio/bgm/bgm_electric_stream.mp3',
   sakura: './audio/bgm/bgm_blossom_mountain.mp3',
+  dune: './audio/bgm/bgm_solar_dune.mp3',
+  coaster: './audio/bgm/bgm_apex_coaster.mp3',
+  aurora: './audio/bgm/bgm_aurora_fjord.mp3',
 });
 
+const RACE_PLAYLIST: readonly BgmTrackId[] = Object.freeze([
+  'neon',
+  'cruiser',
+  'touge',
+  'sakura',
+  'dune',
+  'coaster',
+  'aurora',
+]);
+
+const ALL_PLAYLIST: readonly BgmTrackId[] = Object.freeze([
+  'lobby',
+  ...RACE_PLAYLIST,
+]);
+
+export function getBgmTrackMeta(trackId: BgmTrackId): BgmTrackMeta {
+  return BGM_TRACK_LIST.find((m) => m.id === trackId) ?? BGM_TRACK_LIST[0];
+}
+
+export function getNextBgmTrackId(current: BgmTrackId, raceOnly = false): BgmTrackId {
+  const list = raceOnly ? RACE_PLAYLIST : ALL_PLAYLIST;
+  const idx = list.indexOf(current);
+  return list[(idx + 1) % list.length];
+}
+
 /**
- * Maps each NEON APEX circuit/theme to its curated CC0 BGM track.
+ * Maps each NEON APEX circuit/theme to its dedicated custom Lyria soundtrack.
  */
 export function resolveRaceBgmTrack(trackId: string, theme?: string): BgmTrackId {
   if (trackId === 'sakura-cloudline' || theme === 'sakura') return 'sakura';
+  if (trackId === 'solar-dune' || trackId === 'redrock-canyon' || theme === 'dune' || theme === 'canyon') {
+    return 'dune';
+  }
+  if (trackId === 'apex-coaster' || theme === 'coaster') return 'coaster';
+  if (trackId === 'aurora-fjord' || trackId === 'isle-of-man' || theme === 'fjord' || theme === 'manx') {
+    return 'aurora';
+  }
   if (
     trackId === 'super-akina' ||
     trackId === 'akina-touge' ||
@@ -29,12 +90,8 @@ export function resolveRaceBgmTrack(trackId: string, theme?: string): BgmTrackId
     trackId === 'hyperion-bay' ||
     trackId === 'monaco-harbor' ||
     trackId === 'apex-island' ||
-    trackId === 'redrock-canyon' ||
-    trackId === 'isle-of-man' ||
     theme === 'bridge' ||
-    theme === 'island' ||
-    theme === 'canyon' ||
-    theme === 'manx'
+    theme === 'island'
   ) {
     return 'cruiser';
   }
@@ -48,9 +105,8 @@ interface BgmDeck {
 }
 
 /**
- * Lightweight hardware-decoded streaming BGM player with dual-deck crossfade.
- * Uses native HTMLAudioElement streaming (no ~60MB uncompressed PCM AudioBuffer RAM spikes)
- * and automatically notifies the caller to fall back to procedural synthwave if playback fails.
+ * Lightweight hardware-decoded streaming BGM player with dual-deck crossfade and
+ * Forza-style racing radio auto-advance on long circuits.
  */
 export class BgmPlayer {
   private readonly decks: [BgmDeck, BgmDeck] | null = null;
@@ -73,15 +129,15 @@ export class BgmPlayer {
       return;
     }
     try {
-      const a = this.createDeck();
-      const b = this.createDeck();
+      const a = this.createDeck(0);
+      const b = this.createDeck(1);
       this.decks = [a, b];
     } catch {
       this.failed = true;
     }
   }
 
-  private createDeck(): BgmDeck {
+  private createDeck(deckIndex: 0 | 1): BgmDeck {
     const el = new Audio();
     el.loop = true;
     el.preload = 'auto';
@@ -92,6 +148,14 @@ export class BgmPlayer {
       this.failed = true;
       this.stopAllDecks();
       this.onFallbackNeeded?.();
+    });
+    el.addEventListener('ended', () => {
+      if (this.failed || this.suspended || this.activeIdx !== deckIndex) return;
+      // On long endurance circuits, smoothly rotate through the racing soundtrack playlist!
+      if (this.racingMode) {
+        const next = getNextBgmTrackId(this.targetTrack, true);
+        this.setTrack(next);
+      }
     });
     return { el, trackId: null, weight: 0 };
   }
@@ -122,6 +186,12 @@ export class BgmPlayer {
     }
   }
 
+  public nextTrack(raceOnly = this.racingMode): BgmTrackId {
+    const next = getNextBgmTrackId(this.targetTrack, raceOnly);
+    this.setTrack(next);
+    return next;
+  }
+
   public setVolumes(master: number, music: number): void {
     this.masterVol = clamp(master, 0, 1);
     this.musicVol = clamp(music, 0, 1);
@@ -142,6 +212,12 @@ export class BgmPlayer {
   public setRacingMode(racing: boolean): void {
     if (this.racingMode === racing) return;
     this.racingMode = racing;
+    if (this.decks) {
+      // Loop in lobby/showroom; auto-advance to next race anthem when a track ends on long circuits
+      for (const d of this.decks) {
+        d.el.loop = !racing;
+      }
+    }
     this.syncDeckVolumes();
   }
 
@@ -172,7 +248,7 @@ export class BgmPlayer {
   private effectiveTargetVolume(): number {
     if (this.muted || this.suspended) return 0;
     // Calibrated for -15 LUFS normalized tracks so BGM feels rich without masking engine roar/SFX
-    const sceneScale = this.racingMode ? 0.62 : 0.46;
+    const sceneScale = this.racingMode ? 0.64 : 0.48;
     return clamp(this.masterVol * this.musicVol * sceneScale, 0, 1);
   }
 
@@ -200,8 +276,8 @@ export class BgmPlayer {
     const current = this.decks[this.activeIdx];
     const url = BGM_TRACK_FILES[this.targetTrack];
 
-    // Already loaded on active deck — just resume if paused
     if (current.trackId === this.targetTrack && current.el.src) {
+      current.el.loop = !this.racingMode;
       current.weight = 1;
       const other = this.decks[this.activeIdx === 0 ? 1 : 0];
       if (!crossfade) {
@@ -220,6 +296,7 @@ export class BgmPlayer {
     const prev = this.decks[nextIdx === 0 ? 1 : 0];
 
     next.trackId = this.targetTrack;
+    next.el.loop = !this.racingMode;
     next.el.src = url;
     next.el.currentTime = 0;
     this.activeIdx = nextIdx;
@@ -270,7 +347,6 @@ export class BgmPlayer {
       if (p && typeof p.catch === 'function') {
         p.catch((err: unknown) => {
           const name = (err as { name?: string } | null)?.name;
-          // NotAllowedError just means browser wants another gesture; AbortError happens on quick track switch
           if (name === 'NotAllowedError' || name === 'AbortError') return;
           if (!this.failed) {
             this.failed = true;

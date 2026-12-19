@@ -27,6 +27,8 @@ export interface SettingsUICallbacks {
   getTouchEnabled: () => boolean;
   onMuteToggle: (muted: boolean) => void;
   getMuted: () => boolean;
+  getBgmTrackTitle?: () => string;
+  onNextBgmTrack?: () => string;
   onOpenHudLayoutEditor?: (slot?: HudLayoutId) => void;
   onOpenControlsGuide?: () => void;
   onToggleFullscreen?: () => void;
@@ -762,8 +764,25 @@ export class SettingsUI {
           </div>
           <input id="sl-music" class="set-range" type="range" min="0" max="100" step="5" value="${Math.round(a.musicVolume * 100)}" />
         </div>
+
+        ${this.callbacks.onNextBgmTrack ? `
+        <div class="set-row set-row-inline">
+          <div class="set-row-info">
+            <span class="set-row-title">${i18n.lang === 'en' ? 'Soundtrack Radio' : '原声电台'}</span>
+            <span class="set-row-desc" id="val-bgm-track">${this.callbacks.getBgmTrackTitle?.() ?? ''}</span>
+          </div>
+          <button id="btn-next-bgm" class="set-auto-btn" type="button">${i18n.lang === 'en' ? 'Next Track ⏭' : '下一首 ⏭'}</button>
+        </div>
+        ` : ''}
       </div>
     `;
+
+    this.bodyEl.querySelector('#btn-next-bgm')?.addEventListener('click', () => {
+      this.callbacks.onAnyInteract?.();
+      const nextTitle = this.callbacks.onNextBgmTrack?.();
+      const lbl = this.bodyEl.querySelector('#val-bgm-track');
+      if (lbl && nextTitle) lbl.textContent = nextTitle;
+    });
 
     this.bodyEl.querySelector('#sw-mute-all')?.addEventListener('click', () => {
       this.callbacks.onAnyInteract?.();

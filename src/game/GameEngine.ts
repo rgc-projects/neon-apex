@@ -50,7 +50,7 @@ import { AIDriver } from '../ai/AIDriver';
 import { buildMatchedAIGrid } from '../ai/AILoadoutMatcher';
 import { CameraController } from '../camera/CameraController';
 import { AudioEngine } from '../audio/AudioEngine';
-import { resolveRaceBgmTrack } from '../audio/BgmPlayer';
+import { getBgmTrackMeta, resolveRaceBgmTrack } from '../audio/BgmPlayer';
 import { HUD } from '../ui/HUD';
 import { AppShellNav, type ShellPage } from '../ui/AppShellNav';
 import { DealershipUI } from '../ui/DealershipUI';
@@ -470,6 +470,16 @@ export class GameEngine {
         this.menuUI.setMuted(muted);
       },
       getMuted: () => this.audio.muted,
+      getBgmTrackTitle: () => {
+        const m = getBgmTrackMeta(this.audio.getBgmTrack());
+        return i18n.lang === 'en' ? m.titleEn : m.titleZh;
+      },
+      onNextBgmTrack: () => {
+        const nextId = this.audio.nextBgmTrack(this.state !== 'MENU');
+        const m = getBgmTrackMeta(nextId);
+        this.syncPauseBgmLabel();
+        return i18n.lang === 'en' ? m.titleEn : m.titleZh;
+      },
       onOpenHudLayoutEditor: (slot) => {
         this.hudLayoutEditor.open(slot);
       },
@@ -515,6 +525,7 @@ export class GameEngine {
       this.syncPauseDriftNitroLabel();
       this.syncPauseOverdriveLabel();
       this.syncPauseHyperNitroLabel();
+      this.syncPauseBgmLabel();
     });
 
     // Wire Persistent Global Navigation Shell
@@ -949,6 +960,11 @@ export class GameEngine {
     this.pauseSettingsBtn.addEventListener('click', () => {
       this.audio.unlock();
       this.settingsUI.open('graphics');
+    });
+    document.getElementById('btn-pause-bgm')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.audio.nextBgmTrack(true);
+      this.syncPauseBgmLabel();
     });
     this.pauseDriftNitroBtn.addEventListener('click', () => {
       this.audio.unlock();
@@ -2559,6 +2575,13 @@ export class GameEngine {
     this.hud.pushCallout(t('msgTrackReset'), 'cyan');
   }
 
+  private syncPauseBgmLabel(): void {
+    const btn = document.getElementById('btn-pause-bgm');
+    if (!btn) return;
+    const m = getBgmTrackMeta(this.audio.getBgmTrack());
+    btn.textContent = i18n.lang === 'en' ? `♪ Radio: ${m.titleEn} ⏭` : `♪ 电台：${m.titleZh} ⏭`;
+  }
+
   private togglePause(): void {
     if (this.state === 'RACING' || this.state === 'COUNTDOWN') {
       this.resetDrivingInputs();
@@ -2566,6 +2589,7 @@ export class GameEngine {
       this.state = 'PAUSED';
       this.pauseRenderDirty = true;
       this.pauseOverlay.classList.remove('hidden');
+      this.syncPauseBgmLabel();
       this.audio.setEngineActive(false, false);
     } else if (this.state === 'PAUSED') {
       this.resetDrivingInputs();

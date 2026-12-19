@@ -5,6 +5,9 @@ node_modules/
 dist/
 releases/
 
+# Raw master audio sources (encoded web/mobile MP3s live in public/audio/bgm/)
+music/
+
 # Windows .NET Desktop launcher build artifacts (keep desktop/ source & app.ico tracked)
 desktop/bin/
 desktop/obj/

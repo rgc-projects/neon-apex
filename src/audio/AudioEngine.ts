@@ -107,6 +107,14 @@ export class AudioEngine {
     this.bgm.setTrack(trackId);
   }
 
+  public getBgmTrack(): BgmTrackId {
+    return this.bgm.getCurrentTrack();
+  }
+
+  public nextBgmTrack(raceOnly?: boolean): BgmTrackId {
+    return this.bgm.nextTrack(raceOnly);
+  }
+
   public setVolumes(master: number, sfx: number, music: number): void {
     this.masterVol = clamp(master, 0, 1);
     this.sfxVol = clamp(sfx, 0, 1);

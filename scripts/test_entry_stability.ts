@@ -9,7 +9,7 @@ import {
 } from '../src/settings/SettingsManager';
 import { SkidMarkSystem } from '../src/vfx/SkidMarkSystem';
 import { SpeedLinesOverlay } from '../src/vfx/SpeedLinesOverlay';
-import { BGM_TRACK_FILES, BgmPlayer, resolveRaceBgmTrack } from '../src/audio/BgmPlayer';
+import { BGM_TRACK_FILES, BGM_TRACK_LIST, BgmPlayer, getNextBgmTrackId, resolveRaceBgmTrack } from '../src/audio/BgmPlayer';
 import { TRACK_CONFIGS } from '../src/config/tracks';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -389,19 +389,26 @@ function extractExpandedStream(geo: THREE.BufferGeometry): { pos: number[]; norm
   }
 }
 
-// 6. Curated CC0 BGM files exist on disk, every track maps cleanly, and headless fallback fires
+// 6. Custom 8-track Lyria soundtrack files exist on disk, every track maps cleanly, and headless fallback fires
 {
+  assert.equal(BGM_TRACK_LIST.length, 8, 'Expected 8 soundtrack tracks');
   for (const [id, rel] of Object.entries(BGM_TRACK_FILES)) {
     const abs = path.resolve(process.cwd(), 'public', rel.replace(/^\.\//, ''));
     assert.ok(fs.existsSync(abs), `Missing BGM asset for ${id}: ${abs}`);
-    assert.ok(fs.statSync(abs).size > 100_000, `BGM asset unexpectedly tiny for ${id}`);
+    assert.ok(fs.statSync(abs).size > 500_000, `BGM asset unexpectedly small for ${id}`);
   }
   assert.equal(resolveRaceBgmTrack('sakura-cloudline', 'sakura'), 'sakura');
+  assert.equal(resolveRaceBgmTrack('solar-dune', 'dune'), 'dune');
+  assert.equal(resolveRaceBgmTrack('redrock-canyon', 'canyon'), 'dune');
+  assert.equal(resolveRaceBgmTrack('apex-coaster', 'coaster'), 'coaster');
+  assert.equal(resolveRaceBgmTrack('aurora-fjord', 'fjord'), 'aurora');
+  assert.equal(resolveRaceBgmTrack('isle-of-man', 'manx'), 'aurora');
   assert.equal(resolveRaceBgmTrack('super-akina', 'akina'), 'touge');
   assert.equal(resolveRaceBgmTrack('nujiang-72', 'nujiang'), 'touge');
   assert.equal(resolveRaceBgmTrack('apex-island', 'island'), 'cruiser');
   assert.equal(resolveRaceBgmTrack('neo-tokyo', 'city'), 'neon');
-  assert.equal(resolveRaceBgmTrack('apex-coaster', 'coaster'), 'neon');
+  assert.equal(getNextBgmTrackId('aurora', true), 'neon', 'Racing playlist wraps cleanly');
+  assert.equal(getNextBgmTrackId('aurora', false), 'lobby', 'Full playlist wraps cleanly');
   for (const track of TRACK_CONFIGS) {
     const bgmId = resolveRaceBgmTrack(track.id, track.theme);
     assert.ok(BGM_TRACK_FILES[bgmId], `Unmapped BGM track for ${track.id}`);
