@@ -83,9 +83,9 @@ export class TouchControls {
   private readonly tiltBtn = document.getElementById('btn-hud-tilt')!;
   private readonly fullscreenBtn = document.getElementById('btn-hud-fullscreen')!;
   private readonly hudRightTools = document.querySelector<HTMLElement>('.hud-right-tools');
-  private readonly gasMainEl = document.querySelector<HTMLElement>('#btn-touch-gas .tbtn-main');
-  private readonly nitroMainEl = document.querySelector<HTMLElement>('#btn-touch-nitro .tbtn-main');
-  private readonly nitroSubEl = document.querySelector<HTMLElement>('#btn-touch-nitro .tbtn-sub');
+  private readonly gasMainEl = this.gasBtn?.querySelector<HTMLElement>('.tbtn-main') ?? null;
+  private readonly nitroMainEl = this.nitroBtn?.querySelector<HTMLElement>('.tbtn-main') ?? null;
+  private readonly nitroSubEl = this.nitroBtn?.querySelector<HTMLElement>('.tbtn-sub') ?? null;
 
   public enabled = false;
   public steerMode: SteerMode = 'joystick';

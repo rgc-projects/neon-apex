@@ -188,8 +188,31 @@ try {
   assert.equal((await sample()).steerAxis, -1);
   await send('End');
   neutral(await sample(), 'mirrored preview');
+
+  // Verify live Nitro & Gas touch button labels update cleanly (never stuck at static HTML "40%").
+  const labels = await page.evaluate(() => {
+    const sub = () => document.querySelector('#touch-nitro .tbtn-sub')?.textContent?.trim();
+    const nitroMain = () => document.querySelector('#touch-nitro .tbtn-main')?.textContent?.trim();
+    const gasMain = () => document.querySelector('#touch-gas .tbtn-main')?.textContent?.trim();
+    qa.controls.updateVisuals(null, true);
+    const cd = { nitroMain: nitroMain(), sub: sub(), gasMain: gasMain() };
+    qa.controls.updateVisuals({ nitro: 67.4, nitroLockedByDrift: false, inHyperZone: false, isSuperNitro: false, isDrifting: false, driftTier: 0 }, false);
+    const mid = { nitroMain: nitroMain(), sub: sub(), gasMain: gasMain() };
+    qa.controls.updateVisuals({ nitro: 100, nitroLockedByDrift: false, inHyperZone: false, isSuperNitro: true, isDrifting: false, driftTier: 0 }, false);
+    const sup = sub();
+    qa.controls.updateVisuals({ nitro: 50, nitroLockedByDrift: true, inHyperZone: false, isSuperNitro: false, isDrifting: true, driftTier: 2 }, false);
+    const locked = sub();
+    return { cd, mid, sup, locked };
+  });
+  assert.notEqual(labels.cd.sub, '40%', 'countdown should update nitro sub label');
+  assert.notEqual(labels.cd.nitroMain, labels.mid.nitroMain, 'countdown should switch nitro main label to rev');
+  assert.notEqual(labels.cd.gasMain, labels.mid.gasMain, 'countdown should switch gas main label to rev');
+  assert.equal(labels.mid.sub, '67%', 'mid nitro should display live rounded percentage');
+  assert.notEqual(labels.sup, '67%', 'super nitro should switch label');
+  assert.notEqual(labels.locked, '67%', 'drift-locked nitro should switch label');
+
   assert.deepEqual(errors, []);
-  console.log('[PASS] slides, cancel, nitro tap, blur, mode switch, ID reuse, three fingers and mirrored layout');
+  console.log('[PASS] slides, cancel, nitro tap, blur, mode switch, ID reuse, three fingers, mirrored layout and live nitro/gas labels');
 } finally {
   await browser?.close();
   await server.close();
