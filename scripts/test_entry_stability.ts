@@ -9,6 +9,10 @@ import {
 } from '../src/settings/SettingsManager';
 import { SkidMarkSystem } from '../src/vfx/SkidMarkSystem';
 import { SpeedLinesOverlay } from '../src/vfx/SpeedLinesOverlay';
+import { BGM_TRACK_FILES, BgmPlayer, resolveRaceBgmTrack } from '../src/audio/BgmPlayer';
+import { TRACK_CONFIGS } from '../src/config/tracks';
+import fs from 'node:fs';
+import path from 'node:path';
 
 // 1. Hardware classification matrix — zero false positives on normal/desktop/iOS devices
 const normalFixtures = [
@@ -385,4 +389,29 @@ function extractExpandedStream(geo: THREE.BufferGeometry): { pos: number[]; norm
   }
 }
 
-console.log('[PASS] entry_stability: hardware matrix, v2.4.0 migration, indexed batch equivalence, skidmark wraparound flush & speedlines backing release passed!');
+// 6. Curated CC0 BGM files exist on disk, every track maps cleanly, and headless fallback fires
+{
+  for (const [id, rel] of Object.entries(BGM_TRACK_FILES)) {
+    const abs = path.resolve(process.cwd(), 'public', rel.replace(/^\.\//, ''));
+    assert.ok(fs.existsSync(abs), `Missing BGM asset for ${id}: ${abs}`);
+    assert.ok(fs.statSync(abs).size > 100_000, `BGM asset unexpectedly tiny for ${id}`);
+  }
+  assert.equal(resolveRaceBgmTrack('sakura-cloudline', 'sakura'), 'sakura');
+  assert.equal(resolveRaceBgmTrack('super-akina', 'akina'), 'touge');
+  assert.equal(resolveRaceBgmTrack('nujiang-72', 'nujiang'), 'touge');
+  assert.equal(resolveRaceBgmTrack('apex-island', 'island'), 'cruiser');
+  assert.equal(resolveRaceBgmTrack('neo-tokyo', 'city'), 'neon');
+  assert.equal(resolveRaceBgmTrack('apex-coaster', 'coaster'), 'neon');
+  for (const track of TRACK_CONFIGS) {
+    const bgmId = resolveRaceBgmTrack(track.id, track.theme);
+    assert.ok(BGM_TRACK_FILES[bgmId], `Unmapped BGM track for ${track.id}`);
+  }
+  let fellBack = false;
+  const headlessBgm = new BgmPlayer(() => { fellBack = true; });
+  assert.equal(headlessBgm.isActive(), false);
+  headlessBgm.unlock();
+  assert.equal(fellBack, true, 'Headless environment without Audio must trigger procedural fallback');
+  headlessBgm.dispose();
+}
+
+console.log('[PASS] entry_stability: hardware matrix, v2.4.0 migration, indexed batch equivalence, skidmark wraparound flush, speedlines backing release & CC0 BGM mapping passed!');

@@ -1,5 +1,6 @@
 import { CAR_SIGNATURES, CarAudioSignature } from '../config/carSignatures';
 import { clamp } from '../utils/math';
+import { BgmPlayer, type BgmTrackId } from './BgmPlayer';
 
 function createClassicCurve(): Float32Array<ArrayBuffer> {
   const curve = new Float32Array(new ArrayBuffer(256 * 4));
@@ -92,6 +93,7 @@ export class AudioEngine {
   private brownBuffer: AudioBuffer | null = null;
   private bgmTimer: number | null = null;
   private bgmStep = 0;
+  private readonly bgm = new BgmPlayer(() => this.startSynthwaveBGM());
 
   public muted = false;
   private masterVol = 0.75;
@@ -101,10 +103,15 @@ export class AudioEngine {
   private engineActive = false;
   private racingIntensity = 0;
 
+  public setBgmTrack(trackId: BgmTrackId): void {
+    this.bgm.setTrack(trackId);
+  }
+
   public setVolumes(master: number, sfx: number, music: number): void {
     this.masterVol = clamp(master, 0, 1);
     this.sfxVol = clamp(sfx, 0, 1);
     this.musicVol = clamp(music, 0, 1);
+    this.bgm.setVolumes(this.masterVol, this.musicVol);
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     if (this.masterGain) {
@@ -133,6 +140,7 @@ export class AudioEngine {
       if (this.ctx && this.ctx.state === 'suspended') {
         void this.ctx.resume();
       }
+      this.bgm.unlock();
       return;
     }
 
@@ -183,7 +191,14 @@ export class AudioEngine {
     this.setupContinuousEngine(ctx);
     this.setupContinuousTireScreech(ctx, buf);
     this.setupContinuousNitro(ctx, this.brownBuffer);
-    this.startSynthwaveBGM();
+
+    this.bgm.setVolumes(this.masterVol, this.musicVol);
+    this.bgm.setMuted(this.muted);
+    this.bgm.setRacingMode(this.racingIntensity > 0.5);
+    this.bgm.unlock();
+    if (!this.bgm.isActive()) {
+      this.startSynthwaveBGM();
+    }
 
     this.initialized = true;
   }
@@ -387,6 +402,7 @@ export class AudioEngine {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
+    this.bgm.setMuted(muted);
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(muted ? 0 : this.masterVol * 0.96, this.ctx.currentTime, 0.04);
     }
@@ -399,6 +415,7 @@ export class AudioEngine {
 
   /** Cleanly suspend AudioContext when tab/app moves to background to stop BGM & engine noise */
   public suspend(): void {
+    this.bgm.suspend();
     if (!this.initialized || !this.ctx) return;
     const now = this.ctx.currentTime;
     this.engineGain?.gain.setTargetAtTime(0, now, 0.03);
@@ -417,6 +434,7 @@ export class AudioEngine {
   /** Resume AudioContext when returning to foreground */
   public resumeIfAllowed(): void {
     if (this.adActive || !this.initialized || !this.ctx) return;
+    this.bgm.resume();
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
     }
@@ -425,6 +443,7 @@ export class AudioEngine {
   public setEngineActive(active: boolean, racingMode: boolean): void {
     this.engineActive = active;
     this.racingIntensity = racingMode ? 1 : 0;
+    this.bgm.setRacingMode(racingMode);
     if (this.musicFilter && this.ctx) {
       this.musicFilter.frequency.setTargetAtTime(racingMode ? 5200 : 1900, this.ctx.currentTime, 0.3);
     }
@@ -1152,6 +1171,7 @@ export class AudioEngine {
   }
 
   public dispose(): void {
+    this.bgm.dispose();
     if (this.bgmTimer !== null) {
       clearInterval(this.bgmTimer);
       this.bgmTimer = null;

@@ -50,6 +50,7 @@ import { AIDriver } from '../ai/AIDriver';
 import { buildMatchedAIGrid } from '../ai/AILoadoutMatcher';
 import { CameraController } from '../camera/CameraController';
 import { AudioEngine } from '../audio/AudioEngine';
+import { resolveRaceBgmTrack } from '../audio/BgmPlayer';
 import { HUD } from '../ui/HUD';
 import { AppShellNav, type ShellPage } from '../ui/AppShellNav';
 import { DealershipUI } from '../ui/DealershipUI';
@@ -416,6 +417,7 @@ export class GameEngine {
     // Build initial dynamic graphics pipeline & apply saved settings
     this.applyGraphicsSettings(settingsManager.settings.graphics, true);
     this.applyAudioSettings();
+    this.audio.setBgmTrack('lobby');
 
     this.touchControls = new TouchControls({
       onAnyInteract: () => this.audio.unlock(),
@@ -2091,6 +2093,7 @@ export class GameEngine {
     this.pauseOverlay.classList.add('hidden');
     this.resetDrivingInputs();
     this.audio.setEngineActive(false, false);
+    this.audio.setBgmTrack('lobby');
     if (import.meta.env.DEV && this.drivePreview) {
       const { restore } = this.drivePreview;
       this.drivePreview = undefined;
@@ -2200,6 +2203,7 @@ export class GameEngine {
     });
 
     const route = this.selectedRoute;
+    this.audio.setBgmTrack(resolveRaceBgmTrack(route.trackId, getTrackConfigById(route.trackId)?.theme));
     const isHudPreview = policy.mode === 'hud-preview';
     const isGarageTest = policy.mode === 'garage-test';
     const isDevFreePractice = import.meta.env.DEV && this.freePracticeActive === true;
