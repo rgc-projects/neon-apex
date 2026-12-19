@@ -280,12 +280,7 @@ export class GameEngine {
         this.trackEnv.dispose();
         this.disposePipeline();
         this.releaseSceneBuffers();
-        this.keys.clear();
-        this.touchControls?.resetAllInputs();
-        this.audio.suspend();
-        if (this.state === 'RACING') {
-          this.togglePause();
-        }
+        this.handleVisibilityPause();
         this.webglLostEl?.classList.remove('hidden');
       },
       false
@@ -876,11 +871,7 @@ export class GameEngine {
     });
     this.hud.resetBtn.addEventListener('click', () => {
       this.audio.unlock();
-      if (this.state === 'RACING' && this.playerRacer) {
-        this.playerRacer.resetToTrack(this.spline);
-        this.sectorProgress?.notifyReset(this.playerRacer.s);
-        this.hud.pushCallout(t('msgTrackReset'), 'cyan');
-      }
+      this.resetPlayerToTrack();
     });
 
     document.getElementById('btn-resume')!.addEventListener('click', () => this.togglePause());
@@ -1499,12 +1490,17 @@ export class GameEngine {
     }
   }
 
-  private handleVisibilityPause(): void {
+  private resetDrivingInputs(): void {
     this.keys.clear();
-    this.touchControls.resetAllInputs();
+    this.touchControls?.resetAllInputs();
+  }
+
+  private handleVisibilityPause(): void {
     this.audio.suspend();
-    if (this.state === 'RACING') {
+    if (this.state === 'RACING' || this.state === 'COUNTDOWN') {
       this.togglePause();
+    } else {
+      this.resetDrivingInputs();
     }
   }
 
@@ -2016,7 +2012,7 @@ export class GameEngine {
     this.hud.showCountdown(null);
     this.resultsUI.setVisible(false);
     this.pauseOverlay.classList.add('hidden');
-    this.touchControls.resetAllInputs();
+    this.resetDrivingInputs();
     this.audio.setEngineActive(false, false);
     if (import.meta.env.DEV && this.drivePreview) {
       const { restore } = this.drivePreview;
@@ -2096,6 +2092,7 @@ export class GameEngine {
         return;
       }
     }
+    this.resetDrivingInputs();
     this.session = policy;
     const startCtrl = settingsManager.settings.controls;
     this.raceDifficultySnapshot = startCtrl.aiDifficulty ?? 'pro';
@@ -2470,14 +2467,24 @@ export class GameEngine {
     return this.enableHyperNitro;
   }
 
+  private resetPlayerToTrack(): void {
+    if (this.state !== 'RACING' || !this.playerRacer) return;
+    this.resetDrivingInputs();
+    this.playerRacer.resetToTrack(this.spline);
+    this.sectorProgress?.notifyReset(this.playerRacer.s);
+    this.hud.pushCallout(t('msgTrackReset'), 'cyan');
+  }
+
   private togglePause(): void {
     if (this.state === 'RACING' || this.state === 'COUNTDOWN') {
+      this.resetDrivingInputs();
       this.pausedFromState = this.state;
       this.state = 'PAUSED';
       this.pauseRenderDirty = true;
       this.pauseOverlay.classList.remove('hidden');
       this.audio.setEngineActive(false, false);
     } else if (this.state === 'PAUSED') {
+      this.resetDrivingInputs();
       this.state = this.pausedFromState;
       this.lastTime = performance.now();
       this.pauseOverlay.classList.add('hidden');
@@ -2500,18 +2507,16 @@ export class GameEngine {
       if (gameCodes.has(e.code)) {
         e.preventDefault();
       }
-      this.keys.add(e.code);
-
+      // Auto-repeat must not resurrect a held direction cleared by pause or blur.
       if (e.repeat) return;
+      this.keys.add(e.code);
 
       if (e.code === 'KeyC' && (this.state === 'RACING' || this.state === 'COUNTDOWN')) {
         const m = this.cameraController.toggleMode();
         this.hud.setCameraLabel(m);
         this.hud.pushCallout(m === 'HOOD' ? t('msgCamHood') : t('msgCamChase'), 'cyan');
-      } else if (e.code === 'KeyR' && this.state === 'RACING' && this.playerRacer) {
-        this.playerRacer.resetToTrack(this.spline);
-        this.sectorProgress?.notifyReset(this.playerRacer.s);
-        this.hud.pushCallout(t('msgTrackReset'), 'cyan');
+      } else if (e.code === 'KeyR') {
+        this.resetPlayerToTrack();
       } else if (e.code === 'KeyM') {
         const muted = this.audio.toggleMute();
         this.hud.setMutedLabel(muted);
@@ -3323,6 +3328,7 @@ export class GameEngine {
 
   private enterFinishSlowMo(): void {
     if (this.state === 'FINISH_SLOWMO' || this.state === 'RESULTS') return;
+    this.resetDrivingInputs();
     this.state = 'FINISH_SLOWMO';
     this.finishSlowMoTimer = 2.75;
     const p = this.playerRacer!;

@@ -21,6 +21,28 @@ interface DeviceOrientationEventIOS extends DeviceOrientationEvent {
 
 type RightActionKey = 'drift' | 'nitro' | 'brake' | 'gas';
 type SteerButtonKey = 'steerLeft' | 'steerRight';
+// Keep raw touch IDs on the hot path; mouse/pen pointer IDs have their own namespace.
+type PressId = number | `p:${number}`;
+
+// A single move can report fingers from several pads. Bind by original target,
+// not current coordinates, so players can still slide within each pad.
+function startedIn(touch: Touch, zone: HTMLElement): boolean {
+  return touch.target instanceof Node && zone.contains(touch.target);
+}
+
+function findTouch(touches: TouchList, id: number): Touch | undefined {
+  for (let i = 0; i < touches.length; i++) {
+    if (touches[i].identifier === id) return touches[i];
+  }
+}
+
+// A WebView can reuse an ID after losing the previous end event. Only retire a
+// reused ID on its own start target, not on a simultaneous start on another pad.
+function stillHeld(e: TouchEvent, id: PressId): boolean {
+  if (typeof id !== 'number') return true;
+  if (!findTouch(e.touches, id)) return false;
+  return e.type !== 'touchstart' || findTouch(e.changedTouches, id)?.target !== e.target;
+}
 
 interface RightPointerState {
   key: RightActionKey;
@@ -86,7 +108,7 @@ export class TouchControls {
 
   // Dynamic floating analog joystick state
   private steerTouchId: number | null = null;
-  private steerMouseActive = false;
+  private steerPointerId: number | null = null;
   private joyHomeX = 0;
   private joyHomeY = 0;
   private joyOriginX = 0;
@@ -109,17 +131,17 @@ export class TouchControls {
   private lastDriftBtnTier = 0;
 
   // Pointer slide maps for zero-lift thumb transitions (left steer pad & right action arc)
-  private readonly steerPointerMap = new Map<string, SteerButtonKey>();
-  private readonly rightPointerMap = new Map<string, RightPointerState>();
+  private readonly steerPointerMap = new Map<PressId, SteerButtonKey>();
+  private readonly rightPointerMap = new Map<PressId, RightPointerState>();
 
   private readonly activeHold = {
-    drift: new Set<string>(),
-    tiltDrift: new Set<string>(),
-    nitro: new Set<string>(),
-    brake: new Set<string>(),
-    gas: new Set<string>(),
-    steerLeft: new Set<string>(),
-    steerRight: new Set<string>(),
+    drift: new Set<PressId>(),
+    tiltDrift: new Set<PressId>(),
+    nitro: new Set<PressId>(),
+    brake: new Set<PressId>(),
+    gas: new Set<PressId>(),
+    steerLeft: new Set<PressId>(),
+    steerRight: new Set<PressId>(),
   };
 
   private readonly rightButtons: Record<RightActionKey, { el: HTMLElement; vibeMs: number }>;
@@ -205,6 +227,10 @@ export class TouchControls {
       { passive: false }
     );
 
+    // A lift may be dispatched to a different pad, or to an overlay after a pause.
+    window.addEventListener('touchstart', this.reconcileTouches, { capture: true, passive: true });
+    window.addEventListener('touchend', this.reconcileTouches, { capture: true, passive: true });
+    window.addEventListener('touchcancel', this.reconcileTouches, { capture: true, passive: true });
     this.bindVirtualJoystick();
     this.bindSlideSteerButtons();
     this.bindSlideRightActionArc();
@@ -252,6 +278,7 @@ export class TouchControls {
   }
 
   public applySettings(ctrl: ControlSettings, silent = false): void {
+    if (ctrl.steerMode !== this.steerMode || ctrl.autoThrottle !== this.autoThrottle) this.resetAllInputs();
     this.autoThrottle = ctrl.autoThrottle;
     this.steerSensitivity = clamp(ctrl.steerSensitivity, 0.7, 1.4);
     this.hapticsEnabled = ctrl.haptics;
@@ -290,6 +317,7 @@ export class TouchControls {
     profile: HudLayoutProfile | null,
     overrideModes?: { steerMode: SteerMode; autoThrottle: boolean }
   ): void {
+    this.resetAllInputs();
     this.customLayoutOverride = profile;
     if (overrideModes) {
       this.autoThrottle = overrideModes.autoThrottle;
@@ -552,8 +580,9 @@ export class TouchControls {
 
   public resetAllInputs(): void {
     this.steerTouchId = null;
-    this.steerMouseActive = false;
+    this.steerPointerId = null;
     this.touchSteerAxis = 0;
+    this.tiltSteerAxis = 0;
     this.buttonSteerAxis = 0;
     this.nitroTapLatched = false;
     this.steerPointerMap.clear();
@@ -573,6 +602,7 @@ export class TouchControls {
 
     this.driftBtn.classList.remove('pressed');
     this.nitroBtn.classList.remove('pressed', 'latched', 'rev-pulse');
+    this.lastNitroVisualKey = '';
     this.brakeBtn.classList.remove('pressed');
     this.gasBtn.classList.remove('pressed');
     this.steerLeftBtn.classList.remove('pressed');
@@ -615,6 +645,7 @@ export class TouchControls {
     if (this.steerMode === 'buttons') {
       const ok = await this.enableTiltMode(false);
       if (ok) {
+        this.resetAllInputs();
         this.steerMode = 'tilt';
         settingsManager.updateControls({ steerMode: 'tilt' });
       } else {
@@ -678,7 +709,7 @@ export class TouchControls {
       this.tiltSteerAxis = sign * Math.pow(norm, 1.15);
     }
 
-    if (this.steerTouchId === null && !this.steerMouseActive) {
+    if (this.steerTouchId === null && this.steerPointerId === null) {
       const r = Math.max(this.joystickBase.offsetWidth * 0.36, 40);
       this.updateJoystickStickVisual(this.tiltSteerAxis * r, 0, this.tiltSteerAxis);
     }
@@ -772,19 +803,76 @@ export class TouchControls {
     this.steerRightVis.classList.toggle('active', axis > 0.1);
   }
 
+  // Only touchstart assigns a pad. The live list is authoritative even if a WebView
+  // omits a changed touch; a recovered release or system cancel is never a nitro tap.
+  private reconcileTouches = (e: TouchEvent): void => {
+    if (this.steerTouchId !== null && !stillHeld(e, this.steerTouchId)) {
+      this.steerTouchId = null;
+      this.endJoystick();
+    }
+    for (const id of this.activeHold.tiltDrift) {
+      if (!stillHeld(e, id)) this.releaseTiltDrift(id);
+    }
+    for (const id of this.steerPointerMap.keys()) {
+      if (!stillHeld(e, id)) this.releaseSteerKey(id);
+    }
+    for (const id of this.rightPointerMap.keys()) {
+      if (typeof id === 'number' && !stillHeld(e, id)) {
+        this.releaseActionKey(id, e.type === 'touchend' && !!findTouch(e.changedTouches, id));
+      }
+    }
+  };
+
+  private releaseTiltDrift(id: PressId): void {
+    this.activeHold.tiltDrift.delete(id);
+    if (this.activeHold.tiltDrift.size === 0) {
+      this.joystickBase.classList.remove('tilt-drifting');
+    }
+  }
+
+  private releaseSteerKey(id: PressId): void {
+    const prev = this.steerPointerMap.get(id);
+    if (!prev) return;
+    this.steerPointerMap.delete(id);
+    this.activeHold[prev].delete(id);
+    const prevEl = prev === 'steerLeft' ? this.steerLeftBtn : this.steerRightBtn;
+    if (this.activeHold[prev].size === 0) prevEl.classList.remove('pressed');
+  }
+
+  private releaseActionKey(id: PressId, allowTap: boolean): void {
+    const st = this.rightPointerMap.get(id);
+    if (!st) return;
+    this.rightPointerMap.delete(id);
+
+    const { key, downTime, slid, consumedLatchCancel } = st;
+    this.activeHold[key].delete(id);
+    if (this.activeHold[key].size === 0) {
+      this.rightButtons[key].el.classList.remove('pressed');
+    }
+
+    // Quick Tap (<240ms) on NITRO during active racing latches continuous boost (Asphalt / QQ Speed style!)
+    if (
+      key === 'nitro' &&
+      allowTap &&
+      !slid &&
+      !consumedLatchCancel &&
+      !this.lastIsCountdown &&
+      !this.lastNitroLocked
+    ) {
+      const holdMs = performance.now() - downTime;
+      if (holdMs < 240) {
+        this.nitroTapLatched = true;
+      }
+    }
+  }
+
   private bindVirtualJoystick(): void {
-    const pressTiltDrift = (id: string) => {
+    const pressTiltDrift = (id: PressId) => {
       const wasEmpty = this.activeHold.tiltDrift.size === 0;
       this.activeHold.tiltDrift.add(id);
       this.joystickBase.classList.add('tilt-drifting');
       if (wasEmpty) this.vibrate(14);
       if (this.lastNitroLocked) this.nitroTapLatched = false;
-    };
-    const releaseTiltDrift = (id: string) => {
-      this.activeHold.tiltDrift.delete(id);
-      if (this.activeHold.tiltDrift.size === 0) {
-        this.joystickBase.classList.remove('tilt-drifting');
-      }
     };
 
     this.joystickZone.addEventListener(
@@ -792,18 +880,16 @@ export class TouchControls {
       (e) => {
         e.preventDefault();
         this.onAnyInteract?.();
-        if (this.tiltEnabled) {
-          // Asphalt-style two-thumb ergonomics: in Tilt mode, left thumb pad becomes a huge DRIFT button!
-          for (let i = 0; i < e.changedTouches.length; i++) {
-            pressTiltDrift(`td:${e.changedTouches[i].identifier}`);
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const touch = e.changedTouches[i];
+          if (!startedIn(touch, this.joystickZone)) continue;
+          if (this.tiltEnabled) {
+            pressTiltDrift(touch.identifier);
+          } else if (this.steerTouchId === null && this.steerPointerId === null) {
+            this.steerTouchId = touch.identifier;
+            this.vibrate(8);
+            this.beginJoystickAt(touch.clientX, touch.clientY);
           }
-          return;
-        }
-        if (this.steerTouchId === null && e.changedTouches.length > 0) {
-          const touch = e.changedTouches[0];
-          this.steerTouchId = touch.identifier;
-          this.vibrate(8);
-          this.beginJoystickAt(touch.clientX, touch.clientY);
         }
       },
       { passive: false }
@@ -813,21 +899,7 @@ export class TouchControls {
       'touchmove',
       (e) => {
         e.preventDefault();
-        if (this.tiltEnabled) {
-          // Auto-recover left-thumb tilt drift if a finger is still on the pad
-          for (let i = 0; i < e.changedTouches.length; i++) {
-            const id = `td:${e.changedTouches[i].identifier}`;
-            if (!this.activeHold.tiltDrift.has(id)) pressTiltDrift(id);
-          }
-          return;
-        }
-        // Auto-recover steering if a spurious OS touchcancel dropped steerTouchId mid-slide!
-        if (this.steerTouchId === null && e.changedTouches.length > 0) {
-          const touch = e.changedTouches[0];
-          this.steerTouchId = touch.identifier;
-          this.beginJoystickAt(touch.clientX, touch.clientY);
-          return;
-        }
+        if (this.steerTouchId === null) return;
         for (let i = 0; i < e.changedTouches.length; i++) {
           const touch = e.changedTouches[i];
           if (touch.identifier === this.steerTouchId) {
@@ -839,24 +911,6 @@ export class TouchControls {
       { passive: false }
     );
 
-    const endTouchSteer = (e: TouchEvent) => {
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        const tid = e.changedTouches[i].identifier;
-        releaseTiltDrift(`td:${tid}`);
-        if (this.steerTouchId === tid) {
-          this.steerTouchId = null;
-          this.endJoystick();
-        }
-      }
-      // Safety reconcile: if zero fingers remain on screen, never leave joystick jammed
-      if (e.touches.length === 0 && this.steerTouchId !== null) {
-        this.steerTouchId = null;
-        this.endJoystick();
-      }
-    };
-    this.joystickZone.addEventListener('touchend', endTouchSteer, { passive: false });
-    this.joystickZone.addEventListener('touchcancel', endTouchSteer, { passive: false });
-
     this.joystickZone.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'touch') return;
       e.preventDefault();
@@ -867,24 +921,25 @@ export class TouchControls {
         // Ignore synthetic events
       }
       if (this.tiltEnabled) {
-        pressTiltDrift(`pd:${e.pointerId}`);
+        pressTiltDrift(`p:${e.pointerId}`);
         return;
       }
-      this.steerMouseActive = true;
+      if (this.steerTouchId !== null || this.steerPointerId !== null) return;
+      this.steerPointerId = e.pointerId;
       this.beginJoystickAt(e.clientX, e.clientY);
     });
 
     this.joystickZone.addEventListener('pointermove', (e) => {
-      if (e.pointerType === 'touch' || this.tiltEnabled || !this.steerMouseActive) return;
+      if (e.pointerType === 'touch' || e.pointerId !== this.steerPointerId) return;
       e.preventDefault();
       this.updateJoystickMove(e.clientX, e.clientY);
     });
 
     const endMouseSteer = (e: PointerEvent) => {
       if (e.pointerType === 'touch') return;
-      releaseTiltDrift(`pd:${e.pointerId}`);
-      if (!this.steerMouseActive) return;
-      this.steerMouseActive = false;
+      this.releaseTiltDrift(`p:${e.pointerId}`);
+      if (e.pointerId !== this.steerPointerId) return;
+      this.steerPointerId = null;
       this.endJoystick();
     };
     this.joystickZone.addEventListener('pointerup', endMouseSteer);
@@ -898,14 +953,10 @@ export class TouchControls {
    * across S-curves and drift counter-steers without lifting their finger.
    */
   private bindSlideSteerButtons(): void {
-    const setSteerKey = (id: string, key: SteerButtonKey) => {
+    const setSteerKey = (id: PressId, key: SteerButtonKey) => {
       const prev = this.steerPointerMap.get(id);
       if (prev === key) return;
-      if (prev) {
-        this.activeHold[prev].delete(id);
-        const prevEl = prev === 'steerLeft' ? this.steerLeftBtn : this.steerRightBtn;
-        if (this.activeHold[prev].size === 0) prevEl.classList.remove('pressed');
-      }
+      if (prev) this.releaseSteerKey(id);
       this.steerPointerMap.set(id, key);
       const wasEmpty = this.activeHold[key].size === 0;
       this.activeHold[key].add(id);
@@ -914,32 +965,11 @@ export class TouchControls {
       if (wasEmpty) this.vibrate(8);
     };
 
-    const releaseSteerKey = (id: string) => {
-      const prev = this.steerPointerMap.get(id);
-      if (!prev) return;
-      this.steerPointerMap.delete(id);
-      this.activeHold[prev].delete(id);
-      const prevEl = prev === 'steerLeft' ? this.steerLeftBtn : this.steerRightBtn;
-      if (this.activeHold[prev].size === 0) prevEl.classList.remove('pressed');
-    };
-
     const resolveSteerKeyAtX = (clientX: number): SteerButtonKey => {
       const lRect = this.steerLeftBtn.getBoundingClientRect();
       const rRect = this.steerRightBtn.getBoundingClientRect();
       const splitX = (lRect.right + rRect.left) * 0.5;
       return clientX < splitX ? 'steerLeft' : 'steerRight';
-    };
-
-    const reconcileSteerTouches = (activeTouches: TouchList) => {
-      const alive = new Set<string>();
-      for (let i = 0; i < activeTouches.length; i++) {
-        alive.add(`t:${activeTouches[i].identifier}`);
-      }
-      for (const id of [...this.steerPointerMap.keys()]) {
-        if (id.startsWith('t:') && !alive.has(id)) {
-          releaseSteerKey(id);
-        }
-      }
     };
 
     // Bind directly to the entire steering pad wrapper (eliminates dead gap between ◀ and ▶ + outer edge!)
@@ -950,7 +980,8 @@ export class TouchControls {
         this.onAnyInteract?.();
         for (let i = 0; i < e.changedTouches.length; i++) {
           const touch = e.changedTouches[i];
-          setSteerKey(`t:${touch.identifier}`, resolveSteerKeyAtX(touch.clientX));
+          if (!startedIn(touch, this.steerButtonsWrap)) continue;
+          setSteerKey(touch.identifier, resolveSteerKeyAtX(touch.clientX));
         }
       },
       { passive: false }
@@ -962,21 +993,13 @@ export class TouchControls {
         e.preventDefault();
         for (let i = 0; i < e.changedTouches.length; i++) {
           const touch = e.changedTouches[i];
-          setSteerKey(`t:${touch.identifier}`, resolveSteerKeyAtX(touch.clientX));
+          const id = touch.identifier;
+          // Only a steering touchstart may acquire a button; a move can switch sides.
+          if (this.steerPointerMap.has(id)) setSteerKey(id, resolveSteerKeyAtX(touch.clientX));
         }
       },
       { passive: false }
     );
-
-    const onTouchEnd = (e: TouchEvent) => {
-      e.preventDefault();
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        releaseSteerKey(`t:${e.changedTouches[i].identifier}`);
-      }
-      reconcileSteerTouches(e.touches);
-    };
-    this.steerButtonsWrap.addEventListener('touchend', onTouchEnd, { passive: false });
-    this.steerButtonsWrap.addEventListener('touchcancel', onTouchEnd, { passive: false });
 
     // Mouse / stylus fallback for desktop testing
     this.steerButtonsWrap.addEventListener('pointerdown', (e) => {
@@ -993,7 +1016,7 @@ export class TouchControls {
 
     this.steerButtonsWrap.addEventListener('pointermove', (e) => {
       if (e.pointerType === 'touch') return;
-      const id = `p:${e.pointerId}`;
+      const id: PressId = `p:${e.pointerId}`;
       if (this.steerPointerMap.has(id)) {
         setSteerKey(id, resolveSteerKeyAtX(e.clientX));
       }
@@ -1001,7 +1024,7 @@ export class TouchControls {
 
     const onPtrUp = (e: PointerEvent) => {
       if (e.pointerType === 'touch') return;
-      releaseSteerKey(`p:${e.pointerId}`);
+      this.releaseSteerKey(`p:${e.pointerId}`);
     };
     this.steerButtonsWrap.addEventListener('pointerup', onPtrUp);
     this.steerButtonsWrap.addEventListener('pointercancel', onPtrUp);
@@ -1012,7 +1035,7 @@ export class TouchControls {
    * Right-Hand Full-Area Ergonomic Thumb-Arc Action Pad with:
    * - Generous nearest-button proximity snapping (+34px forgiveness halo -> ZERO missed edge taps!)
    * - Zero-lift Thumb Slide-to-Engage across DRIFT / NITRO / BRAKE / GAS
-   * - Auto-recovery on touchmove & stale-touch reconciliation so buttons NEVER drop or jam
+   * - Slide only within an active press; reset or cancelled fingers must lift and press again
    * - Dual-mode NITRO: Quick Tap (<240ms) latches continuous boost; Long Hold releases cleanly
    */
   private bindSlideRightActionArc(): void {
@@ -1040,7 +1063,7 @@ export class TouchControls {
       return bestKey;
     };
 
-    const activateKey = (id: string, key: RightActionKey, isSlide: boolean) => {
+    const activateKey = (id: PressId, key: RightActionKey, isSlide: boolean) => {
       const btn = this.rightButtons[key];
       const wasEmpty = this.activeHold[key].size === 0;
       let consumedLatchCancel = false;
@@ -1067,59 +1090,14 @@ export class TouchControls {
       });
     };
 
-    const releaseKey = (id: string, isSlideTransition: boolean) => {
+    const handleSlideMove = (id: PressId, clientX: number, clientY: number) => {
       const st = this.rightPointerMap.get(id);
       if (!st) return;
-      this.rightPointerMap.delete(id);
-
-      const { key, downTime, slid, consumedLatchCancel } = st;
-      this.activeHold[key].delete(id);
-      if (this.activeHold[key].size === 0) {
-        this.rightButtons[key].el.classList.remove('pressed');
-      }
-
-      // Quick Tap (<240ms) on NITRO during active racing latches continuous boost (Asphalt / QQ Speed style!)
-      if (
-        key === 'nitro' &&
-        !isSlideTransition &&
-        !slid &&
-        !consumedLatchCancel &&
-        !this.lastIsCountdown &&
-        !this.lastNitroLocked
-      ) {
-        const holdMs = performance.now() - downTime;
-        if (holdMs < 240) {
-          this.nitroTapLatched = true;
-        }
-      }
-    };
-
-    const handleSlideMove = (id: string, clientX: number, clientY: number) => {
-      const st = this.rightPointerMap.get(id);
-      if (!st) {
-        // Auto-recover if touch started slightly outside or OS dropped initial event
-        const hit = resolveActionAt(clientX, clientY, 26);
-        if (hit) activateKey(id, hit, true);
-        return;
-      }
       // Tighten slide transition threshold so thumb doesn't accidentally misfire adjacent buttons
       const hitKey = resolveActionAt(clientX, clientY, 10);
       if (hitKey && hitKey !== st.key) {
-        st.slid = true;
-        releaseKey(id, true);
+        this.releaseActionKey(id, false);
         activateKey(id, hitKey, true);
-      }
-    };
-
-    const reconcileRightTouches = (activeTouches: TouchList) => {
-      const alive = new Set<string>();
-      for (let i = 0; i < activeTouches.length; i++) {
-        alive.add(`t:${activeTouches[i].identifier}`);
-      }
-      for (const id of [...this.rightPointerMap.keys()]) {
-        if (id.startsWith('t:') && !alive.has(id)) {
-          releaseKey(id, false);
-        }
       }
     };
 
@@ -1131,9 +1109,10 @@ export class TouchControls {
         this.onAnyInteract?.();
         for (let i = 0; i < e.changedTouches.length; i++) {
           const touch = e.changedTouches[i];
+          if (!startedIn(touch, this.actionArc)) continue;
           const hit = resolveActionAt(touch.clientX, touch.clientY);
           if (hit) {
-            activateKey(`t:${touch.identifier}`, hit, false);
+            activateKey(touch.identifier, hit, false);
           }
         }
       },
@@ -1146,21 +1125,11 @@ export class TouchControls {
         e.preventDefault();
         for (let i = 0; i < e.changedTouches.length; i++) {
           const touch = e.changedTouches[i];
-          handleSlideMove(`t:${touch.identifier}`, touch.clientX, touch.clientY);
+          handleSlideMove(touch.identifier, touch.clientX, touch.clientY);
         }
       },
       { passive: false }
     );
-
-    const onTouchEnd = (e: TouchEvent) => {
-      e.preventDefault();
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        releaseKey(`t:${e.changedTouches[i].identifier}`, false);
-      }
-      reconcileRightTouches(e.touches);
-    };
-    this.actionArc.addEventListener('touchend', onTouchEnd, { passive: false });
-    this.actionArc.addEventListener('touchcancel', onTouchEnd, { passive: false });
 
     // Mouse / stylus fallback for desktop testing
     this.actionArc.addEventListener('pointerdown', (e) => {
@@ -1179,14 +1148,12 @@ export class TouchControls {
 
     this.actionArc.addEventListener('pointermove', (e) => {
       if (e.pointerType === 'touch') return;
-      if (this.rightPointerMap.has(`p:${e.pointerId}`)) {
-        handleSlideMove(`p:${e.pointerId}`, e.clientX, e.clientY);
-      }
+      handleSlideMove(`p:${e.pointerId}`, e.clientX, e.clientY);
     });
 
     const onPtrUp = (e: PointerEvent) => {
       if (e.pointerType === 'touch') return;
-      releaseKey(`p:${e.pointerId}`, false);
+      this.releaseActionKey(`p:${e.pointerId}`, e.type === 'pointerup');
     };
     this.actionArc.addEventListener('pointerup', onPtrUp);
     this.actionArc.addEventListener('pointercancel', onPtrUp);
@@ -1243,7 +1210,7 @@ export class TouchControls {
     } else if (this.tiltEnabled) {
       steerAxis = this.tiltSteerAxis;
     } else {
-      const hasTouchSteer = this.steerTouchId !== null || this.steerMouseActive;
+      const hasTouchSteer = this.steerTouchId !== null || this.steerPointerId !== null;
       steerAxis = hasTouchSteer ? this.touchSteerAxis : 0;
     }
 

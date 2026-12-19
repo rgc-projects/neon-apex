@@ -1,9 +1,9 @@
 # NEON APEX — 项目交接手册与阶段工作总结（Project Handoff & Summary）
 
-> **更新日期**：2026-12-18  
-> **当前分支与最新提交**：`main` @ `f82ce4a`（已同步至 `origin/main`）  
-> **当前代码基线版本**：`v2.4.0`（Android `versionCode = 20` / Windows `2.4.0.0`，已集成全部 **v2.5.0-staging** 功能与 RC 修复包，待正式发版时统一升版）  
-> **当前 TapTap 线上版本**：`v2.1.12` / `v2.1.13` 通道基线（Android + Windows PC 双端，App ID `1105827`）
+> **更新日期**：2026-12-19
+> **当前分支与状态**：`main`（`v2.5.2` 完整本轮修复本地提交，尚未推送 `origin/main` 与商店）
+> **当前代码基线版本**：`v2.5.2`（Android `versionCode = 23` / Windows `2.5.2.0`）。这是本地代码基线，不等同于 TapTap 已上架版本。
+> **TapTap 线上状态**：本轮未通过商店 API 重新核验，也未上传新包；请勿把本地 `v2.5.2` 推断为已审核或已上线版本。
 
 ---
 
@@ -19,8 +19,9 @@
 | **Windows 桌面端** | `desktop/`（`.NET 8 WinForms + WebView2` 自包含 `win-x64`，入口 `NEON-APEX.exe`，本地虚拟域名 `app.neonapex.local`） |
 | **多端统一底座** | `@rgc/game-kit v0.1.3`（`rgc.config.ts` 统一管理 `web / taptap / android` 三端构建与裁剪门禁） |
 | **TapSDK & 广告** | Android 已集成 `TapSDK v4.11.3`（登录 + 云存档）与 `TapADN 5.3.5.6`（激励视频已验证可播，**当前通过 `defaultRemoteConfig.adsEnabled = false` 开关隐藏**，待软著与媒体审核正式通过后一键开启） |
-| **玩法与资产规模** | **11 条原创主题赛道 / 27 条可玩路线**（11 标准 + 7 逆向 + 8 单人分段计时 + 1 驾照考证）、**5 台离线 Draco `.glb` 超跑**、**深度改装车间 2.0（真实 3D 离屏棚拍配件缩略图 + 5 阶机械图标 + 10 款实时配色拉花卡 + 9 款动态材质球 + 每车 6 槽实车 3D 涂装方案与赛前一键换装）**、**专属车行 + 动态改装分级车库 + 18 项成就 + 6 级 Rank/PI + 4 档 PI 匹配 AI**、**20:9 全面屏触屏 HUD 布局与编辑器**、**100% 离线字体与资产** |
-| **三端裁剪门禁** | `npm run check:strip` 全绿：`taptap` `8.07 MB / 20 MB`、`android` `8.07 MB / 25 MB`、`web` `8.06 MB / 20 MB`（`0 src/dev` 泄漏、`0` 实验室符号；历史 `8.40 MB` 内部门禁已按规划放宽至 `20 MB`，为后续新车/新图/音乐预留空间） |
+| **玩法与资产规模** | **14 条原创主题赛道 / 36 条可玩路线**（14 标准 + 10 逆向 + 11 单人分段计时 + 1 驾照考证）、**5 台离线 Draco `.glb` 超跑**、**深度改装车间 2.0（真实 3D 离屏棚拍配件缩略图 + 5 阶机械图标 + 10 款实时配色拉花卡 + 9 款动态材质球 + 每车 6 槽实车 3D 涂装方案与赛前一键换装）**、**专属车行 + 动态改装分级车库 + 18 项成就 + 6 级 Rank/PI + 4 档 PI 匹配 AI**、**20:9 全面屏触屏 HUD 布局与编辑器**、**100% 离线字体与资产** |
+| **三端裁剪门禁** | `npm run check:strip` 全绿：最近一次全量门禁约为 `taptap 8.16 MB / 20 MB`、`android 8.16 MB / 25 MB`、`web 8.15 MB / 20 MB`（`0 src/dev` 泄漏、`0` 实验室符号） |
+| **本轮交接状态** | 已完成浮动摇杆默认恢复、移动端多指输入修复、弯道提示稳定化、地图支撑/锥形凸起修复与回归脚本；本次只完善本地代码和文档，未执行 `git push`、Release、TapTap 上传或强制覆盖操作 |
 
 ---
 
@@ -80,9 +81,66 @@
   - 重构改装卡片为两段式布局，彻底消除窄屏左侧图标下方留白与标题竖向折行；
   - 盘活云同步 `SavedBuilds`（每车 6 槽）上线 [LookPresets.ts](file:///e:/AI/google/neon-apex/src/ui/components/LookPresets.ts) 与设备本地有界缓存 [PresetThumbnailCache.ts](file:///e:/AI/google/neon-apex/src/progression/PresetThumbnailCache.ts)（24 条 / 450 KB LRU，云端仅存 ~120B 分享码，换设备自动离屏补拍 3D 整车图）；改装 → 涂装页支持**内联命名保存（无 `window.prompt/confirm` 弹窗，完美适配 Android WebView）**与二次点击防误触覆盖/删除；大厅选车与车库面板自动露出 3D 实车涂装方案条，支持开赛前一键换装。
 
+
 ---
 
-## 三、 本机开发与多端编译环境清单
+## 三、 2026-12-19 · 输入、地图支撑与 HUD 稳定性修复
+
+### 1. 移动端默认操控与“右键按死”
+
+- **现象**：新版本在手机上容易出现右转键持续高亮、车辆持续向右；旧版本的圆形方向键/浮动摇杆入口也不容易找到。
+- **默认行为**：当前默认 `steerMode = 'joystick'`，恢复浮动摇杆；摇杆起始触摸区由 [resolveJoystickZone](../src/settings/TouchHudLayout.ts) 根据已保存摇杆位置、`hitPad` 和视口边界计算，扩大了左侧拇指可落点范围，同时不改变摇杆圆心的视觉位置。
+- **已确认的输入根因**：旧路径把多指触摸按当前事件/按钮状态处理，手指移出按钮、`touchend`/`touchcancel` 被遮罩或暂停层接收、触点顺序变化以及 WebView 复用触点 ID 时，旧的 hold 状态可能没有回收，表现为右方向键“按死”。
+- **修复策略**（[TouchControls.ts](../src/ui/TouchControls.ts)）：
+  - 以触点原始 `target` 绑定控制区，按触点 ID 独立维护方向键和右侧动作键；
+  - 允许手指在同一控制区内滑动换侧，但不允许动作区触点抢占方向键；
+  - 处理多指同帧 `changedTouches`、`touchcancel`、遮罩层释放、失焦/切后台、暂停、复位、重开和操控模式切换时的统一清理；
+  - 对方向按钮、动作弧和浮动摇杆分别维护输入状态，避免一个触点的结束事件清掉另一个触点。
+- **交接结论**：后续不要用“再次点击一下右键”规避此问题；任何输入改动都必须覆盖双指不同松手顺序、滑动换侧、失焦/暂停恢复、ID 复用和三指场景。
+
+### 2. 顶部弯道/`90°` 提示闪烁
+
+- **现象**：`apex-coaster` 终点前约 `4655m–4661m`，`90°` 标签在车辆前进时闪现/消失；跨路线扫描也能找到同类临界点。
+- **根因**：`CarPhysics.scanUpcomingCorner()` 每帧按约 `14m` 步长重采样，车辆移动会改变采样格；最大倾角取整值在 `17°/18°` 临界附近来回变化，HUD 原先直接用 `bankDeg >= 18` 决定标签显示。标签宽度随文案变化又触发居中布局横向跳动。
+- **修复策略**（[CarPhysics.ts](../src/vehicle/CarPhysics.ts)、[HUD.ts](../src/ui/HUD.ts)、[style.css](../src/style.css)）：为同一弯道保存锚点与状态，加入短暂漏检保持窗口和 `17°/18°`、发卡弯类型滞回；将物理扫描值与 HUD 展示值分离，避免为了稳定提示而改变速度辅助逻辑；提示卡改为固定最大宽度、固定箭头列和弹性文案列。
+- **验证结果**：实际页面冻结车辆回放于问题位置，在 `1600×900`、`915×412`、`390×844` 三个真实 Chrome 视口验证 `bankStates: [true]`、`maxCenterDelta: 0`、`maxWidthDelta: 0`、`overflow: 0`，控制台和 WebGL 错误均为 `0`。回放脚本和截图保存在 [qa_hud_corner_fix.mjs](file:///E:/AI/google/logs/neon-apex-hud-fix-20261219/qa_hud_corner_fix.mjs)、[corner-1600x900.png](file:///E:/AI/google/logs/neon-apex-hud-fix-20261219/corner-1600x900.png)、[corner-915x412.png](file:///E:/AI/google/logs/neon-apex-hud-fix-20261219/corner-915x412.png)、[corner-390x844.png](file:///E:/AI/google/logs/neon-apex-hud-fix-20261219/corner-390x844.png)。
+
+### 3. 锥形小凸起、桥梁构件与支撑生成
+
+- **现象**：在高倾角弯道或螺旋段，路面附近反复出现锥形/尖楔状小凸起；部分支撑从低侧路肩或桥面穿出。
+- **已确认成因**：旧版过山车盖梁只绕世界 Y 轴转向，未跟随赛道 `bankQuat`/道路 `up`；盖梁中心和厚度余量不足时，横倾会让低侧路面切过长方体，露出三角楔。螺旋斜撑若只验证两端锚点，管身仍可能横穿本层低侧路面。这个问题不是随机噪声，也不是通过隐藏深度测试可以正确解决的几何问题。
+- **修复策略**：
+  - 新增 [CoasterSupports.ts](../src/track/CoasterSupports.ts) 和 [ViaductSupports.ts](../src/track/ViaductSupports.ts)，让渲染器和离线检测共用道路 frame、实例矩阵、支撑锚点和地下基准高度；
+  - 盖梁按 `[right, up, -tangent]` 定向并沿局部 `-up` 下沉，支撑/灯环使用同一偏移后的锚点；螺旋斜撑接到靠塔侧盖梁底部，不横穿低侧车道；
+  - `SceneryBuilder.ts` 复用通用支撑生成器，`validate_track_geometry.mjs` 对实际实例矩阵和全宽路面三角形做相交检测，并覆盖正向/逆向、接缝和上下层道路。
+- **验证结果**：`npm run test:track` 最近一次输出为 `36 routes / 24 layouts`、`7372 support instances`、`0 road intersections`；`apex-coaster` 正向/逆向盖梁和斜撑均通过 `3.3m` 净空检查。
+- **后续制图规则**：新增支撑必须复用道路 frame 和统一生成器，先跑包络/相交检测再做浏览器追车视角复核；禁止只检查中心线、端点、正向路线或通过抬高/隐藏构件规避穿模。
+
+### 4. 本轮自动化与实机验收
+
+```powershell
+Set-Location 'E:\AI\google\neon-apex'
+npx tsc --noEmit
+npm run test:track
+node scripts/run-tests.mjs corner_callout_stability
+npm run test:v240
+```
+
+- `npx tsc --noEmit`：PASS。
+- `npm run test:track`：PASS，`0 road intersections`。
+- `corner_callout_stability`：PASS；跨路线扫描 `36` 条路线，banking/hairpin 状态无闪烁；`transient gaps=18` 仍保留为需要人工复核的提示中断点，但当前未判定为同一弯道的短暂闪烁。
+- `npm run test:v240`：PASS，包含 TypeScript、默认自动化测试、地图几何、三端构建/裁剪和包体积门禁；最近产物约为 TapTap `8.16 MB`、Android `8.16 MB`、Web `8.15 MB`。
+- 移动端多指回归入口：[test_touch_controls.mjs](../scripts/test_touch_controls.mjs)。本轮使用 Chrome CDP 实测通过 `112` 个双指用例，并通过滑动、取消、氮气 tap、失焦、模式切换、ID 复用、三指和镜像布局场景。它使用真实多点触控事件，不应替换为两个独立 click；若修改输入系统，必须在本机 Chrome/Android WebView 再执行并记录输出。
+
+### 5. 当前交接边界
+
+- 本轮修改仍在本地工作区，尚未提交或推送；未上传 TapTap 包，未创建 Release，未执行强推、reset 或删除操作。
+- 当前分支是 `main`，相对 `origin/main` 本地领先 `1` 个提交；工作树包含输入、HUD、地图支撑、测试脚本、构建脚本和文档修改。交接前请先看 `git status --short` 和 `git diff --stat`，不要用整文件覆盖或 `git reset` 丢失这些改动。
+- 关键文件：`src/ui/TouchControls.ts`、`src/vehicle/CarPhysics.ts`、`src/ui/HUD.ts`、`src/style.css`、`src/track/SceneryBuilder.ts`、`src/track/CoasterSupports.ts`、`src/track/ViaductSupports.ts`、`scripts/validate_track_geometry.mjs`、`scripts/test_corner_callout_stability.ts`、`scripts/test_touch_controls.mjs`。
+
+---
+
+## 四、 本机开发与多端编译环境清单
 
 - **Node.js**：Windows 原生 `Node v20+` / `npm 10+`；开发预览默认本地 Web 优先（`npx vite --port 5174`），仅在验证原生桥接（TapSDK / TapADN / Capacitor）时使用 Android 模拟器或真机。
 - **`.NET SDK`（Windows 桌面端）**：本地已装 `.NET 8` SDK 与 Edge WebView2 Runtime，可直接构建自包含 `win-x64` 客户端。
@@ -92,20 +150,20 @@
 
 ---
 
-## 四、 版本发布标准流程（三端同步 Checklist）
+## 五、 版本发布标准流程（三端同步 Checklist）
 
 ### 1. 同步递增三端版本号
 - [ ] `package.json` → `"version": "x.y.z"`
-- [ ] `android/app/build.gradle` → 递增 `versionCode`（当前 `20`），同步 `versionName "x.y.z"`
+- [ ] `android/app/build.gradle` → 递增 `versionCode`（当前 `23`），同步 `versionName "x.y.z"`
 - [ ] `desktop/NeonApexDesktop.csproj` → 同步 `<Version>`、`<FileVersion>`、`<AssemblyVersion>`
 - [ ] `CHANGELOG.md` → 将 `[Unreleased]` 归档为正式版本号并注明日期
 
 ### 2. 本地全量质量门禁（必过）
 ```powershell
 Set-Location 'E:\AI\google\neon-apex'
-npx tsc --noEmit
-node scripts/run-tests.mjs economy_perf share_codes profile_p0 cloud_p3 ads_tapadn hud_layout shop_achievements rank_ai_assists
-npm run check:strip
+npm run test:v240
+# 如需单独定位失败模块，再运行：
+node scripts/run-tests.mjs
 ```
 - 核对 `git diff --stat -- src/config/cars.ts src/vehicle/CarPhysics.ts`（确保无意外改动原厂手感）；
 - 在真实浏览器完成桌面（`1600×900`）、手机横屏（`915×412`）、手机竖屏（`390×844`）三视口实拍并逐张肉眼审图确认 `0` 报错、`0` 截断、`0` 遮挡。
@@ -114,7 +172,7 @@ npm run check:strip
 ```bash
 wsl bash -lc "cd /mnt/e/AI/google/neon-apex && gh auth setup-git && git push origin main"
 # 如需正式发版打 Tag：
-wsl bash -lc "cd /mnt/e/AI/google/neon-apex && git tag v2.5.0 && git push origin v2.5.0"
+wsl bash -lc "cd /mnt/e/AI/google/neon-apex && git tag vX.Y.Z && git push origin vX.Y.Z"
 ```
 
 ### 4. 拉取云端 Android APK & 打包 Windows ZIP
@@ -124,20 +182,21 @@ wsl bash -lc "gh run download <RUN_ID> -R rgc-projects/neon-apex -n neon-apex-an
 ```
 ```powershell
 npm run build
-dotnet publish desktop\NeonApexDesktop.csproj -c Release -r win-x64 --self-contained true -o releases\NEON-APEX-v2.5.0-win64
-Copy-Item -Recurse -Force dist releases\NEON-APEX-v2.5.0-win64\www
-Compress-Archive -Path releases\NEON-APEX-v2.5.0-win64\* -DestinationPath releases\NEON-APEX-v2.5.0-win64.zip -Force
+dotnet publish desktop\NeonApexDesktop.csproj -c Release -r win-x64 --self-contained true -o releases\NEON-APEX-vX.Y.Z-win64
+Copy-Item -Recurse -Force dist releases\NEON-APEX-vX.Y.Z-win64\www
+Compress-Archive -Path releases\NEON-APEX-vX.Y.Z-win64\* -DestinationPath releases\NEON-APEX-vX.Y.Z-win64.zip -Force
 ```
 
 ---
 
-## 五、 下阶段待办与交接注意事项（Next Steps & Handoff Notes）
+## 六、 下阶段待办与交接注意事项（Next Steps & Handoff Notes）
 
-1. **v2.5.0 正式发版定版（待用户确认时机）**：
-   - 将当前 `v2.5.0-staging` 全部内容（改装车间 2.0 + 3D 实模缩略图 + 涂装方案赛前换装 + 车行 + 成就 + Rank/PI + TapTap 云同步 + 全面屏触屏 HUD + AAA 设置控制台 + RC 加固）统一升版至 `v2.5.0`（Android `versionCode = 21` / Windows `2.5.0.0`），走完 Android 真机冷启与云存档回归后，经用户确认同步上架 TapTap 双端。
+1. **本地修复定版（下一步）**：
+   - 先审阅 `git diff`，确认输入、HUD、支撑几何和文档改动均属于本轮范围；再由用户明确决定是否提交、推送、打包或上传 TapTap。
+   - 如需发版，必须以实际构建产物、Android 真机回归和 TapTap 审核状态为准，不能把本地 `v2.5.2` 或测试通过当作已上架证明。
 2. **商业化广告正式开启条件**：
    - 软著审批及 TapADN 正式媒体资质通过后，仅需将 `rgc.config.ts` 中目标平台的 `defaultRemoteConfig.adsEnabled` 置为 `true`（或通过远端配置下发）即可无感启用每日补给与赛后翻倍激励视频。
 3. **中长期内容扩充规划**：
    - **更多车辆 / 赛道 / 音乐**：静态包体门禁已放宽至 `20 MB`（Android `25 MB`），动态分级车库与车行会自动识别未来新增的 `C / B / A / S1 / S2 / X` 车型；若未来启动微信小游戏分包方案，再单独配置小游戏包体门禁。
    - **全服计时排行榜**：在现有 `rgc-studio-portal` 单 Worker 上直接挂载 Cloudflare D1（严禁为单游戏新增独立 Worker），保持核心竞速 100% 离线可玩。
-4. **杂项清理**：工作区存在历史未跟踪草稿脚本 `scripts/qa_phase_a.mjs`，如不再需要可直接删除。
+4. **保留回归资产**：`scripts/qa_phase_a.mjs`、`.post-tmp/` 和本轮测试脚本先不要删除；待用户确认交接完成、并确认没有后续复现需求后再清理。

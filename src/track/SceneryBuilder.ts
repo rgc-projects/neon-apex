@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { isMobileDevice } from '../settings/SettingsManager';
 import { TrackSpline } from './TrackSpline';
+import { createViaductSupports, GROUND_Y } from './ViaductSupports';
+import { createCoasterSupports, HELIX_X, HELIX_Z } from './CoasterSupports';
 import {
   createBuildingPBRTextures,
   createConcreteTexture,
@@ -148,23 +150,7 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
   const groundPlane = new THREE.Mesh(groundGeo, groundMat);
   groundPlane.position.set(
     isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'canyon' || cfg.theme === 'dune' || cfg.theme === 'sakura' || cfg.theme === 'coaster' ? trackCenterX : 0,
-    cfg.theme === 'nujiang'
-      ? 4
-      : cfg.theme === 'fjord'
-        ? 0
-        : cfg.theme === 'bridge' || isMegaSea || cfg.theme === 'coaster'
-          ? -2
-          : cfg.theme === 'sakura'
-            ? -10
-            : cfg.theme === 'canyon' || cfg.theme === 'dune'
-              ? -12
-              : cfg.theme === 'tunnel'
-                ? -56
-                : cfg.theme === 'akina'
-                  ? -14
-                  : cfg.theme === 'mountain'
-                    ? -18
-                    : -22,
+    GROUND_Y[cfg.theme],
     isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'canyon' || cfg.theme === 'dune' || cfg.theme === 'sakura' || cfg.theme === 'coaster' ? trackCenterZ : 0
   );
   group.add(groundPlane);
@@ -175,102 +161,16 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
     buildRealisticConcreteTunnel(spline, group, disposables);
   }
 
-  // 4. Realistic Concrete Viaduct Support Piers with Bank-Aligned T-Cap Crossbeams (Zero road clipping!)
-  if (
-    cfg.theme === 'city' ||
-    cfg.theme === 'bridge' ||
-    cfg.theme === 'mountain' ||
-    cfg.theme === 'island' ||
-    cfg.theme === 'manx' ||
-    cfg.theme === 'nujiang' ||
-    cfg.theme === 'fjord' ||
-    cfg.theme === 'akina' ||
-    cfg.theme === 'canyon' ||
-    cfg.theme === 'dune' ||
-    cfg.theme === 'sakura'
-  ) {
-    const floorY = groundPlane.position.y;
-    const pierList: {
-      pos: THREE.Vector3;
-      right: THREE.Vector3;
-      up: THREE.Vector3;
-      bankQuat: THREE.Quaternion;
-      flatQuat: THREE.Quaternion;
-      leftColTopY: number;
-      rightColTopY: number;
-    }[] = [];
-    const basis = new THREE.Matrix4();
-    const flatUp = new THREE.Vector3(0, 1, 0);
-    const colOffset = spline.roadWidth * 0.24;
-
-    for (let i = 0; i < spline.sampleCount; i += 32) {
-      const f = spline.samples[i];
-      // Exact underside elevation of the banked concrete box-girder at left & right pier column anchor points
-      const leftColTopY = f.pos.y + f.right.y * -colOffset - f.up.y * 4.35;
-      const rightColTopY = f.pos.y + f.right.y * colOffset - f.up.y * 4.35;
-      if (Math.min(leftColTopY, rightColTopY) - floorY > 3.5) {
-        const negTan = f.tangent.clone().negate();
-        basis.makeBasis(f.right, f.up, negTan);
-        const bankQuat = new THREE.Quaternion().setFromRotationMatrix(basis);
-        basis.makeBasis(f.flatRight, flatUp, negTan);
-        const flatQuat = new THREE.Quaternion().setFromRotationMatrix(basis);
-        pierList.push({
-          pos: f.pos.clone(),
-          right: f.right.clone(),
-          up: f.up.clone(),
-          bankQuat,
-          flatQuat,
-          leftColTopY,
-          rightColTopY,
-        });
-      }
-    }
-
-    if (pierList.length > 0) {
-      const concreteTex = createConcreteTexture();
-      const pierMat = new THREE.MeshStandardMaterial({
-        map: concreteTex,
-        color: 0x64748b,
-        roughness: 0.84,
-        metalness: 0.1,
-      });
-      const colGeo = new THREE.BoxGeometry(3.4, 1, 3.4);
-      const capGeo = new THREE.BoxGeometry(spline.roadWidth * 0.66, 2.0, 4.0);
-      const colInst = new THREE.InstancedMesh(colGeo, pierMat, pierList.length * 2);
-      const capInst = new THREE.InstancedMesh(capGeo, pierMat, pierList.length);
-      const dummy = new THREE.Object3D();
-
-      pierList.forEach((p, idx) => {
-        // Twin vertical concrete columns terminating strictly UNDER the banked underside of the viaduct deck
-        const sides: [number, number][] = [
-          [-colOffset, p.leftColTopY],
-          [colOffset, p.rightColTopY],
-        ];
-        sides.forEach(([offset, topY], s) => {
-          const colH = Math.max(1, topY - floorY);
-          dummy.position
-            .set(
-              p.pos.x + p.right.x * offset - p.up.x * 4.35,
-              floorY + colH * 0.5,
-              p.pos.z + p.right.z * offset - p.up.z * 4.35
-            );
-          dummy.quaternion.copy(p.flatQuat);
-          dummy.scale.set(1, colH, 1);
-          dummy.updateMatrix();
-          colInst.setMatrixAt(idx * 2 + s, dummy.matrix);
-        });
-
-        // Bank-aligned concrete T-cap crossbeam tucked cleanly beneath the 3.2m box-girder deck (-4.35m along road up!)
-        dummy.position.copy(p.pos).addScaledVector(p.up, -4.35);
-        dummy.quaternion.copy(p.bankQuat);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        capInst.setMatrixAt(idx, dummy.matrix);
-      });
-
-      group.add(colInst, capInst);
-      disposables.push(concreteTex, pierMat, colGeo, capGeo);
-    }
+  // 4. Concrete viaduct piers and bank-aligned crossbeams.
+  const viaduct = createViaductSupports(spline, () => {
+    const map = createConcreteTexture();
+    const material = new THREE.MeshStandardMaterial({ map, color: 0x64748b, roughness: 0.84, metalness: 0.1 });
+    disposables.push(map, material);
+    return material;
+  });
+  if (viaduct) {
+    group.add(viaduct.columns, viaduct.caps);
+    disposables.push(viaduct.columns.geometry, viaduct.caps.geometry);
   }
 
   // 5. Theme-Specific Photorealistic World Architecture
@@ -4899,78 +4799,11 @@ function buildApexCoasterWorld(
   });
   disposables.push(steelMat, titaniumMat, cyanGlowMat, magentaGlowMat, goldGlowMat);
 
-  // Helper: check if any non-adjacent spline sample sits directly below (x, z)
-  const hasLowerDeckBelow = (sampleIdx: number, x: number, y: number, z: number): boolean => {
-    const N = spline.sampleCount;
-    for (let j = 0; j < N; j += 6) {
-      let di = Math.abs(j - sampleIdx);
-      if (di > N * 0.5) di = N - di;
-      if (di < 28) continue;
-      const other = spline.samples[j].pos;
-      if (other.y < y - 3 && Math.hypot(other.x - x, other.z - z) < hw * 2 + 12) {
-        return true;
-      }
-    }
-    return false;
-  };
-
-  // 1. Overlap-Safe Coaster Tubular Steel Support Pylons with Glowing Neon Collars
-  const helixCx = 695;
-  const helixCz = -805;
-  const pylons: { x: number; z: number; topY: number; rotY: number; isCyan: boolean }[] = [];
-  for (let i = 0; i < spline.sampleCount; i += 28) {
-    const f = spline.samples[i];
-    if (f.up.y < 0.84) continue; // Skip 360° vertical loop (braced externally below!)
-    if (Math.hypot(f.pos.x - helixCx, f.pos.z - helixCz) < 228) continue; // Helix braced by central spire!
-    const topY = f.pos.y - 3.6;
-    if (topY - waterY < 4) continue;
-    if (hasLowerDeckBelow(i, f.pos.x, f.pos.y, f.pos.z)) continue;
-    pylons.push({
-      x: f.pos.x,
-      z: f.pos.z,
-      topY,
-      rotY: Math.atan2(f.tangent.x, f.tangent.z),
-      isCyan: (pylons.length & 1) === 0,
-    });
-  }
-
-  if (pylons.length > 0) {
-    const colGeo = new THREE.CylinderGeometry(1.45, 2.2, 1, 10);
-    const capGeo = new THREE.BoxGeometry(spline.roadWidth * 0.72, 2.2, 3.6);
-    const collarGeo = new THREE.TorusGeometry(2.05, 0.32, 8, 16);
-    collarGeo.rotateX(Math.PI * 0.5);
-    const colInst = new THREE.InstancedMesh(colGeo, steelMat, pylons.length);
-    const capInst = new THREE.InstancedMesh(capGeo, titaniumMat, pylons.length);
-    const collarCyan = new THREE.InstancedMesh(collarGeo, cyanGlowMat, pylons.length);
-    const collarMag = new THREE.InstancedMesh(collarGeo, magentaGlowMat, pylons.length);
-    const dummy = new THREE.Object3D();
-    let cIdx = 0;
-    let mIdx = 0;
-
-    pylons.forEach((p, idx) => {
-      const h = Math.max(2, p.topY - waterY);
-      dummy.position.set(p.x, waterY + h * 0.5, p.z);
-      dummy.rotation.set(0, p.rotY, 0);
-      dummy.scale.set(1, h, 1);
-      dummy.updateMatrix();
-      colInst.setMatrixAt(idx, dummy.matrix);
-
-      dummy.position.set(p.x, p.topY, p.z);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      capInst.setMatrixAt(idx, dummy.matrix);
-
-      dummy.position.set(p.x, p.topY - 2.6, p.z);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      if (p.isCyan) collarCyan.setMatrixAt(cIdx++, dummy.matrix);
-      else collarMag.setMatrixAt(mIdx++, dummy.matrix);
-    });
-    collarCyan.count = cIdx;
-    collarMag.count = mIdx;
-    group.add(colInst, capInst, collarCyan, collarMag);
-    disposables.push(colGeo, capGeo, collarGeo);
-  }
+  // 1. Banked steel caps, vertical pylons and radial helix struts.
+  const supports = createCoasterSupports(spline, waterY, steelMat, titaniumMat, cyanGlowMat, magentaGlowMat);
+  group.add(...Object.values(supports));
+  // Both ring colours share a single geometry.
+  disposables.push(supports.columns.geometry, supports.caps.geometry, supports.cyanRings.geometry, supports.struts.geometry);
 
   // 2. SIGNATURE 360° VERTICAL LOOP: Glowing Neon Steel Rib Arches + Outer A-Frame Buttresses!
   const loopArchRadius = hw + 3.4;
@@ -5030,7 +4863,7 @@ function buildApexCoasterWorld(
 
   // 3. 360° ASCENDING SKY HELIX: 145m Illuminated Central Spire Tower + Radial Cantilever Struts!
   const spireGroup = new THREE.Group();
-  spireGroup.position.set(helixCx, waterY, helixCz);
+  spireGroup.position.set(HELIX_X, waterY, HELIX_Z);
   const spireCoreGeo = new THREE.CylinderGeometry(6.5, 16.5, 146, 12);
   const spireTipGeo = new THREE.ConeGeometry(6.5, 28, 12);
   const spireRingGeo = new THREE.TorusGeometry(19, 0.85, 8, 28);
@@ -5049,24 +4882,6 @@ function buildApexCoasterWorld(
   }
   group.add(spireGroup);
   disposables.push(spireCoreGeo, spireTipGeo, spireRingGeo);
-
-  // Radial cantilever steel trusses from central Sky-Helix Spire outward to the underside of the spiral deck
-  const strutGeo = new THREE.CylinderGeometry(1.1, 1.5, 1, 8);
-  disposables.push(strutGeo);
-  for (let i = 0; i < spline.sampleCount; i += 44) {
-    const f = spline.samples[i];
-    const dHelix = Math.hypot(f.pos.x - helixCx, f.pos.z - helixCz);
-    if (dHelix > 215 || dHelix < 140) continue;
-    vFrom.set(helixCx, Math.max(waterY + 12, f.pos.y - 16), helixCz);
-    vTo.set(f.pos.x, f.pos.y - 4.4, f.pos.z);
-    const len = vFrom.distanceTo(vTo);
-    vDir.subVectors(vTo, vFrom).normalize();
-    const strut = new THREE.Mesh(strutGeo, titaniumMat);
-    strut.position.copy(vFrom).addScaledVector(vDir, len * 0.5);
-    strut.quaternion.setFromUnitVectors(vUp, vDir);
-    strut.scale.set(1, len, 1);
-    group.add(strut);
-  }
 
   // 4. GIANT ANIMATED ROTATING NEON FERRIS WHEEL (162m tall overlooking the 360° Loop & Bay!)
   const ferrisGroup = new THREE.Group();

@@ -1209,6 +1209,8 @@ kbd {
   display: flex;
   align-items: center;
   gap: 10px;
+  width: min(252px, calc(100vw - 20px));
+  box-sizing: border-box;
   padding: 6px 16px;
   border-radius: 10px;
   background: rgba(10, 14, 26, 0.78);
@@ -1229,10 +1231,12 @@ kbd {
 }
 
 .corner-arrow {
+  flex: 0 0 30px;
   font-size: 26px;
   font-weight: 900;
   line-height: 1;
   color: #fde047;
+  text-align: center;
 }
 
 .corner-callout.hairpin .corner-arrow {
@@ -1240,6 +1244,8 @@ kbd {
 }
 
 .corner-meta {
+  min-width: 0;
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -1250,6 +1256,9 @@ kbd {
   font-weight: 900;
   letter-spacing: 0.8px;
   color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .corner-dist {
@@ -1258,7 +1267,6 @@ kbd {
   letter-spacing: 1.2px;
   color: #fde047;
 }
-
 .slipstream-badge {
   position: fixed;
   top: 15%;

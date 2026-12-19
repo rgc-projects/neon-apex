@@ -550,7 +550,7 @@ export class HUD {
         this.cornerArrowEl.textContent = arrow;
       }
       const dirTxt = uc.direction > 0 ? t('hudCornerRight') : t('hudCornerLeft');
-      const bankTxt = uc.bankDeg >= 18 ? t('hudBankTag', { deg: uc.bankDeg }) : '';
+      const bankTxt = uc.bankTagVisible ? t('hudBankTag', { deg: uc.bankDeg }) : '';
       const typeTxt = uc.isHairpin
         ? t('hudCornerHairpin', { dir: dirTxt, bank: bankTxt })
         : t('hudCornerTurn', { dir: dirTxt, bank: bankTxt });

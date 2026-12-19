@@ -5,9 +5,12 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ---
 
-## [2.5.2] — 2026-12-18 · Android 23 · Windows 2.5.2.0
+## [2.5.2] — 2026-12-19 · Android 23 · Windows 2.5.2.0
 
-- 恢复浮动摇杆作为默认转向方式，保留已保存的转向偏好。横屏默认布局的摇杆起手区扩至左侧 48%、下方 60%，镜像布局同步扩展；快速重新落指时圆盘直接跟随新触点。圆盘大小、灵敏度和车辆物理不变。
+- **恢复浮动摇杆默认转向并扩大隐形起手区（`SettingsManager.ts`, `TouchHudLayout.ts`, `TouchControls.ts`）**：保留已保存的转向偏好；横屏默认布局的摇杆起手区扩至左侧 48%、下方 60%，镜像布局同步扩展；快速重新落指时圆盘直接跟随新触点。圆盘大小、灵敏度和车辆物理不变。
+- **移动端多指触控防卡死重构（`TouchControls.ts`, `GameEngine.ts`, `scripts/test_touch_controls.mjs`）**：按初始触点落点绑定按键与摇杆，在 window capture 阶段持续对账真实 `e.touches` 自动释放系统/WebView 漏派发的 `touchend`，杜绝双手操作时“右键按死/锁死转向”与触点 ID 复用误触氮气；暂停、切后台、失焦与完赛统一清空驾驶输入并忽略键盘长按重复。
+- **顶部弯道与倾角提示稳定化（`CarPhysics.ts`, `HUD.ts`, `style.css`, `scripts/test_corner_callout_stability.ts`）**：将展示用稳定态（`140ms` 空窗保持与倾角锁存、`2.05 / 1.75 rad` 发卡弯滞回）与物理辅助字段彻底分离，并固定 `.corner-callout` 宽度，彻底消除弯道标签与 `90°` 提示高速抖动闪烁。
+- **过山车与高架桥墩共享支撑重构及全赛道穿模门禁（`CoasterSupports.ts`, `ViaductSupports.ts`, `SceneryBuilder.ts`, `scripts/validate_track_geometry.mjs`）**：修复星穹过山车高倾角弯钢横梁与螺旋斜撑穿透路面产生锥形凸起的问题，抽离共享桥梁支撑生成器并新增全库 36 条路线真实 SAT 三角形 vs OBB/AABB 穿模校验门禁（`npm run test:track`）。
 
 ---
 

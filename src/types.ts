@@ -150,6 +150,11 @@ export interface UpcomingCornerInfo {
   distanceMeters: number;
   isHairpin: boolean;
   bankDeg: number;
+  /** Raw scan values retained for optional physics assists; HUD uses stabilized presentation fields. */
+  physicsBankDeg?: number;
+  physicsIsHairpin?: boolean;
+  /** Presentation-stabilized visibility for the optional banking label. */
+  bankTagVisible: boolean;
 }
 
 export interface HyperStraightZone {

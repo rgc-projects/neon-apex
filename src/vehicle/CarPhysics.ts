@@ -70,6 +70,18 @@ const NITRO_INTENSITY_PROFILES: Record<
   gentle: { maxScale: 0.55, accelScale: 0.52, drainScale: 0.72, rampRate: 1.4 },
 };
 
+// The HUD scan samples the spline on a moving 14 m grid.  Keep its presentation
+// state slightly hysteretic so sample-boundary noise cannot make a label blink or
+// change corner class every frame.  These values only affect telemetry/UI, never
+// the car's handling or speed-assist calculations.
+const CORNER_BANK_SHOW_DEG = 18;
+const CORNER_BANK_CANDIDATE_SECONDS = 0.14;
+const CORNER_HAIRPIN_ENTER_RAD = 2.05;
+const CORNER_HAIRPIN_EXIT_RAD = 1.75;
+const CORNER_MATCH_DISTANCE_METERS = 42;
+const CORNER_MISSING_HOLD_SECONDS = 0.14;
+const CORNER_MISSING_MIN_DISTANCE_METERS = 24;
+
 export interface PhysicsEvents {
   onDriftBoost?: (tier: 1 | 2 | 3, distanceMeters: number, points: number) => void;
   onBoostPad?: () => void;
@@ -189,6 +201,15 @@ export class RacerPhysics {
   public isWrongWay = false;
   private prevWrappedS = 0;
   public upcomingCorner: UpcomingCornerInfo | null = null;
+  private cornerScanAnchorS: number | null = null;
+  private cornerScanDirection: -1 | 1 | null = null;
+  private cornerScanIsHairpin = false;
+  private cornerScanPhysicsIsHairpin = false;
+  private cornerScanBankTagVisible = false;
+  private cornerScanBankDeg = 0;
+  private cornerScanDisplayBankDeg = 0;
+  private cornerScanBankCandidateTime = 0;
+  private cornerScanMissingTime = 0;
 
   /** Independent speed assist for newcomers (default OFF to preserve classic handling) */
   public speedAssist = false;
@@ -331,6 +352,7 @@ export class RacerPhysics {
     this.nitroRamp = 0;
     this.heavyWallCooldown = 0;
     this.isWrongWay = false;
+    this.resetCornerScanState();
     this.upcomingCorner = null;
     this.padHitDuringDrift = false;
 
@@ -374,6 +396,8 @@ export class RacerPhysics {
     this.isAirborne = false;
     this.currentAirTime = 0;
     this.isWrongWay = false;
+    this.resetCornerScanState();
+    this.upcomingCorner = null;
     this.padHitDuringDrift = false;
     this.syncWorldTransform(spline, 0.016, false);
   }
@@ -416,7 +440,7 @@ export class RacerPhysics {
     spline.getFrameAtDistance(this.s + 18, this._lookFrame);
     spline.getFrameAtDistance(this.s + 38, this._lookFarFrame);
     if (this.isPlayer) {
-      this.upcomingCorner = this.scanUpcomingCorner(spline);
+      this.upcomingCorner = this.scanUpcomingCorner(spline, dt);
     }
 
     const effCurv = this.frame.curvature * 0.65 + this._lookFrame.curvature * 0.35;
@@ -830,11 +854,11 @@ export class RacerPhysics {
     let speedAssistSoftBrake = 0;
     if (useSpeedAssist && !this.isAirborne && this.upcomingCorner && !this.isDrifting) {
       const uc = this.upcomingCorner;
-      const bankEase = clamp(uc.bankDeg / 34, 0, 1);
-      const targetEntrySpeed = uc.isHairpin
+      const bankEase = clamp((uc.physicsBankDeg ?? uc.bankDeg) / 34, 0, 1);
+      const targetEntrySpeed = (uc.physicsIsHairpin ?? uc.isHairpin)
         ? lerp(52, 68, bankEase)
         : lerp(66, 82, bankEase);
-      const triggerDist = clamp(this.speed * (uc.isHairpin ? 1.75 : 1.35), 75, 220);
+      const triggerDist = clamp(this.speed * ((uc.physicsIsHairpin ?? uc.isHairpin) ? 1.75 : 1.35), 75, 220);
       if (uc.distanceMeters <= triggerDist && this.speed > targetEntrySpeed) {
         speedAssistCornerLift = true;
         const overspeed = this.speed - targetEntrySpeed;
@@ -1193,8 +1217,20 @@ export class RacerPhysics {
     this.syncWorldTransform(spline, dt, input.brake);
   }
 
-  /** Dynamically scales ahead-scan distance with current velocity (~3.1s lookahead, 185m..390m) */
-  private scanUpcomingCorner(spline: TrackSpline): UpcomingCornerInfo | null {
+  private resetCornerScanState(): void {
+    this.cornerScanAnchorS = null;
+    this.cornerScanDirection = null;
+    this.cornerScanIsHairpin = false;
+    this.cornerScanPhysicsIsHairpin = false;
+    this.cornerScanBankTagVisible = false;
+    this.cornerScanBankDeg = 0;
+    this.cornerScanDisplayBankDeg = 0;
+    this.cornerScanBankCandidateTime = 0;
+    this.cornerScanMissingTime = 0;
+  }
+
+  /** Dynamically scales ahead-scan distance with current velocity (~3.1s lookahead, 185m..390m). */
+  private scanUpcomingCorner(spline: TrackSpline, dt: number): UpcomingCornerInfo | null {
     let peakAbsK = 0;
     let peakSign: -1 | 1 = 1;
     let firstSign: -1 | 0 | 1 = 0;
@@ -1231,12 +1267,92 @@ export class RacerPhysics {
       }
     }
 
-    if (firstDist < 0 || peakAbsK < 0.0062) return null;
+    if (firstDist < 0 || peakAbsK < 0.0062) {
+      // A one- or two-frame scan miss is common when the moving sample grid
+      // crosses the curvature threshold.  Keep the same physical corner alive
+      // only while its anchor is still ahead; once the anchor is passed, clear
+      // immediately so the previous warning cannot leak into the next bend.
+      this.cornerScanMissingTime += Math.max(0, dt);
+      if (this.cornerScanAnchorS !== null && this.cornerScanDirection !== null) {
+        const heldDistance = signedTrackDelta(this.s, this.cornerScanAnchorS, spline.totalLength);
+        if (
+          this.cornerScanMissingTime <= CORNER_MISSING_HOLD_SECONDS &&
+          heldDistance >= CORNER_MISSING_MIN_DISTANCE_METERS &&
+          heldDistance <= maxScan + CORNER_MATCH_DISTANCE_METERS
+        ) {
+          return {
+            direction: this.cornerScanDirection,
+            distanceMeters: Math.round(heldDistance),
+            isHairpin: this.cornerScanIsHairpin,
+            bankDeg: this.cornerScanBankTagVisible ? Math.max(CORNER_BANK_SHOW_DEG, this.cornerScanDisplayBankDeg) : this.cornerScanBankDeg,
+            physicsBankDeg: this.cornerScanBankDeg,
+            physicsIsHairpin: this.cornerScanPhysicsIsHairpin,
+            bankTagVisible: this.cornerScanBankTagVisible,
+          };
+        }
+      }
+      this.resetCornerScanState();
+      return null;
+    }
+
+    const rawBankDeg = Math.round(peakBankDeg);
+    const anchorS = wrapDistance(this.s + firstDist, spline.totalLength);
+    const sameCorner =
+      this.cornerScanAnchorS !== null &&
+      this.cornerScanDirection === peakSign &&
+      Math.abs(signedTrackDelta(this.cornerScanAnchorS, anchorS, spline.totalLength)) <= CORNER_MATCH_DISTANCE_METERS;
+
+    if (!sameCorner) {
+      this.cornerScanAnchorS = anchorS;
+      this.cornerScanDirection = peakSign;
+      this.cornerScanIsHairpin = totalTurnRad >= 1.95;
+      this.cornerScanPhysicsIsHairpin = totalTurnRad > 1.95;
+      this.cornerScanBankTagVisible = rawBankDeg >= CORNER_BANK_SHOW_DEG;
+      this.cornerScanDisplayBankDeg = rawBankDeg;
+      this.cornerScanBankCandidateTime = 0;
+    } else {
+      // Enter and exit thresholds deliberately differ.  This stops both
+      // 17°↔18° banking chatter and near-threshold 90°↔hairpin chatter while
+      // still allowing a genuinely different corner to replace the current one.
+      this.cornerScanPhysicsIsHairpin = totalTurnRad > 1.95;
+      if (this.cornerScanIsHairpin) {
+        if (totalTurnRad <= CORNER_HAIRPIN_EXIT_RAD) this.cornerScanIsHairpin = false;
+      } else if (totalTurnRad >= CORNER_HAIRPIN_ENTER_RAD) {
+        this.cornerScanIsHairpin = true;
+      }
+
+      // Banking is latched for the identified corner. If a new corner first scans below the threshold, require a short confirmation before promoting a later sample; this filters a one-frame sample-grid spike without delaying a corner that is already clearly banked.
+      if (!this.cornerScanBankTagVisible) {
+        if (rawBankDeg >= CORNER_BANK_SHOW_DEG) {
+          this.cornerScanBankCandidateTime += Math.max(0, dt);
+          if (this.cornerScanBankCandidateTime >= CORNER_BANK_CANDIDATE_SECONDS) {
+            this.cornerScanBankTagVisible = true;
+            this.cornerScanBankCandidateTime = 0;
+          }
+        } else {
+          this.cornerScanBankCandidateTime = 0;
+        }
+      }
+      this.cornerScanAnchorS = anchorS;
+      this.cornerScanDirection = peakSign;
+    }
+
+    this.cornerScanBankDeg = rawBankDeg;
+    if (this.cornerScanBankTagVisible) {
+      this.cornerScanDisplayBankDeg = Math.max(this.cornerScanDisplayBankDeg, rawBankDeg);
+    } else {
+      this.cornerScanDisplayBankDeg = rawBankDeg;
+    }
+    this.cornerScanMissingTime = 0;
+
     return {
       direction: peakSign,
       distanceMeters: Math.round(firstDist),
-      isHairpin: totalTurnRad > 1.95,
-      bankDeg: Math.round(peakBankDeg),
+      isHairpin: this.cornerScanIsHairpin,
+      physicsBankDeg: rawBankDeg,
+      physicsIsHairpin: this.cornerScanPhysicsIsHairpin,
+      bankDeg: this.cornerScanBankTagVisible ? Math.max(CORNER_BANK_SHOW_DEG, this.cornerScanDisplayBankDeg) : rawBankDeg,
+      bankTagVisible: this.cornerScanBankTagVisible,
     };
   }
 

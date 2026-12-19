@@ -8,7 +8,7 @@
 
 | 验证层级 | 目标范围 | 触发条件 | 通过门槛 |
 | :--- | :--- | :--- | :--- |
-| **L1 静态编译、单测与三端裁剪门禁** | TypeScript 类型、8 组核心单测、`taptap / android / web` 三端构建与 `src/dev` 0 字节剥离 | 每次提交前必跑 | 全部命令退出码 `0`、`0 src/dev` 泄漏、`dist <= 8.40 MB` |
+| **L1 静态编译、自动化测试与三端裁剪门禁** | TypeScript 类型、默认自动化测试集、`taptap / android / web` 三端构建与 `src/dev` 0 字节剥离 | 每次提交前必跑 | 全部命令退出码 `0`、`0 src/dev` 泄漏、`dist <= 8.40 MB` |
 | **L2 赛道几何与漂移物理仿真** | 净空无穿模、无自交、四模式漂移物理跑圈、375 组合 GLB 挂点审计 | 新增或修改任意赛道/车模/物理参数 | `minSep3D >= 100m`、地形/桥墩零穿模、全弯可顺滑起漂 |
 | **L3 多视口实机浏览器目视验收** | 宽屏桌面 `1600×900`、安卓 20:9 横屏 `915×412`、手机竖屏 `390×844` | 改动 UI、CSS、i18n、车模、特效或操控 | `0` 控制台/WebGL 报错、`0px` 导航栏抖动、`0` 横向溢出、逐张实拍肉眼审图无遮挡/截断 |
 | **L4 Android 原生 / TapSDK 实测** | APK 签名与 ARM ABI、离线资产、TapSDK 登录/云存档、TapADN 激励视频、横屏沉浸与 `logcat` | 改动原生壳、Capacitor、TapSDK/TapADN 或正式发版前 | `0` 崩溃、`0` `AndroidRuntime:E` / `Capacitor/Console:E` |
@@ -24,17 +24,20 @@ Set-Location 'E:\AI\google\neon-apex'
 # 1. 严格 TypeScript 类型检查
 npx tsc --noEmit
 
-# 2. 运行全部 8 组核心自动化单元测试
-node scripts/run-tests.mjs economy_perf share_codes profile_p0 cloud_p3 ads_tapadn hud_layout shop_achievements rank_ai_assists
+# 2. 运行默认自动化测试集（包含本轮弯道提示回归）
+node scripts/run-tests.mjs
 
 # 3. 三端生产构建与 DEV 剥离/体积门禁（taptap / android / web）
 npm run check:strip
+
+# 一键执行 TypeScript + 地图几何 + 默认测试集 + 裁剪门禁
+npm run test:v240
 
 # 4. 核对原厂车库物理基线未被误改（预期输出为空）
 git diff --stat -- src/config/cars.ts src/vehicle/CarPhysics.ts
 ```
 
-### 8 组核心自动化测试覆盖说明
+### 默认自动化测试集覆盖说明
 | 测试模块 | 覆盖核心断言 |
 | :--- | :--- |
 | `economy_perf` | M3+ 涂装组合迁移、CR 经济、永久所有权、缺失改件差价结算、气动 PI 演算、5 车 6 槽 20 件与 5 项取舍调校 |
@@ -45,6 +48,7 @@ git diff --stat -- src/config/cars.ts src/vehicle/CarPhysics.ts
 | `hud_layout` | 3 套触屏预设、安全区钳制、`NAH1` 分享码、Profile V2 合并与 `NAP2` 往返 |
 | `shop_achievements` | 10× 车行定价与 5× 改件定价、幂等购车、老玩家 1×→10× 无损迁移、18 项成就（540,000 CR）CRDT 并集合并 |
 | `rank_ai_assists` | 6 级 PI 标定（`A 762→S2 908` 至 `S2 900→X 950`）、4 档 AI 合法 6 槽配车与 5 车多样性、`+15%` 纯手控加成与 `1.65×` 封顶 |
+| `corner_callout_stability` | 同一弯道锚点保持、`17°/18°` 倾角标签滞回、发卡弯类型稳定、HUD 固定布局与跨路线扫描 |
 
 ---
 
@@ -54,11 +58,25 @@ git diff --stat -- src/config/cars.ts src/vehicle/CarPhysics.ts
 1. **几何与零穿模**：非相邻路段 `minSep3D >= 100m`；高架盖梁与立柱在 `35°` 倾角下 `>= 3.3m` 净空；山体/峡谷地形网格路沿净空 `> 5m`；跳台不在隧道内且落地距急弯 `>= 120m`。
 2. **四模式漂移仿真**：`BRAKE_TAP` 点刹入弯整圈 `wallHits <= 1`；`DRIFT` 圈速显著快于 `GRIP_ONLY`；超长赛道双开关默认关闭回归原厂手感。
 
+### 桥梁穿模回归
+
+运行 `npm run test:track`（已纳入 `npm run test:v240`）。[检测脚本](../scripts/validate_track_geometry.mjs) 按母赛道和行驶方向去重；分段和驾照复用同方向道路，纯隧道没有这两类桥墩。用渲染器实际生成的实例矩阵，把全宽路面的三角形变换到各构件局部空间，与包围盒做相交测试。盒形梁按实体检测，管和灯环按保守外包盒检测；失败信息包含赛道、方向、构件序号和首个相交路段的里程。
+
+- 普通高架检查双柱及横梁不穿出沥青面；过山车另检查沿路面法线向下 3.3m 的范围及两侧边界，包括钢柱、灯环、盖梁和螺旋斜撑。新增特殊支撑须接入同一检测，修改 `TrackBuilder` 的路面剖面或剖分方式时同步更新 `roadSections`。这项测试不代替地形、隧道、道路间距和驾驶测试。
+- `apex-coaster` 复测点：正向约 4,875m（终点前右弯，靠右约 9.7m）、2,514m（螺旋内侧红白路肩）、逆向约 4,948m（靠左）。在目标前 20–25m 停车检查追车视角。旧版按穿出路面的构件去重为正向 7 根盖梁 + 9 根斜撑、逆向 9 根盖梁 + 9 根斜撑；修复后两向均为 0。
+- 已有布局注意项：星穹垂直环进出口并排，非相邻中心线最小间距约 44.02m，未达到通用 100m 指标。本次仅修复桥下构件，不改线路；不能把支撑测试通过视作道路间距合格，或据此放宽新地图标准。
+
 ---
 
 ## 四、 L3：多视口实机浏览器视觉验收清单（AAA UI v5.0 标准）
 
 启动本地服务：`npx vite --port 5174 --strictPort`，在真实 Chromium 中对以下 3 套视口执行截图并**逐张目视审查**：
+
+### 手机多指输入回归
+
+修改触控逻辑后，在项目根目录运行 `node scripts/test_touch_controls.mjs [Playwright 包目录]`（需本机 Chrome；Playwright 已安装在项目中时可省略参数）。脚本自行启停 Vite，不改玩家存档。它用 Chrome 多点触控事件同时移动两指，检查按下、只松第一指和全部松开后的实际输入及按键高亮，覆盖比赛/试车、自动/手动油门、三种转向和四种动作键。不要用两次独立点击代替同帧移动。
+
+真机复核：左手按住左转，右手按漂移，双指轻微滑动后先松左手，方向应回中且漂移仍生效；交换松手顺序再试。按住方向和动作键暂停、切后台、复位或重开，恢复后旧触点移动不应重新按键，新落指应正常生效。系统取消氮气触摸不应触发持续喷射，正常短按仍可开启和关闭。
 
 ### 1. 零抖动全局导航栏（`915×412` & `1600×900`）
 - [ ] 在「大厅（`NEON APEX`）」与「赛道 / 车库 / 车行（`← 返回大厅`）」之间切换，测量 `#shell-nav-tabs` 的 `getBoundingClientRect().x`，**最大偏移必须 `<= 0.5 px`**（目标 `0 px`）。
@@ -89,15 +107,18 @@ git diff --stat -- src/config/cars.ts src/vehicle/CarPhysics.ts
 
 ---
 
-## 六、 最新版本实测基线记录（`v2.4.0` → `v2.5.0-staging` · `447573f` · 2026-12-17）
+## 六、 最新版本实测基线记录（本地 `v2.5.2` · `be6071b` + 未提交修复 · 2026-12-19）
 
 | 测试维度 | 环境 / 目标 | 核心验证项 | 实测结果 |
 | :--- | :--- | :--- | :--- |
-| **TypeScript & 8 组单测** | Node v20 + `scripts/run-tests.mjs` | `economy_perf`, `share_codes`, `profile_p0`, `cloud_p3`, `ads_tapadn`, `hud_layout`, `shop_achievements`, `rank_ai_assists` | **PASS**（全部 8 组绿灯，0 报错） |
-| **三端裁剪与体积门禁** | `npm run check:strip` | `taptap` / `android` / `web` 生产构建、`0 src/dev` 剥离、`<= 8.40 MB` | **PASS**（`taptap 8,398,922 B` / `android 8,397,168 B` / `web 8,387,217 B`，`0` 泄漏） |
+| **TypeScript & 默认自动化测试集** | Node v20 + `npm run test:v240` | TypeScript、默认测试列表（含 `corner_callout_stability`）、地图几何和裁剪门禁 | **PASS**（全部命令退出码 `0`，0 报错） |
+| **三端裁剪与体积门禁** | `npm run check:strip`（由 `test:v240` 调用） | `taptap` / `android` / `web` 生产构建、`0 src/dev` 剥离、包体积门禁 | **PASS**（最近约 `taptap 8.16 MB` / `android 8.16 MB` / `web 8.15 MB`，`0` 泄漏） |
 | **零抖动全局导航栏** | `915×412` & `1600×900` Chromium | 大厅 vs 赛道 vs 车库 vs 车行 `#shell-nav-tabs` X 坐标测量 | **PASS**（`915×412`: 恒定 `260.75 px`；`1600×900`: 恒定 `505.875 px`，**偏移 `0 px`**） |
 | **手机横屏实拍验收** | `915×412` Chromium | 大厅左右平衡、赛道图鉴俯视蓝图 + 下拉居中、车库/车行三栏无遮挡展厅与按钮零裁切 | **PASS**（`0` 报错，所有按钮 `bottom <= 341 <= 412`） |
 | **宽屏桌面实拍验收** | `1600×900` Chromium | 大厅底栏单行 5 键、3 列赛道图鉴蓝图、车库/车行 5 车名零截断 | **PASS**（`0` 报错，100% 完整展示） |
 | **手机竖屏实拍验收** | `390×844` Chromium | 大厅单行主车铭牌、车库/车行开阔 3D 展台 + 横滑车表零截断、横向溢出检测 | **PASS**（`0` 报错，`0 px` 横向溢出，`scrollWidth === 390`） |
-| **原厂操控零漂移核对** | `git diff --stat` | `src/config/cars.ts` 与 `src/vehicle/CarPhysics.ts` | **PASS**（`0` 行变更） |
+| **原厂操控参数核对** | `git diff --stat -- src/config/cars.ts src/vehicle/CarPhysics.ts` | `cars.ts` 不应被本轮改动；`CarPhysics.ts` 只允许包含扫描/输入稳定性修复 | **PASS**（`src/config/cars.ts` 无改动；`CarPhysics.ts` 的改动均在本轮预期范围） |
+| **当前地图支撑几何** | `npm run test:track` | 36 条路线 / 24 个布局，实际支撑实例矩阵与全宽路面相交检测 | **PASS**（`7,372` 个支撑实例，`0 road intersections`；`apex-coaster` 正/逆向 `3.3m` 净空通过） |
+| **当前弯道提示回归** | `corner_callout_stability` + 真实 Chrome | `1600×900`、`915×412`、`390×844`；`90°`/发卡弯稳定、提示卡无位移、无溢出 | **PASS**（`bankStates: [true]`、`maxCenterDelta: 0`、`maxWidthDelta: 0`、`overflow: 0`、控制台/WebGL `0`） |
+| **当前移动端多指输入** | `scripts/test_touch_controls.mjs E:\AI\google\starblade-survivors\node_modules\playwright` | 浮动摇杆、方向键/动作键多指按下与分别松手、滑动换侧、取消/失焦/ID 复用 | **PASS**（Chrome CDP：`112` 个双指用例；滑动、取消、氮气 tap、失焦、模式切换、ID 复用、三指和镜像布局全部通过） |
 | **历史 Android 真机/模拟器基线** | Android 16 (`medium_phone` & 真机) | TapSDK v4 登录/云存档恢复、TapADN 5.3.5.6 激励视频实播（后开关隐藏）、冷启与横屏沉浸 | **PASS**（0 崩溃，登录与云同步及广告播放链路均已实测打通） |
