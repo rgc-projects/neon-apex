@@ -115,8 +115,8 @@ export class BgmPlayer {
   private unlocked = false;
   private suspended = false;
   private muted = false;
-  private masterVol = 0.75;
-  private musicVol = 0.48;
+  private masterVol = 0.8;
+  private musicVol = 0.65;
   private racingMode = false;
   private failed = false;
   private fadeTimer: number | null = null;
@@ -246,10 +246,11 @@ export class BgmPlayer {
   }
 
   private effectiveTargetVolume(): number {
-    if (this.muted || this.suspended) return 0;
-    // Calibrated for -15 LUFS normalized tracks so BGM feels rich without masking engine roar/SFX
-    const sceneScale = this.racingMode ? 0.64 : 0.48;
-    return clamp(this.masterVol * this.musicVol * sceneScale, 0, 1);
+    if (this.muted || this.suspended || this.masterVol <= 0.0001 || this.musicVol <= 0.0001) return 0;
+    // Calibrated for -15 LUFS normalized tracks: crisp showroom presence (~-21 LUFS) and
+    // arcade-racer balance (~-20 LUFS, 2-3 dB under roaring engine/nitro) even for legacy 48% saves.
+    const sceneScale = this.racingMode ? 1.05 : 0.88;
+    return clamp(this.masterVol * Math.pow(this.musicVol, 0.85) * sceneScale, 0, 1);
   }
 
   private syncDeckVolumes(): void {

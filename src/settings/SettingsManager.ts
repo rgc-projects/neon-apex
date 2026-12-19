@@ -366,9 +366,9 @@ export function createDefaultSettings(): GameSettings {
       hudLayout: createDefaultHudLayoutConfig(),
     },
     audio: {
-      masterVolume: 0.75,
+      masterVolume: 0.8,
       sfxVolume: 0.85,
-      musicVolume: 0.48,
+      musicVolume: 0.65,
     },
   };
 }

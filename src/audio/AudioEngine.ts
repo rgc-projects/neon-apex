@@ -96,9 +96,9 @@ export class AudioEngine {
   private readonly bgm = new BgmPlayer(() => this.startSynthwaveBGM());
 
   public muted = false;
-  private masterVol = 0.75;
+  private masterVol = 0.8;
   private sfxVol = 0.85;
-  private musicVol = 0.48;
+  private musicVol = 0.65;
   private initialized = false;
   private engineActive = false;
   private racingIntensity = 0;
