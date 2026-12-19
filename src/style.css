@@ -944,6 +944,12 @@ kbd {
   padding: 20px;
 }
 
+#webgl-lost-overlay {
+  z-index: 100000;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
 .modal-card {
   width: min(680px, 100%);
   max-height: calc(100dvh - 24px);
@@ -2872,7 +2878,8 @@ body.touch-mode .drift-hud,
 body.touch-mode .corner-callout,
 body.native-app .glass-hud,
 body.native-app .touch-btn,
-body.native-app .hud-mini-btn {
+body.native-app .hud-mini-btn,
+body.native-app .corner-callout {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }

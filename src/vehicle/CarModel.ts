@@ -1122,30 +1122,45 @@ export class CarModel {
 
         const prepared: THREE.BufferGeometry[] = [];
         let canMerge = true;
+        // Preserve indexed geometry only when every mesh in this material batch is indexed
+        // and already carries vertex normals (Three.js mergeGeometries rejects mixed inputs).
+        const useIndexedBatch = entry.meshes.every((m) =>
+          Boolean(m.geometry.index && m.geometry.getAttribute('normal'))
+        );
 
         for (const m of entry.meshes) {
           const src = m.geometry;
-          const g = src.index ? src.toNonIndexed() : src.clone();
+          const g = useIndexedBatch ? src.clone() : (src.index ? src.toNonIndexed() : src.clone());
           relMatrix.multiplyMatrices(invWrapper, m.matrixWorld);
           g.applyMatrix4(relMatrix);
 
           if (relMatrix.determinant() < 0) {
-            const posAttr = g.getAttribute('position');
-            const normAttr = g.getAttribute('normal');
-            const uvAttr = g.getAttribute('uv');
-            for (let i = 0; i < posAttr.count; i += 3) {
-              const x1 = posAttr.getX(i + 1), y1 = posAttr.getY(i + 1), z1 = posAttr.getZ(i + 1);
-              posAttr.setXYZ(i + 1, posAttr.getX(i + 2), posAttr.getY(i + 2), posAttr.getZ(i + 2));
-              posAttr.setXYZ(i + 2, x1, y1, z1);
-              if (normAttr) {
-                const nx1 = normAttr.getX(i + 1), ny1 = normAttr.getY(i + 1), nz1 = normAttr.getZ(i + 1);
-                normAttr.setXYZ(i + 1, normAttr.getX(i + 2), normAttr.getY(i + 2), normAttr.getZ(i + 2));
-                normAttr.setXYZ(i + 2, nx1, ny1, nz1);
+            if (useIndexedBatch && g.index) {
+              const idx = g.index;
+              for (let i = 0; i < idx.count; i += 3) {
+                const b = idx.getX(i + 1);
+                idx.setX(i + 1, idx.getX(i + 2));
+                idx.setX(i + 2, b);
               }
-              if (uvAttr) {
-                const u1 = uvAttr.getX(i + 1), v1 = uvAttr.getY(i + 1);
-                uvAttr.setXY(i + 1, uvAttr.getX(i + 2), uvAttr.getY(i + 2));
-                uvAttr.setXY(i + 2, u1, v1);
+              idx.needsUpdate = true;
+            } else {
+              const posAttr = g.getAttribute('position');
+              const normAttr = g.getAttribute('normal');
+              const uvAttr = g.getAttribute('uv');
+              for (let i = 0; i < posAttr.count; i += 3) {
+                const x1 = posAttr.getX(i + 1), y1 = posAttr.getY(i + 1), z1 = posAttr.getZ(i + 1);
+                posAttr.setXYZ(i + 1, posAttr.getX(i + 2), posAttr.getY(i + 2), posAttr.getZ(i + 2));
+                posAttr.setXYZ(i + 2, x1, y1, z1);
+                if (normAttr) {
+                  const nx1 = normAttr.getX(i + 1), ny1 = normAttr.getY(i + 1), nz1 = normAttr.getZ(i + 1);
+                  normAttr.setXYZ(i + 1, normAttr.getX(i + 2), normAttr.getY(i + 2), normAttr.getZ(i + 2));
+                  normAttr.setXYZ(i + 2, nx1, ny1, nz1);
+                }
+                if (uvAttr) {
+                  const u1 = uvAttr.getX(i + 1), v1 = uvAttr.getY(i + 1);
+                  uvAttr.setXY(i + 1, uvAttr.getX(i + 2), uvAttr.getY(i + 2));
+                  uvAttr.setXY(i + 2, u1, v1);
+                }
               }
             }
           }

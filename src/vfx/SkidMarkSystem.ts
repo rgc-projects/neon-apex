@@ -10,6 +10,9 @@ export class SkidMarkSystem {
   private readonly mat: THREE.MeshBasicMaterial;
   private quadCursor = 0;
   private activeQuads = 0;
+  private dirtyStartQuad = 0;
+  private dirtyCount = 0;
+  private dirtyPending = false;
 
   private readonly prevLeft = new Map<string, THREE.Vector3>();
   private readonly prevRight = new Map<string, THREE.Vector3>();
@@ -80,25 +83,10 @@ export class SkidMarkSystem {
     if (pL && pR) {
       const dist = pL.distanceTo(leftPos);
       if (dist > 0.55 && dist < 12) {
-        const start1 = this.pushQuad(pL, leftPos, roadUp, 0.21, this._col);
-        const start2 = this.pushQuad(pR, rightPos, roadUp, 0.21, this._col);
+        this.pushQuad(pL, leftPos, roadUp, 0.21, this._col);
+        this.pushQuad(pR, rightPos, roadUp, 0.21, this._col);
         pL.copy(leftPos);
         pR.copy(rightPos);
-        const posAttr = this.geo.attributes.position as THREE.BufferAttribute;
-        const colAttr = this.geo.attributes.color as THREE.BufferAttribute;
-        posAttr.clearUpdateRanges();
-        colAttr.clearUpdateRanges();
-        if (start2 === start1 + 12) {
-          posAttr.addUpdateRange(start1, 24);
-          colAttr.addUpdateRange(start1, 24);
-        } else {
-          posAttr.addUpdateRange(start1, 12);
-          posAttr.addUpdateRange(start2, 12);
-          colAttr.addUpdateRange(start1, 12);
-          colAttr.addUpdateRange(start2, 12);
-        }
-        posAttr.needsUpdate = true;
-        colAttr.needsUpdate = true;
       } else if (dist >= 12) {
         pL.copy(leftPos);
         pR.copy(rightPos);
@@ -125,8 +113,16 @@ export class SkidMarkSystem {
     this._p2.copy(to).addScaledVector(up, lift).sub(this._side);
     this._p3.copy(to).addScaledVector(up, lift).add(this._side);
 
-    const base = this.quadCursor * 12;
+    const quadIdx = this.quadCursor;
+    const base = quadIdx * 12;
     this.quadCursor = (this.quadCursor + 1) % this.maxQuads;
+    if (!this.dirtyPending) {
+      this.dirtyPending = true;
+      this.dirtyStartQuad = quadIdx;
+      this.dirtyCount = 1;
+    } else {
+      this.dirtyCount = Math.min(this.maxQuads, this.dirtyCount + 1);
+    }
     if (this.activeQuads < this.maxQuads) {
       this.activeQuads++;
       this.geo.setDrawRange(0, this.activeQuads * 6);
@@ -154,15 +150,55 @@ export class SkidMarkSystem {
     return base;
   }
 
+  /** Flush all dirty skidmark quads recorded across racers since the last render. */
+  public flush(): void {
+    if (!this.dirtyPending || this.dirtyCount <= 0) return;
+    const posAttr = this.geo.attributes.position as THREE.BufferAttribute;
+    const colAttr = this.geo.attributes.color as THREE.BufferAttribute;
+    posAttr.clearUpdateRanges();
+    colAttr.clearUpdateRanges();
+
+    if (this.dirtyCount >= this.maxQuads) {
+      const totalFloats = this.maxQuads * 12;
+      posAttr.addUpdateRange(0, totalFloats);
+      colAttr.addUpdateRange(0, totalFloats);
+    } else if (this.dirtyStartQuad + this.dirtyCount <= this.maxQuads) {
+      const start = this.dirtyStartQuad * 12;
+      const count = this.dirtyCount * 12;
+      posAttr.addUpdateRange(start, count);
+      colAttr.addUpdateRange(start, count);
+    } else {
+      const firstQuads = this.maxQuads - this.dirtyStartQuad;
+      const secondQuads = this.dirtyCount - firstQuads;
+      posAttr.addUpdateRange(this.dirtyStartQuad * 12, firstQuads * 12);
+      posAttr.addUpdateRange(0, secondQuads * 12);
+      colAttr.addUpdateRange(this.dirtyStartQuad * 12, firstQuads * 12);
+      colAttr.addUpdateRange(0, secondQuads * 12);
+    }
+
+    posAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+    this.dirtyPending = false;
+    this.dirtyCount = 0;
+  }
+
   public clear(): void {
     this.positions.fill(0);
     this.prevLeft.clear();
     this.prevRight.clear();
     this.quadCursor = 0;
     this.activeQuads = 0;
+    this.dirtyStartQuad = 0;
+    this.dirtyCount = 0;
+    this.dirtyPending = false;
     this.geo.setDrawRange(0, 0);
     this.mesh.visible = false;
-    (this.geo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    const posAttr = this.geo.attributes.position as THREE.BufferAttribute;
+    const colAttr = this.geo.attributes.color as THREE.BufferAttribute;
+    posAttr.clearUpdateRanges();
+    colAttr.clearUpdateRanges();
+    posAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
   }
 
   public dispose(): void {

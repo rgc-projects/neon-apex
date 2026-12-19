@@ -67,6 +67,40 @@ export interface GameSettings {
 
 const STORAGE_KEY = 'neon_apex_settings_v3';
 const LEGACY_STORAGE_KEY = 'neon_apex_settings_v2';
+const ENTRY_MIGRATION_KEY = 'neon_apex_entry_graphics_migration_v1';
+const ENTRY_OVERRIDE_KEY = 'neon_apex_entry_graphics_override_v1';
+
+export type GpuTier = 'low' | 'mid' | 'high';
+
+export interface HardwareProbeInput {
+  userAgent: string;
+  isMobile: boolean;
+  renderer: string;
+  cores?: number;
+  deviceMemory?: number;
+}
+
+export interface HardwareCapabilities {
+  isAndroid: boolean;
+  isIos: boolean;
+  isMobile: boolean;
+  renderer: string;
+  cores: number | undefined;
+  deviceMemory: number | undefined;
+  gpuTier: GpuTier;
+  entryMobile: boolean;
+  entryReason: string;
+}
+
+const HIGH_END_GPU_RE =
+  /Adreno\s*\(TM\)\s*(7[3-9]\d|8\d\d)|Apple\s+GPU|Immortalis|Xclipse|Mali-G7(1[0-9]|2\d)/i;
+const ENTRY_ANDROID_MALI_RE = /\bMali[-\s]?(?:G31|G52|G57|T\d+)\b/i;
+const ENTRY_ANDROID_ADRENO_RE = /\bAdreno(?:\s*\(TM\))?\s*(?:[3-5]\d{2}|61\d)\b/i;
+const ENTRY_ANDROID_SW_RE = /\b(?:SwiftShader|llvmpipe)\b/i;
+const ENTRY_ANDROID_G72_RE = /\bMali[-\s]?G72\b/i;
+const ENTRY_ANDROID_MODEL_RE = /\bJDY-AN00\b/i;
+const LEGACY_LOW_GPU_RE =
+  /Adreno\s*\(TM\)\s*([3-5]\d\d|61\d)|Mali-G[35]\d|Mali-T\d+|PowerVR|SwiftShader|llvmpipe/i;
 
 export function isMobileDevice(): boolean {
   if (typeof window === 'undefined') return false;
@@ -77,37 +111,176 @@ export function isMobileDevice(): boolean {
   return uaMob || coarse || smallEdge;
 }
 
+/**
+ * Pure, deterministic hardware classifier.
+ * Deliberately conservative: favors false negatives over accidentally downgrading normal
+ * desktop, iOS, or mid/high Android players.
+ */
+export function classifyHardwareCapabilities(input: HardwareProbeInput): HardwareCapabilities {
+  const ua = input.userAgent || '';
+  const renderer = input.renderer || '';
+  const isIos = /iPhone|iPad|iPod/i.test(ua);
+  const isAndroid = !isIos && /Android|HarmonyOS/i.test(ua);
+  const cores = typeof input.cores === 'number' && Number.isFinite(input.cores) && input.cores > 0
+    ? input.cores
+    : undefined;
+  const deviceMemory =
+    typeof input.deviceMemory === 'number' && Number.isFinite(input.deviceMemory) && input.deviceMemory > 0
+      ? input.deviceMemory
+      : undefined;
+
+  let gpuTier: GpuTier = 'mid';
+  if (HIGH_END_GPU_RE.test(renderer)) {
+    gpuTier = 'high';
+  } else if (LEGACY_LOW_GPU_RE.test(renderer)) {
+    gpuTier = 'low';
+  }
+
+  let entryMobile = false;
+  let entryReason = 'none';
+
+  // Never auto-classify desktop, iOS, or known high-end GPUs into entry compatibility mode.
+  if (isAndroid && gpuTier !== 'high') {
+    if (ENTRY_ANDROID_MODEL_RE.test(ua)) {
+      entryMobile = true;
+      entryReason = 'model:jdy-an00';
+      gpuTier = 'low';
+    } else if (ENTRY_ANDROID_MALI_RE.test(renderer)) {
+      entryMobile = true;
+      entryReason = 'gpu:mali-entry';
+      gpuTier = 'low';
+    } else if (ENTRY_ANDROID_ADRENO_RE.test(renderer)) {
+      entryMobile = true;
+      entryReason = 'gpu:adreno-entry';
+      gpuTier = 'low';
+    } else if (ENTRY_ANDROID_SW_RE.test(renderer)) {
+      entryMobile = true;
+      entryReason = 'gpu:software-renderer';
+      gpuTier = 'low';
+    } else if (
+      ENTRY_ANDROID_G72_RE.test(renderer) &&
+      ((deviceMemory !== undefined && deviceMemory <= 4) || (cores !== undefined && cores <= 4))
+    ) {
+      entryMobile = true;
+      entryReason = 'gpu:mali-g72-low-hw';
+      gpuTier = 'low';
+    } else if (
+      deviceMemory !== undefined &&
+      deviceMemory <= 3 &&
+      cores !== undefined &&
+      cores <= 4
+    ) {
+      entryMobile = true;
+      entryReason = 'hw:low-mem-and-cores';
+      gpuTier = 'low';
+    }
+  }
+
+  return {
+    isAndroid,
+    isIos,
+    isMobile: input.isMobile,
+    renderer,
+    cores,
+    deviceMemory,
+    gpuTier,
+    entryMobile,
+    entryReason,
+  };
+}
+
+let cachedHardwareCapabilities: HardwareCapabilities | null = null;
+
+export function resetHardwareCapabilitiesCacheForTests(): void {
+  cachedHardwareCapabilities = null;
+}
+
+export function getHardwareCapabilities(): HardwareCapabilities {
+  if (cachedHardwareCapabilities) return cachedHardwareCapabilities;
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    cachedHardwareCapabilities = classifyHardwareCapabilities({
+      userAgent: '',
+      isMobile: false,
+      renderer: '',
+    });
+    return cachedHardwareCapabilities;
+  }
+
+  const mobile = isMobileDevice();
+  const ua = navigator.userAgent || '';
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  const rawCores = typeof nav.hardwareConcurrency === 'number' ? nav.hardwareConcurrency : undefined;
+  const rawMem = typeof nav.deviceMemory === 'number' ? nav.deviceMemory : undefined;
+
+  let renderer = '';
+  if (mobile && typeof document !== 'undefined') {
+    try {
+      const c = document.createElement('canvas');
+      const gl = (c.getContext('webgl2') || c.getContext('webgl')) as WebGLRenderingContext | null;
+      if (gl) {
+        const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+        renderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
+        // Immediately release the probe WebGL context so Android WebView never wastes a context slot
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+      }
+    } catch {
+      // Fallback to cores/memory heuristics
+    }
+  }
+
+  cachedHardwareCapabilities = classifyHardwareCapabilities({
+    userAgent: ua,
+    isMobile: mobile,
+    renderer,
+    cores: rawCores,
+    deviceMemory: rawMem,
+  });
+  return cachedHardwareCapabilities;
+}
+
+export function hasEntryGraphicsOverride(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(ENTRY_OVERRIDE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function isEntryCompatibilityActive(
+  graphics?: Pick<GraphicsSettings, 'qualityPreset'>
+): boolean {
+  const hw = getHardwareCapabilities();
+  if (!hw.entryMobile) return false;
+  if (hasEntryGraphicsOverride()) return false;
+  const preset = graphics?.qualityPreset ?? settingsManager.settings.graphics.qualityPreset;
+  return preset === 'low';
+}
+
+export function isLegacyV240UncappedMediumGraphics(g: Partial<GraphicsSettings> | undefined): boolean {
+  if (!g || typeof g !== 'object') return false;
+  return (
+    g.qualityPreset === 'medium' &&
+    g.resolutionScale === 1.0 &&
+    g.fpsCap === 0 &&
+    g.antiAliasing === 'off' &&
+    g.bloom === 'off' &&
+    g.particles === 'medium' &&
+    g.drawDistance === 'medium'
+  );
+}
+
 export function detectRecommendedPreset(): Exclude<QualityPreset, 'custom'> {
   if (!isMobileDevice()) {
     // Preserve full desktop WebGL2 fidelity (4x MSAA + HDR Bloom + SMAA) by default!
     return 'ultra';
   }
 
-  const cores = navigator.hardwareConcurrency || 4;
-  const memGb = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4;
+  const hw = getHardwareCapabilities();
+  const cores = hw.cores ?? 4;
+  const memGb = hw.deviceMemory ?? 4;
 
-  // Inspect WebGL GPU renderer string if available
-  let gpuTier: 'low' | 'mid' | 'high' = 'mid';
-  try {
-    const c = document.createElement('canvas');
-    const gl = (c.getContext('webgl2') || c.getContext('webgl')) as WebGLRenderingContext | null;
-    if (gl) {
-      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-      const renderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
-      if (/Adreno\s*\(TM\)\s*(7[3-9]\d|8\d\d)|Apple\s+GPU|Immortalis|Xclipse|Mali-G7(1[0-9]|2\d)/i.test(renderer)) {
-        gpuTier = 'high';
-      } else if (/Adreno\s*\(TM\)\s*([3-5]\d\d|61\d)|Mali-G[35]\d|Mali-T\d+|PowerVR|SwiftShader|llvmpipe/i.test(renderer)) {
-        gpuTier = 'low';
-      }
-      // Immediately release the probe WebGL context so Android WebView never wastes a context slot
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
-    }
-  } catch {
-    // Fallback to cores/memory heuristics
-  }
-
-  if (gpuTier === 'low' || cores <= 4 || memGb <= 3) return 'low';
-  if (gpuTier === 'high' && cores >= 6 && memGb >= 6) return 'high';
+  if (hw.entryMobile || hw.gpuTier === 'low' || cores <= 4 || memGb <= 3) return 'low';
+  if (hw.gpuTier === 'high' && cores >= 6 && memGb >= 6) return 'high';
   return 'medium';
 }
 
@@ -283,16 +456,51 @@ export class SettingsManager {
         return def;
       }
       const parsed = JSON.parse(raw) as Partial<GameSettings>;
-      const mergedGraphics = { ...def.graphics, ...(parsed.graphics ?? {}) };
+      let mergedGraphics = { ...def.graphics, ...(parsed.graphics ?? {}) };
       const rawBrightness = Number(mergedGraphics.brightness);
       mergedGraphics.brightness = Number.isFinite(rawBrightness)
         ? Math.min(1.4, Math.max(0.8, rawBrightness))
         : 1.0;
-      return {
+
+      // One-time conservative migration ONLY for confirmed entryMobile devices still carrying
+      // the historical v2.4.0 uncapped mobile Medium fingerprint (never touches normal devices).
+      const hw = getHardwareCapabilities();
+      let migratedEntry = false;
+      if (hw.entryMobile) {
+        try {
+          const alreadyChecked = localStorage.getItem(ENTRY_MIGRATION_KEY);
+          const hasOverride = localStorage.getItem(ENTRY_OVERRIDE_KEY) === '1';
+          if (!alreadyChecked && !hasOverride) {
+            if (isLegacyV240UncappedMediumGraphics(parsed.graphics)) {
+              mergedGraphics = buildPresetGraphics(
+                'low',
+                Boolean(mergedGraphics.showFps),
+                mergedGraphics.brightness
+              );
+              migratedEntry = true;
+              localStorage.setItem(ENTRY_MIGRATION_KEY, 'migrated');
+            } else {
+              localStorage.setItem(ENTRY_MIGRATION_KEY, 'checked');
+            }
+          }
+        } catch {
+          // Ignore storage failures so boot always succeeds
+        }
+      }
+
+      const loaded: GameSettings = {
         graphics: mergedGraphics,
         controls: normalizeControlSettings(parsed.controls, def.controls),
         audio: { ...def.audio, ...(parsed.audio ?? {}) },
       };
+      if (migratedEntry) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(loaded));
+        } catch {
+          // Ignore storage failures
+        }
+      }
+      return loaded;
     } catch {
       return def;
     }
@@ -324,11 +532,26 @@ export class SettingsManager {
     const keepFps = this.data.graphics.showFps;
     const keepBrightness = this.data.graphics.brightness;
     this.data.graphics = buildPresetGraphics(preset, keepFps, keepBrightness);
+    if (getHardwareCapabilities().entryMobile) {
+      try {
+        if (preset === 'low') localStorage.removeItem(ENTRY_OVERRIDE_KEY);
+        else localStorage.setItem(ENTRY_OVERRIDE_KEY, '1');
+      } catch {
+        // Ignore storage failures
+      }
+    }
     this.emit('graphics');
   }
 
   public autoDetectGraphics(): Exclude<QualityPreset, 'custom'> {
     const rec = detectRecommendedPreset();
+    if (getHardwareCapabilities().entryMobile) {
+      try {
+        localStorage.removeItem(ENTRY_OVERRIDE_KEY);
+      } catch {
+        // Ignore storage failures
+      }
+    }
     this.applyQualityPreset(rec);
     return rec;
   }
@@ -342,6 +565,14 @@ export class SettingsManager {
       ...patch,
       qualityPreset: isMetaOnly ? this.data.graphics.qualityPreset : (patch.qualityPreset ?? 'custom'),
     };
+    if (!isMetaOnly && getHardwareCapabilities().entryMobile) {
+      try {
+        if (this.data.graphics.qualityPreset === 'low') localStorage.removeItem(ENTRY_OVERRIDE_KEY);
+        else localStorage.setItem(ENTRY_OVERRIDE_KEY, '1');
+      } catch {
+        // Ignore storage failures
+      }
+    }
     this.emit('graphics');
   }
 

@@ -1,20 +1,40 @@
 package top.gcrdev.neonapex;
 
+import android.app.AlertDialog;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.util.Log;
 import android.view.ActionMode;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.WindowManager;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebViewRenderProcess;
+import android.webkit.WebViewRenderProcessClient;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.WebViewListener;
 import java.util.Arrays;
+import java.util.Locale;
 
 public class MainActivity extends BridgeActivity {
+    private static final String TAG = "NeonApexMain";
+    private static final long RECOVERY_LOOP_WINDOW_MS = 15_000L;
+    private static long lastRendererRecoveryAtMs = 0L;
+    private static int consecutiveRendererRecoveries = 0;
+
+    private AlertDialog unresponsiveDialog = null;
+    private boolean renderRecoveryScheduled = false;
+    private int lastGestureW = -1;
+    private int lastGestureH = -1;
+    private float lastGestureDensity = -1f;
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(TapSdkPlugin.class);
@@ -57,7 +77,143 @@ public class MainActivity extends BridgeActivity {
                     View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
                 );
             }
+
+            setupWebViewRendererRecovery(webView);
         }
+    }
+
+    private void setupWebViewRendererRecovery(WebView webView) {
+        if (getBridge() != null) {
+            getBridge().addWebViewListener(new WebViewListener() {
+                @Override
+                public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                    boolean didCrash = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                        && detail != null
+                        && detail.didCrash();
+                    Log.e(TAG, "WebView render process gone (didCrash=" + didCrash + ")");
+                    dismissUnresponsiveDialog();
+                    if (view != null) {
+                        ViewParent parent = view.getParent();
+                        if (parent instanceof ViewGroup) {
+                            ((ViewGroup) parent).removeView(view);
+                        }
+                    }
+
+                    long now = SystemClock.elapsedRealtime();
+                    if (now - lastRendererRecoveryAtMs <= RECOVERY_LOOP_WINDOW_MS) {
+                        consecutiveRendererRecoveries++;
+                    } else {
+                        consecutiveRendererRecoveries = 1;
+                    }
+                    lastRendererRecoveryAtMs = now;
+
+                    if (isFinishing() || isDestroyed()) {
+                        return true;
+                    }
+                    if (consecutiveRendererRecoveries > 2) {
+                        runOnUiThread(() -> showRendererCrashFallbackDialog());
+                        return true;
+                    }
+                    if (!renderRecoveryScheduled) {
+                        renderRecoveryScheduled = true;
+                        runOnUiThread(() -> {
+                            if (!isFinishing() && !isDestroyed()) {
+                                recreate();
+                            }
+                        });
+                    }
+                    return true;
+                }
+            });
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            webView.setWebViewRenderProcessClient(new WebViewRenderProcessClient() {
+                @Override
+                public void onRenderProcessUnresponsive(WebView view, WebViewRenderProcess renderer) {
+                    Log.w(TAG, "WebView render process unresponsive");
+                    runOnUiThread(() -> showUnresponsiveDialog(renderer));
+                }
+
+                @Override
+                public void onRenderProcessResponsive(WebView view, WebViewRenderProcess renderer) {
+                    Log.i(TAG, "WebView render process responsive again");
+                    runOnUiThread(() -> dismissUnresponsiveDialog());
+                }
+            });
+        }
+    }
+
+    private boolean isZhLocale() {
+        String lang = Locale.getDefault().getLanguage();
+        return lang != null && lang.toLowerCase(Locale.ROOT).startsWith("zh");
+    }
+
+    private void showUnresponsiveDialog(WebViewRenderProcess renderer) {
+        if (isFinishing() || isDestroyed()) return;
+        if (unresponsiveDialog != null && unresponsiveDialog.isShowing()) return;
+
+        boolean zh = isZhLocale();
+        unresponsiveDialog = new AlertDialog.Builder(this)
+            .setTitle(zh ? "画面暂时无响应" : "Renderer Unresponsive")
+            .setMessage(zh
+                ? "检测到渲染进程长时间未响应。你可以继续等待，或重启游戏画面恢复。"
+                : "The graphics renderer stopped responding. You can wait or restart the game view.")
+            .setCancelable(true)
+            .setNegativeButton(zh ? "继续等待" : "Wait", (d, w) -> d.dismiss())
+            .setPositiveButton(zh ? "重启画面" : "Restart", (d, w) -> {
+                d.dismiss();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && renderer != null) {
+                    boolean terminated = renderer.terminate();
+                    if (!terminated && !isFinishing() && !isDestroyed()) {
+                        recreate();
+                    }
+                } else if (!isFinishing() && !isDestroyed()) {
+                    recreate();
+                }
+            })
+            .create();
+        unresponsiveDialog.show();
+    }
+
+    private void showRendererCrashFallbackDialog() {
+        if (isFinishing() || isDestroyed()) return;
+        dismissUnresponsiveDialog();
+        boolean zh = isZhLocale();
+        unresponsiveDialog = new AlertDialog.Builder(this)
+            .setTitle(zh ? "图形引擎需要重新加载" : "Graphics Engine Recovery")
+            .setMessage(zh
+                ? "设备图形显存紧张导致渲染进程多次中断，点击下方按钮重新加载游戏。"
+                : "The graphics renderer was interrupted repeatedly under memory pressure. Tap Reload to restart.")
+            .setCancelable(false)
+            .setPositiveButton(zh ? "重新加载" : "Reload", (d, w) -> {
+                d.dismiss();
+                consecutiveRendererRecoveries = 0;
+                if (!isFinishing() && !isDestroyed()) {
+                    recreate();
+                }
+            })
+            .create();
+        unresponsiveDialog.show();
+    }
+
+    private void dismissUnresponsiveDialog() {
+        if (unresponsiveDialog != null) {
+            try {
+                if (unresponsiveDialog.isShowing()) {
+                    unresponsiveDialog.dismiss();
+                }
+            } catch (Throwable ignored) {
+                // Ignore window-detached dialog errors
+            }
+            unresponsiveDialog = null;
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        dismissUnresponsiveDialog();
+        super.onDestroy();
     }
 
     @Override
@@ -97,6 +253,10 @@ public class MainActivity extends BridgeActivity {
                 int h = b - t;
                 if (w <= 0 || h <= 0) return;
                 float density = getResources().getDisplayMetrics().density;
+                if (w == lastGestureW && h == lastGestureH && density == lastGestureDensity) return;
+                lastGestureW = w;
+                lastGestureH = h;
+                lastGestureDensity = density;
                 int edgeW = Math.round(72f * density);
                 int maxZoneH = Math.min(h, Math.round(196f * density));
                 int topY = Math.max(0, h - maxZoneH);

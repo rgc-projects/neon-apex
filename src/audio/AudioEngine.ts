@@ -916,6 +916,10 @@ export class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
     osc.connect(g).connect(this.sfxGain);
+    osc.onended = () => {
+      osc.disconnect();
+      g.disconnect();
+    };
     osc.start(now);
     osc.stop(now + dur + 0.02);
   }
@@ -936,6 +940,11 @@ export class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
     src.connect(filt).connect(g).connect(this.sfxGain);
+    src.onended = () => {
+      src.disconnect();
+      filt.disconnect();
+      g.disconnect();
+    };
     src.start(now);
     src.stop(now + dur + 0.02);
   }
@@ -956,6 +965,11 @@ export class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
     src.connect(filt).connect(g).connect(this.sfxGain);
+    src.onended = () => {
+      src.disconnect();
+      filt.disconnect();
+      g.disconnect();
+    };
     src.start(now);
     src.stop(now + dur + 0.02);
   }
@@ -983,6 +997,11 @@ export class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
     src.connect(filt).connect(g).connect(this.sfxGain);
+    src.onended = () => {
+      src.disconnect();
+      filt.disconnect();
+      g.disconnect();
+    };
     src.start(now);
     src.stop(now + dur + 0.02);
   }
@@ -1002,7 +1021,11 @@ export class AudioEngine {
     ];
 
     this.bgmTimer = window.setInterval(() => {
-      if (!this.ctx || !this.musicFilter || this.ctx.state !== 'running' || this.muted) return;
+      if (!this.ctx || !this.musicFilter || this.ctx.state !== 'running') return;
+      if (this.muted || this.masterVol <= 0.0001 || this.musicVol <= 0.0001) {
+        this.bgmStep++;
+        return;
+      }
       const now = this.ctx.currentTime;
       const step = this.bgmStep % 64;
       const bar = Math.floor(step / 16);

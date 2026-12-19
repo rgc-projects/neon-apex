@@ -18,6 +18,7 @@ export class StudioThumbnailRenderer {
   private parts = new Map<string, string>();
   private pending = new Map<string, Job>();
   private frame = 0;
+  private suspended = false;
   private target = new THREE.WebGLRenderTarget(256, 160, { colorSpace: THREE.SRGBColorSpace, samples: 2 });
   private pixels = new Uint8Array(256 * 160 * 4);
   private canvas = document.createElement('canvas');
@@ -46,6 +47,24 @@ export class StudioThumbnailRenderer {
     this.parts.clear();
     this.imageDataCache.clear();
     for (const owned of [this.target, this.carbon, this.alloy, this.accent, this.base.geometry, this.base.material]) owned.dispose();
+  }
+
+  /** Suspend all GPU thumbnail readbacks during active gameplay/pause/context-loss while keeping persistent jobs queued. */
+  setSuspended(suspended: boolean) {
+    if (this.suspended === suspended) return;
+    this.suspended = suspended;
+    if (suspended) {
+      if (this.frame) {
+        cancelAnimationFrame(this.frame);
+        this.frame = 0;
+      }
+    } else if (this.alive && this.pending.size && !this.frame) {
+      this.frame = requestAnimationFrame(this.flush);
+    }
+  }
+
+  isSuspended(): boolean {
+    return this.suspended;
   }
 
   /** Cancel queued non-persistent thumbnail renders whose target panels are hidden (e.g. when closing Workshop). */
@@ -97,12 +116,16 @@ export class StudioThumbnailRenderer {
 
   private queue(key: string, job: Job) {
     if (!this.pending.get(key)?.keep) this.pending.set(key, job);
-    if (!this.frame) this.frame = requestAnimationFrame(this.flush);
+    if (!this.suspended && this.alive && !this.frame) this.frame = requestAnimationFrame(this.flush);
   }
 
   private flush = () => {
+    if (this.suspended || !this.alive) {
+      this.frame = 0;
+      return;
+    }
     const start = performance.now();
-    for (let i = 0; i < 2 && this.pending.size; i++) {
+    for (let i = 0; i < 2 && this.pending.size && !this.suspended && this.alive; i++) {
       const [key, job] = this.pending.entries().next().value!;
       this.pending.delete(key);
       const images = document.querySelectorAll<HTMLImageElement>(`img[data-thumb-key="${CSS.escape(key)}"]`);
@@ -129,7 +152,7 @@ export class StudioThumbnailRenderer {
       } catch (error) { console.warn('Studio snapshot failed', error); }
       if (performance.now() - start > 5) break;
     }
-    this.frame = this.pending.size ? requestAnimationFrame(this.flush) : 0;
+    this.frame = !this.suspended && this.alive && this.pending.size ? requestAnimationFrame(this.flush) : 0;
   };
   private alive = true;
 

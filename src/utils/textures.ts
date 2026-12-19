@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import { isEntryCompatibilityActive } from '../settings/SettingsManager';
+
+function worldAnisotropy(preferred: number, entryCap: number): number {
+  return isEntryCompatibilityActive() ? Math.min(preferred, entryCap) : preferred;
+}
 
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement('canvas');
@@ -117,7 +122,7 @@ export function createRoadPBRTextures(asphaltTint: string): RoadPBRTextures {
     t.wrapS = THREE.RepeatWrapping;
     t.wrapT = THREE.RepeatWrapping;
     if (isColor) t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 8;
+    t.anisotropy = worldAnisotropy(8, 2);
     return t;
   };
 
@@ -173,7 +178,7 @@ export function createConcreteTexture(): THREE.CanvasTexture {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = worldAnisotropy(8, 1);
   return tex;
 }
 
@@ -192,7 +197,7 @@ export function createCurbTexture(): THREE.CanvasTexture {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = worldAnisotropy(8, 2);
   return tex;
 }
 
@@ -232,7 +237,7 @@ export function createBoostPadTexture(): THREE.CanvasTexture {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = worldAnisotropy(8, 2);
   return tex;
 }
 
@@ -292,7 +297,7 @@ export function createRampTexture(): THREE.CanvasTexture {
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = worldAnisotropy(8, 2);
   return tex;
 }
 
@@ -465,7 +470,7 @@ export function createHyperZoneGateTexture(isEntry: boolean): THREE.CanvasTextur
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = worldAnisotropy(8, 1);
   return tex;
 }
 
@@ -636,13 +641,13 @@ export function createBuildingPBRTextures(): {
   map.wrapS = THREE.RepeatWrapping;
   map.wrapT = THREE.RepeatWrapping;
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 8;
+  map.anisotropy = worldAnisotropy(8, 1);
 
   const emissiveMap = new THREE.CanvasTexture(emissC);
   emissiveMap.wrapS = THREE.RepeatWrapping;
   emissiveMap.wrapT = THREE.RepeatWrapping;
   emissiveMap.colorSpace = THREE.SRGBColorSpace;
-  emissiveMap.anisotropy = 8;
+  emissiveMap.anisotropy = worldAnisotropy(8, 1);
 
   return { map, emissiveMap };
 }

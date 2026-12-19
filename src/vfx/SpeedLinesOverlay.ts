@@ -19,10 +19,16 @@ export class SpeedLinesOverlay {
   private quality: 'low' | 'medium' | 'high' = 'high';
   private densityScale = 1.0;
   private wasClear = true;
+  private releaseBackingWhenLow = false;
+  private backingReleased = false;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    opts?: { initialQuality?: 'low' | 'medium' | 'high'; releaseBackingWhenLow?: boolean }
+  ) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
+    this.releaseBackingWhenLow = Boolean(opts?.releaseBackingWhenLow);
 
     for (let i = 0; i < 64; i++) {
       this.streaks.push({
@@ -33,7 +39,36 @@ export class SpeedLinesOverlay {
         width: 1.0 + Math.random() * 2.2,
       });
     }
-    this.resize(window.innerWidth, window.innerHeight);
+    const initW = Math.max(1, window.innerWidth || 1);
+    const initH = Math.max(1, window.innerHeight || 1);
+    this.w = initW;
+    this.h = initH;
+    if (opts?.initialQuality) {
+      this.setQuality(opts.initialQuality);
+    }
+    this.resize(initW, initH);
+  }
+
+  public setReleaseBackingWhenLow(release: boolean): void {
+    if (this.releaseBackingWhenLow === release) return;
+    this.releaseBackingWhenLow = release;
+    if (release && this.quality === 'low') {
+      this.shrinkBackingStore();
+    } else if (!release && this.backingReleased) {
+      this.backingReleased = false;
+      this.lastDpr = 0;
+      this.resize(this.w, this.h);
+    }
+  }
+
+  private shrinkBackingStore(): void {
+    if (this.canvas.width !== 1 || this.canvas.height !== 1) {
+      this.canvas.width = 1;
+      this.canvas.height = 1;
+    }
+    this.lastDpr = 0;
+    this.backingReleased = true;
+    this.wasClear = true;
   }
 
   public setQuality(level: 'low' | 'medium' | 'high'): void {
@@ -42,26 +77,37 @@ export class SpeedLinesOverlay {
     this.densityScale = level === 'low' ? 0 : level === 'medium' ? 0.55 : 1.0;
     this.canvas.style.display = level === 'low' ? 'none' : 'block';
     if (level === 'low') {
-      if (!this.wasClear) {
+      if (this.releaseBackingWhenLow) {
+        this.shrinkBackingStore();
+      } else if (!this.wasClear) {
         this.ctx.clearRect(0, 0, this.w, this.h);
         this.wasClear = true;
       }
-    } else if (prevQuality !== level) {
+    } else if (prevQuality !== level || this.backingReleased) {
+      this.backingReleased = false;
+      this.lastDpr = 0;
       this.resize(this.w, this.h);
     }
   }
 
   public resize(width: number, height: number): void {
-    const maxDpr = this.quality === 'high' ? 1.5 : 0.75;
-    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     const nextW = Math.max(1, width);
     const nextH = Math.max(1, height);
-    if (nextW === this.w && nextH === this.h && dpr === this.lastDpr) {
+    if (this.releaseBackingWhenLow && this.quality === 'low') {
+      this.w = nextW;
+      this.h = nextH;
+      this.shrinkBackingStore();
+      return;
+    }
+    const maxDpr = this.quality === 'high' ? 1.5 : 0.75;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    if (!this.backingReleased && nextW === this.w && nextH === this.h && dpr === this.lastDpr) {
       return;
     }
     this.w = nextW;
     this.h = nextH;
     this.lastDpr = dpr;
+    this.backingReleased = false;
     this.canvas.width = Math.max(1, Math.floor(this.w * dpr));
     this.canvas.height = Math.max(1, Math.floor(this.h * dpr));
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

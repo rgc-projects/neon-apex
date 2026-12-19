@@ -65,7 +65,9 @@ import { computeAssistMask, CURRENT_RULESET, recordsManager } from '../records/R
 import {
   AIDifficulty,
   drawDistanceToFar,
+  getHardwareCapabilities,
   GraphicsSettings,
+  isEntryCompatibilityActive,
   isMobileDevice,
   settingsManager,
   SteeringAssistMode,
@@ -225,6 +227,12 @@ export class GameEngine {
   private elapsed = 0;
   private lastTime = performance.now();
   private animFrameId = 0;
+  private consecutiveLoopErrors = 0;
+  private faultCountAudio = 0;
+  private faultCountHud = 0;
+  private faultCountVfx = 0;
+  private faultCountScenery = 0;
+  private faultLastLogAt = 0;
 
   // Reusable scratch vectors (zero per-frame GC)
   private readonly _wheelL = new THREE.Vector3();
@@ -256,9 +264,13 @@ export class GameEngine {
     const initW = Math.round(window.visualViewport?.width ?? window.innerWidth);
     const initH = Math.round(window.visualViewport?.height ?? window.innerHeight);
 
+    const hwCaps = getHardwareCapabilities();
+    const entryCompatAtBoot = isEntryCompatibilityActive(settingsManager.settings.graphics);
+    document.body.classList.toggle('entry-mobile', hwCaps.entryMobile);
+
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: !entryCompatAtBoot,
       powerPreference: 'high-performance',
     });
     this.renderer.debug.checkShaderErrors = !import.meta.env.PROD;
@@ -273,32 +285,86 @@ export class GameEngine {
       (e) => {
         e.preventDefault();
         this.contextLost = true;
-        lostMode = this.showroomStage.getMode();
-        lostExposure = this.renderer.toneMappingExposure;
-        this.showroomStage.invalidateEnvCache();
-        this.scene.environment = null;
-        this.trackEnv.dispose();
-        this.disposePipeline();
-        this.releaseSceneBuffers();
-        this.handleVisibilityPause();
+        // Reveal recovery UI first before optional cleanup so a disposal failure never hides it.
         this.webglLostEl?.classList.remove('hidden');
+        this.pauseOverlay?.classList.add('hidden');
+        try {
+          this.studio?.setSuspended(true);
+        } catch {
+          // Ignore suspension errors during context loss
+        }
+        try {
+          this.audio.suspend();
+        } catch {
+          // Ignore audio errors during context loss
+        }
+        this.resetDrivingInputs();
+        if (this.state === 'RACING' || this.state === 'COUNTDOWN') {
+          this.pausedFromState = this.state;
+          this.state = 'PAUSED';
+          this.pauseRenderDirty = true;
+          try {
+            this.audio.setEngineActive(false, false);
+          } catch {
+            // Ignore audio errors during context loss
+          }
+        }
+        try {
+          lostMode = this.showroomStage.getMode();
+          lostExposure = this.renderer.toneMappingExposure;
+        } catch {
+          lostMode = 'track';
+          lostExposure = this.baseExposure;
+        }
+        for (const step of [
+          () => this.showroomStage.invalidateEnvCache(),
+          () => {
+            this.scene.environment = null;
+          },
+          () => this.trackEnv.dispose(),
+          () => this.disposePipeline(),
+          () => this.releaseSceneBuffers(),
+        ]) {
+          try {
+            step();
+          } catch (cleanupErr) {
+            console.warn('[NEON APEX] Context-loss cleanup step failed:', cleanupErr);
+          }
+        }
       },
       false
     );
     canvas.addEventListener(
       'webglcontextrestored',
       () => {
-        this.trackEnv = createProceduralEnvMap(this.renderer);
-        this.scene.environment = this.trackEnv.texture;
-        this.applyGraphicsSettings((import.meta.env.DEV ? this.previewGraphics : undefined) ?? settingsManager.settings.graphics, true);
-        this.showroomStage.setMode(lostMode);
-        if (this.showroomStage.getMode() === lostMode) this.renderer.toneMappingExposure = lostExposure;
-        this.contextLost = false;
-        this.webglLostEl?.classList.add('hidden');
-        this.precompileScene();
-        this.pauseRenderDirty = true;
-        this.lastTime = performance.now();
-        this.audio.resumeIfAllowed();
+        try {
+          this.trackEnv = createProceduralEnvMap(this.renderer);
+          this.scene.environment = this.trackEnv.texture;
+          this.applyGraphicsSettings(
+            (import.meta.env.DEV ? this.previewGraphics : undefined) ?? settingsManager.settings.graphics,
+            true
+          );
+          this.showroomStage.setMode(lostMode);
+          if (this.showroomStage.getMode() === lostMode) this.renderer.toneMappingExposure = lostExposure;
+          this.precompileScene();
+          this.contextLost = false;
+          this.consecutiveLoopErrors = 0;
+          this.renderScene();
+          this.pauseRenderDirty = true;
+          this.lastTime = performance.now();
+          this.webglLostEl?.classList.add('hidden');
+          // Preserve paused state if interrupted mid-race; never auto-resume competitive racing.
+          if (this.state === 'PAUSED') {
+            this.pauseOverlay.classList.remove('hidden');
+          } else if (this.state === 'MENU') {
+            this.studio?.setSuspended(false);
+          }
+          this.audio.resumeIfAllowed();
+        } catch (restoreErr) {
+          this.contextLost = true;
+          this.webglLostEl?.classList.remove('hidden');
+          console.error('[NEON APEX] WebGL context restoration failed:', restoreErr);
+        }
       },
       false
     );
@@ -342,7 +408,10 @@ export class GameEngine {
     // Begin decoding all locally bundled vehicle GLBs offline on startup
     supercarAssets.preloadAll(CAR_SPECS.map((c) => c.modelFile));
 
-    this.speedLines = new SpeedLinesOverlay(speedCanvas);
+    this.speedLines = new SpeedLinesOverlay(speedCanvas, {
+      initialQuality: settingsManager.settings.graphics.particles,
+      releaseBackingWhenLow: entryCompatAtBoot,
+    });
 
     // Build initial dynamic graphics pipeline & apply saved settings
     this.applyGraphicsSettings(settingsManager.settings.graphics, true);
@@ -1397,6 +1466,8 @@ export class GameEngine {
       this.lastDrawDistance = g.drawDistance;
     }
 
+    this.speedLines.setReleaseBackingWhenLow(isEntryCompatibilityActive(g));
+
     if (forceRebuild || g.particles !== this.lastParticles) {
       this.particles.setQuality(g.particles);
       this.speedLines.setQuality(g.particles);
@@ -1541,6 +1612,7 @@ export class GameEngine {
 
   private renderScene(): void {
     if (this.contextLost) return;
+    this.skidMarks.flush();
     if (this.renderer.info.autoReset) {
       this.renderer.info.autoReset = false;
     }
@@ -1993,6 +2065,11 @@ export class GameEngine {
       this.selectedRoute = this.garageDriveDraft.route;
     }
     document.body.classList.remove('in-race');
+    this.resetOptionalFaults();
+    this.consecutiveLoopErrors = 0;
+    if (!this.contextLost) {
+      this.studio?.setSuspended(false);
+    }
     this.clearRacers();
     this.particles.clear();
     this.skidMarks.clear();
@@ -2093,6 +2170,9 @@ export class GameEngine {
       }
     }
     this.resetDrivingInputs();
+    this.resetOptionalFaults();
+    this.consecutiveLoopErrors = 0;
+    this.studio?.setSuspended(true);
     this.session = policy;
     const startCtrl = settingsManager.settings.controls;
     this.raceDifficultySnapshot = startCtrl.aiDifficulty ?? 'pro';
@@ -2609,7 +2689,12 @@ export class GameEngine {
     let gpSteer = 0;
 
     // Standard HTML5 Gamepad API polling (Xbox / PlayStation / Bluetooth mobile controllers, zero GC)
-    const pads = navigator.getGamepads ? navigator.getGamepads() : null;
+    let pads: (Gamepad | null)[] | null = null;
+    try {
+      pads = navigator.getGamepads ? navigator.getGamepads() : null;
+    } catch {
+      pads = null;
+    }
     if (pads) {
       for (let i = 0; i < pads.length; i++) {
         const gp = pads[i];
@@ -2806,16 +2891,54 @@ export class GameEngine {
       }
 
       if (import.meta.env.DEV) this.labFrame?.(simDt, now);
-      this.sceneryBuild?.update(worldDt, this.elapsed, this.cameraController.camera.position);
+      if (this.faultCountScenery < 3) {
+        try {
+          this.sceneryBuild?.update(worldDt, this.elapsed, this.cameraController.camera.position);
+        } catch (err) {
+          this.recordOptionalFault('scenery', err);
+        }
+      }
       this.renderScene();
+      this.consecutiveLoopErrors = 0;
       this.recordFpsTick(now, performance.now() - frameStart, g.showFps);
     } catch (err) {
+      this.consecutiveLoopErrors++;
       if (now - this.lastLoopErrorAt > 2000) {
         this.lastLoopErrorAt = now;
         console.error('[NEON APEX] Frame loop error recovered:', err);
       }
+      // If core loop fails consecutively across frames, enter controlled recovery instead of
+      // leaving the player staring at a silently frozen frame.
+      if (this.consecutiveLoopErrors >= 3) {
+        this.resetDrivingInputs();
+        if (this.state === 'RACING' || this.state === 'COUNTDOWN') {
+          this.pausedFromState = this.state;
+          this.state = 'PAUSED';
+          this.audio.setEngineActive(false, false);
+        }
+        this.webglLostEl?.classList.remove('hidden');
+      }
     }
   };
+
+  private recordOptionalFault(name: 'audio' | 'hud' | 'vfx' | 'scenery', err: unknown): void {
+    if (name === 'audio') this.faultCountAudio++;
+    else if (name === 'hud') this.faultCountHud++;
+    else if (name === 'vfx') this.faultCountVfx++;
+    else this.faultCountScenery++;
+    const now = performance.now();
+    if (now - this.faultLastLogAt > 2000) {
+      this.faultLastLogAt = now;
+      console.warn(`[NEON APEX] Optional subsystem (${name}) fault isolated:`, err);
+    }
+  }
+
+  private resetOptionalFaults(): void {
+    this.faultCountAudio = 0;
+    this.faultCountHud = 0;
+    this.faultCountVfx = 0;
+    this.faultCountScenery = 0;
+  }
 
   private recordFpsTick(now: number, workMs: number, showFps: boolean): void {
     if (!showFps) return;
@@ -3293,29 +3416,47 @@ export class GameEngine {
         tel.licenseTargetTimeSec = this.selectedRoute.licenseGoals.targetTimeSec;
       }
     }
-    this.hud.update(tel, this.racers, this.spline);
-    this.touchControls.updateVisuals(tel, false);
+    if (this.faultCountHud < 3) {
+      try {
+        this.hud.update(tel, this.racers, this.spline);
+        this.touchControls.updateVisuals(tel, false);
+      } catch (err) {
+        this.recordOptionalFault('hud', err);
+      }
+    }
     const anyBoost =
       tel.isNitroActive || player.miniBoostTimer > 0 || player.boostPadTimer > 0 || tel.overdriveStage >= 1;
-    this.speedLines.update(
-      rawDt,
-      tel.speedKmh,
-      anyBoost,
-      tel.isSuperNitro || tel.overdriveStage === 2,
-      tel.isSlipstreaming,
-      !isSlowMo
-    );
+    if (this.faultCountVfx < 3) {
+      try {
+        this.speedLines.update(
+          rawDt,
+          tel.speedKmh,
+          anyBoost,
+          tel.isSuperNitro || tel.overdriveStage === 2,
+          tel.isSlipstreaming,
+          !isSlowMo
+        );
+      } catch (err) {
+        this.recordOptionalFault('vfx', err);
+      }
+    }
 
-    this.audio.updateTelemetry({
-      speedKmh: tel.speedKmh,
-      rpmNorm: tel.rpmNorm,
-      gear: tel.gear,
-      isDrifting: tel.isDrifting,
-      driftTier: tel.driftTier,
-      isNitro: anyBoost,
-      isSuperNitro: tel.isSuperNitro || tel.overdriveStage === 2,
-      isAirborne: tel.isAirborne,
-    });
+    if (this.faultCountAudio < 3) {
+      try {
+        this.audio.updateTelemetry({
+          speedKmh: tel.speedKmh,
+          rpmNorm: tel.rpmNorm,
+          gear: tel.gear,
+          isDrifting: tel.isDrifting,
+          driftTier: tel.driftTier,
+          isNitro: anyBoost,
+          isSuperNitro: tel.isSuperNitro || tel.overdriveStage === 2,
+          isAirborne: tel.isAirborne,
+        });
+      } catch (err) {
+        this.recordOptionalFault('audio', err);
+      }
+    }
 
     // 5. Advance Finish Slow-Mo into Results Screen
     if (isSlowMo) {
