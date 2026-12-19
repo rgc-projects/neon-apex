@@ -14,5 +14,5 @@ All 8 background music tracks bundled under `public/audio/bgm/` are custom instr
 | `public/audio/bgm/bgm_electric_stream.mp3` | Apex at Midnight | Super Akina / Shadow Pine Pass / Nujiang 72 |
 | `public/audio/bgm/bgm_blossom_mountain.mp3` | Petals in the Slipstream | Sakura Cloudline Pass |
 | `public/audio/bgm/bgm_solar_dune.mp3` | Apex of the Canyon | Solar Dune Pyramids / Redrock Canyon |
-| `public/audio/bgm/bgm_apex_coaster.mp3` | Zenith Highway | Starlight Coaster 360° Loop |
+| `public/audio/bgm/bgm_apex_coaster.mp3` | Midnight Meridian | Starlight Coaster 360° Loop |
 | `public/audio/bgm/bgm_aurora_fjord.mp3` | Fjord at Midnight | Aurora Fjord / Isle of Man TT |

@@ -24,7 +24,7 @@ export const BGM_TRACK_LIST: readonly BgmTrackMeta[] = Object.freeze([
   { id: 'touge', file: './audio/bgm/bgm_electric_stream.mp3', titleEn: 'Apex at Midnight', titleZh: '午夜弯心 · 极限山道' },
   { id: 'sakura', file: './audio/bgm/bgm_blossom_mountain.mp3', titleEn: 'Petals in the Slipstream', titleZh: '尾流樱吹雪 · 云海花道' },
   { id: 'dune', file: './audio/bgm/bgm_solar_dune.mp3', titleEn: 'Apex of the Canyon', titleZh: '沙海金字塔 · 炽热峡谷' },
-  { id: 'coaster', file: './audio/bgm/bgm_apex_coaster.mp3', titleEn: 'Zenith Highway', titleZh: '星穹天路 · 立体回环' },
+  { id: 'coaster', file: './audio/bgm/bgm_apex_coaster.mp3', titleEn: 'Midnight Meridian', titleZh: '午夜子午线 · 星穹回环' },
   { id: 'aurora', file: './audio/bgm/bgm_aurora_fjord.mp3', titleEn: 'Fjord at Midnight', titleZh: '极光峡湾 · 午夜狂飙' },
 ]);
 
