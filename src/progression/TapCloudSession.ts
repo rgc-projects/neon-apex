@@ -60,6 +60,7 @@ export class TapCloudSession {
     if (epoch !== this.accountEpoch || !configured?.configured) return false;
     this.isConfigured = true;
     tapSession = this;
+    this.notify();
     return this.connect(false);
   }
   login() { return this.connect(true); }

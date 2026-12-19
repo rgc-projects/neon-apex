@@ -12,6 +12,7 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 - **顶部弯道与倾角提示稳定化（`CarPhysics.ts`, `HUD.ts`, `style.css`, `scripts/test_corner_callout_stability.ts`）**：将展示用稳定态（`140ms` 空窗保持与倾角锁存、`2.05 / 1.75 rad` 发卡弯滞回）与物理辅助字段彻底分离，并固定 `.corner-callout` 宽度，彻底消除弯道标签与 `90°` 提示高速抖动闪烁。
 - **过山车与高架桥墩共享支撑重构及全赛道穿模门禁（`CoasterSupports.ts`, `ViaductSupports.ts`, `SceneryBuilder.ts`, `scripts/validate_track_geometry.mjs`）**：修复星穹过山车高倾角弯钢横梁与螺旋斜撑穿透路面产生锥形凸起的问题，抽离共享桥梁支撑生成器并新增全库 36 条路线真实 SAT 三角形 vs OBB/AABB 穿模校验门禁（`npm run test:track`）。
 - **结算界面重排与排名估算修正（`index.html`, `ResultsUI.ts`, `style.css`, `GameEngine.ts`）**：将头部与奖励/解锁轨分离，锁定名次徽章不挤压，把 CR 奖励重组为总计/明细/余额三段式、多条成就与涂装/精通拆分为结构化胶囊并支持 3 项及以上成就一键展开/折叠，手机横屏一屏完整呈现免滚动；同时修复未冲线 AI 估算完赛时间偶发倒挂问题。
+- **修复 Android 端 TapTap 登录与云存档挂载回归（`TapAccountBar.ts`, `TapCloudSession.ts`, `tap-account.css`）**：适配新版全局顶部栏 `#app-shell-bar`，修复旧 `.menu-header` 选择器为空导致启动时中止 TapTap 会话初始化的回归问题，恢复顶部栏 `[TapTap 登录]` 入口、`设置 → 存档` 云存档面板与自动静默恢复。
 
 ---
 

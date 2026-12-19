@@ -3,8 +3,9 @@ import type { TapCloudSession } from '../../progression/TapCloudSession';
 import './tap-account.css';
 
 export function mountTapAccount(session: TapCloudSession, openSave: () => void) {
-  const button = document.querySelector<HTMLButtonElement>('#tap-account')!;
-  const header = button.closest('.menu-header')!;
+  const button = document.querySelector<HTMLButtonElement>('#tap-account');
+  if (!button) return () => {};
+  const header = button.closest<HTMLElement>('#app-shell-bar, .menu-header');
   const avatar = document.createElement('span');
   const name = document.createElement('span');
   const dot = document.createElement('span');
@@ -14,7 +15,7 @@ export function mountTapAccount(session: TapCloudSession, openSave: () => void) 
   avatar.ariaHidden = dot.ariaHidden = 'true';
   const render = () => {
     button.hidden = !(session.isAvailable && session.isConfigured);
-    header.classList.toggle('with-account', !button.hidden);
+    header?.classList.toggle('with-account', !button.hidden);
     if (button.hidden) return;
     const { player, status } = session;
     button.classList.toggle('tap-login', !player);

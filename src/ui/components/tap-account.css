@@ -92,3 +92,53 @@
   #tap-guest:not([hidden]) { padding-top: 6px; }
   #results-overlay .with-guest { max-height: calc(100dvh - 24px); }
 }
+
+/* Global Shell Bar (#app-shell-bar) responsive integration for #tap-account */
+#app-shell-bar #tap-account:not([hidden]) {
+  height: 34px;
+  padding: 3px 11px 3px 5px;
+  font-size: 12.5px;
+}
+
+@media (max-width: 1180px) {
+  #app-shell-bar.with-account {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+}
+
+@media (max-width: 1080px) and (orientation: landscape), (max-height: 540px) {
+  #app-shell-bar.with-account {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  #app-shell-bar #tap-account:not([hidden]) {
+    height: 30px;
+    padding: 2px 9px 2px 4px;
+    gap: 5px;
+    font-size: 11.5px;
+  }
+  #app-shell-bar #tap-account .tap-avatar {
+    width: 20px;
+    height: 20px;
+    font-size: 13px;
+  }
+  #app-shell-bar .tap-name {
+    max-width: 76px;
+  }
+}
+
+@media (max-width: 760px) and (orientation: portrait) {
+  #app-shell-bar #tap-account:not([hidden]) {
+    height: 30px;
+    padding: 2px 8px 2px 4px;
+    gap: 4px;
+    font-size: 11px;
+  }
+  #app-shell-bar #tap-account .tap-avatar {
+    width: 20px;
+    height: 20px;
+    font-size: 13px;
+  }
+  #app-shell-bar .tap-name {
+    max-width: 68px;
+  }
+}
