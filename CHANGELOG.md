@@ -5,6 +5,15 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ---
 
+## [2.5.6] — 2026-12-20 · Android 27 · Windows 2.5.6.0
+
+- **全新 8 首原创主题原声带与「原声电台」系统（`BgmPlayer.ts`, `AudioEngine.ts`, `SettingsUI.ts`, `GameEngine.ts`, `public/audio/bgm/`）**：全面升级为 8 首定制主题纯器乐原声，覆盖大厅展厅、赛博都市、海岸公路、极限山道漂移、樱吹雪花道、未来沙海峡谷、星穹 360° 过山车与极光峡湾/曼岛 TT；采用低内存流式硬件解码 + 650ms 交叉淡入淡出切歌、超长赛道自动顺播歌单，在「设置 → 音频」与局内暂停菜单新增电台切歌控制，并完成 BGM/音效黄金混音比例校准（保留代码合成 BGM 作为异常兜底）。
+- **低端入门机专项防卡死隔离与容灾恢复（`SettingsManager.ts`, `GameEngine.ts`, `CarModel.ts`, `SkidMarkSystem.ts`, `StudioThumbnailRenderer.ts`, `SpeedLinesOverlay.ts`, `MainActivity.java`, `scripts/test_entry_stability.ts`）**：
+  - 严格隔离 `entryMobile` 入门安卓 GPU 兼容档（如 Mali-G57 MC2 / Mali-G52 / Adreno 61x），仅在入门机兼容档关闭默认帧缓冲硬件 MSAA、释放隐藏速度线画布、降低远景贴图各向异性并一次性迁移历史无上限 `v2.4.0` 存档，**桌面端与绝大多数正常手机画质、抗锯齿、帧率与操控手感 0 降级**；
+  - 全平台无感优化：车身静态合批保留索引几何降低内存占用（逐三角等价验证）、修复多车胎痕脏区间互相覆盖、赛中挂起缩略图同步 GPU 回读、提升 WebGL 丢失恢复窗至顶层、隔离主循环非核心子系统异常，并在 Android 原生壳接入 `WebViewRenderProcessClient` 与 `onRenderProcessGone` 渲染进程假死/崩溃恢复机制。
+
+---
+
 ## [2.5.5] — 2026-12-19 · Android 26 · Windows 2.5.5.0
 
 - **修复移动端氮气按钮一直显示 `40%` 与倒计时标签不刷新问题（`TouchControls.ts`, `scripts/test_touch_controls.mjs`）**：修正 `#touch-nitro` 与 `#touch-gas` 子元素选择器笔误，恢复手机端氮气按钮实时百分比（`0%–100%`）、超级氮气、漂移禁用及发车倒计时「轰油门」动态提示。
