@@ -5,6 +5,12 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ---
 
+## [2.5.5] — 2026-12-19 · Android 26 · Windows 2.5.5.0
+
+- **修复移动端氮气按钮一直显示 `40%` 与倒计时标签不刷新问题（`TouchControls.ts`, `scripts/test_touch_controls.mjs`）**：修正 `#touch-nitro` 与 `#touch-gas` 子元素选择器笔误，恢复手机端氮气按钮实时百分比（`0%–100%`）、超级氮气、漂移禁用及发车倒计时「轰油门」动态提示。
+
+---
+
 ## [2.5.4] — 2026-12-19 · Android 25 · Windows 2.5.4.0
 
 - **纯单机离线合规版打包（`rgc.config.ts`, `main.ts`, `PrivacyModal.ts`, `SettingsUI.ts`, `android/app/build.gradle`, `TapSdkPlugin.java`）**：移除 Android 端 TapTap 登录/云存档/TapADN/OkHttp 等全部联网 SDK 依赖及代码内自有域名外链（`gcrdev.top`），实现零外部网络请求、零第三方联网 SDK 的纯单机离线包体，满足《单机游戏确认书》免 APP 备案合规要求；同时完整保留本地双槽自动存档、`NAP2` 离线备份码与安卓原生 `.neonapex` 文件导出/导入能力（APK 体积同步大幅精简）。
