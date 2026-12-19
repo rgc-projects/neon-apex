@@ -1,9 +1,9 @@
 # NEON APEX — 项目交接手册与阶段工作总结（Project Handoff & Summary）
 
 > **更新日期**：2026-12-19
-> **当前分支与状态**：`main`（`v2.5.2` 完整本轮修复本地提交，尚未推送 `origin/main` 与商店）
-> **当前代码基线版本**：`v2.5.2`（Android `versionCode = 23` / Windows `2.5.2.0`）。这是本地代码基线，不等同于 TapTap 已上架版本。
-> **TapTap 线上状态**：本轮未通过商店 API 重新核验，也未上传新包；请勿把本地 `v2.5.2` 推断为已审核或已上线版本。
+> **当前分支与状态**：`main`（tag `v2.5.3` 正式发布基线）
+> **当前代码基线版本**：`v2.5.3`（Android `versionCode = 24` / Windows `2.5.3.0`）。
+> **TapTap 线上状态**：已同步 `v2.5.3`（Android APK + Windows PC ZIP）并提交 TapTap 审核（上一在线版本为 `v2.5.2 / V-20261218`）。
 
 ---
 
