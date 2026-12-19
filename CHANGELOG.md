@@ -5,6 +5,12 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ---
 
+## [2.5.4] — 2026-12-19 · Android 25 · Windows 2.5.4.0
+
+- **纯单机离线合规版打包（`rgc.config.ts`, `main.ts`, `PrivacyModal.ts`, `SettingsUI.ts`, `android/app/build.gradle`, `TapSdkPlugin.java`）**：移除 Android 端 TapTap 登录/云存档/TapADN/OkHttp 等全部联网 SDK 依赖及代码内自有域名外链（`gcrdev.top`），实现零外部网络请求、零第三方联网 SDK 的纯单机离线包体，满足《单机游戏确认书》免 APP 备案合规要求；同时完整保留本地双槽自动存档、`NAP2` 离线备份码与安卓原生 `.neonapex` 文件导出/导入能力（APK 体积同步大幅精简）。
+
+---
+
 ## [2.5.3] — 2026-12-19 · Android 24 · Windows 2.5.3.0
 
 - **修复 Android 端 TapTap 登录与云存档挂载回归（`TapAccountBar.ts`, `TapCloudSession.ts`, `tap-account.css`）**：适配新版全局顶部栏 `#app-shell-bar`，修复旧 `.menu-header` 选择器为空导致启动时中止 TapTap 会话初始化的回归问题，恢复顶部栏 `[TapTap 登录]` 入口、`设置 → 存档` 云存档面板与自动静默恢复。

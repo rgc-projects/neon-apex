@@ -18,7 +18,6 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(TapSdkPlugin.class);
-        registerPlugin(RgcAdsPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Keep phone screen awake during tilt/auto-gas races

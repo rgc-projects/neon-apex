@@ -1,5 +1,5 @@
 import { i18n, Language, t } from '../i18n/i18n';
-import { openPrivacyPolicyViewer, PRIVACY_POLICY_URL } from './PrivacyModal';
+import { openPrivacyPolicyViewer } from './PrivacyModal';
 import {
   AIDifficulty,
   AntiAliasingMode,
@@ -844,7 +844,6 @@ export class SettingsUI {
           </div>
           <div class="set-inline-actions">
             <button type="button" id="btn-open-privacy" class="set-auto-btn">${cur === 'en' ? 'View Policy' : '查看正文'}</button>
-            <a class="set-auto-btn" style="text-decoration:none;" href="${PRIVACY_POLICY_URL}" target="_blank" rel="noopener noreferrer">${cur === 'en' ? 'Web Link' : '网页版'}</a>
           </div>
         </div>
       </div>

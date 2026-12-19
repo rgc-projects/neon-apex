@@ -1,9 +1,9 @@
 # NEON APEX — 项目交接手册与阶段工作总结（Project Handoff & Summary）
 
 > **更新日期**：2026-12-19
-> **当前分支与状态**：`main`（tag `v2.5.3` 正式发布基线）
-> **当前代码基线版本**：`v2.5.3`（Android `versionCode = 24` / Windows `2.5.3.0`）。
-> **TapTap 线上状态**：已同步 `v2.5.3`（Android APK + Windows PC ZIP）并提交 TapTap 审核（上一在线版本为 `v2.5.2 / V-20261218`）。
+> **当前分支与状态**：`main`（tag `v2.5.4` 纯单机离线合规发布基线）
+> **当前代码基线版本**：`v2.5.4`（Android `versionCode = 25` / Windows `2.5.4.0`）。
+> **TapTap 线上状态**：已切回纯单机离线模式（移除 TapSDK/TapADN/OkHttp 原生联网依赖及代码内自有域名外链，保留本地双槽 + `NAP2` + `.neonapex` 离线备份），待《单机游戏确认书》资质过审后直接重提 `v2.5.4`。
 
 ---
 
@@ -18,7 +18,7 @@
 | **Android 原生端** | 包名 `top.gcrdev.neonapex`（Capacitor 7，`minSdk = 23`，`compileSdk / targetSdk = 35`，ABI 锁定 `arm64-v8a` / `armeabi-v7a`） |
 | **Windows 桌面端** | `desktop/`（`.NET 8 WinForms + WebView2` 自包含 `win-x64`，入口 `NEON-APEX.exe`，本地虚拟域名 `app.neonapex.local`） |
 | **多端统一底座** | `@rgc/game-kit v0.1.3`（`rgc.config.ts` 统一管理 `web / taptap / android` 三端构建与裁剪门禁） |
-| **TapSDK & 广告** | Android 已集成 `TapSDK v4.11.3`（登录 + 云存档）与 `TapADN 5.3.5.6`（激励视频已验证可播，**当前通过 `defaultRemoteConfig.adsEnabled = false` 开关隐藏**，待软著与媒体审核正式通过后一键开启） |
+| **存档与离线合规** | 当前 Android / Windows 发布包为**纯单机离线构建**（`cloud: 'local'`，无 TapSDK / TapADN / OkHttp 联网依赖，无自有域名外链），完整保留本地双槽原子存档 + `NAP2` 离线存档码 + `.neonapex` 文件导出/导入（未来若办理工信部 APP 备案，可从 Git 历史一键恢复 TapSDK 云存档） |
 | **玩法与资产规模** | **14 条原创主题赛道 / 36 条可玩路线**（14 标准 + 10 逆向 + 11 单人分段计时 + 1 驾照考证）、**5 台离线 Draco `.glb` 超跑**、**深度改装车间 2.0（真实 3D 离屏棚拍配件缩略图 + 5 阶机械图标 + 10 款实时配色拉花卡 + 9 款动态材质球 + 每车 6 槽实车 3D 涂装方案与赛前一键换装）**、**专属车行 + 动态改装分级车库 + 18 项成就 + 6 级 Rank/PI + 4 档 PI 匹配 AI**、**20:9 全面屏触屏 HUD 布局与编辑器**、**100% 离线字体与资产** |
 | **三端裁剪门禁** | `npm run check:strip` 全绿：最近一次全量门禁约为 `taptap 8.16 MB / 20 MB`、`android 8.16 MB / 25 MB`、`web 8.15 MB / 20 MB`（`0 src/dev` 泄漏、`0` 实验室符号） |
 | **本轮交接状态** | 已完成浮动摇杆默认恢复、移动端多指输入修复、弯道提示稳定化、地图支撑/锥形凸起修复与回归脚本；本次只完善本地代码和文档，未执行 `git push`、Release、TapTap 上传或强制覆盖操作 |

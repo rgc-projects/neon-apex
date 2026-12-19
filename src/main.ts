@@ -55,7 +55,7 @@ window.addEventListener('DOMContentLoaded', () => {
       platform.platform.signalGameReady();
       if (writable && ads) void rewardedAdService.startAfterConsent(platform, ads, repository,
         active => engine.setAdActive(active));
-      if (plugin && writable) {
+      if (plugin && writable && platform.platform.cloudProviderId === 'taptap-cloud') {
         session = new TapCloudSession(platform, plugin, repository, storage);
         offAccount = mountTapAccount(session, () => engine.openSaveSettings());
         await session.start();
