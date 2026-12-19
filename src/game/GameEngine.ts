@@ -3350,13 +3350,17 @@ export class GameEngine {
     const p = this.playerRacer!;
     const playerFinish = p.finishTime ?? p.raceTime;
 
-    // Estimate realistic finish times for any AI cars still slightly behind the line
+    // Estimate realistic, strictly monotonic finish times for any AI cars still behind the line
+    let prevFinishTime: number | null = null;
     const standings: RacerStanding[] = sortedRacers.map((r, idx) => {
       let fTime = r.finishTime;
       if (fTime === null) {
         const remaining = Math.max(0, r.totalLaps * this.spline.totalLength - r.totalProgress);
-        fTime = playerFinish + remaining / Math.max(r.speed, 65);
+        const estimated = playerFinish + remaining / Math.max(r.speed, 65);
+        const minMonotonic = prevFinishTime !== null ? prevFinishTime + 0.08 : playerFinish + 0.05;
+        fTime = Math.max(estimated, minMonotonic);
       }
+      prevFinishTime = fTime;
       return {
         id: r.id,
         name: r.name,

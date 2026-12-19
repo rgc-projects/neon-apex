@@ -11,6 +11,7 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 - **移动端多指触控防卡死重构（`TouchControls.ts`, `GameEngine.ts`, `scripts/test_touch_controls.mjs`）**：按初始触点落点绑定按键与摇杆，在 window capture 阶段持续对账真实 `e.touches` 自动释放系统/WebView 漏派发的 `touchend`，杜绝双手操作时“右键按死/锁死转向”与触点 ID 复用误触氮气；暂停、切后台、失焦与完赛统一清空驾驶输入并忽略键盘长按重复。
 - **顶部弯道与倾角提示稳定化（`CarPhysics.ts`, `HUD.ts`, `style.css`, `scripts/test_corner_callout_stability.ts`）**：将展示用稳定态（`140ms` 空窗保持与倾角锁存、`2.05 / 1.75 rad` 发卡弯滞回）与物理辅助字段彻底分离，并固定 `.corner-callout` 宽度，彻底消除弯道标签与 `90°` 提示高速抖动闪烁。
 - **过山车与高架桥墩共享支撑重构及全赛道穿模门禁（`CoasterSupports.ts`, `ViaductSupports.ts`, `SceneryBuilder.ts`, `scripts/validate_track_geometry.mjs`）**：修复星穹过山车高倾角弯钢横梁与螺旋斜撑穿透路面产生锥形凸起的问题，抽离共享桥梁支撑生成器并新增全库 36 条路线真实 SAT 三角形 vs OBB/AABB 穿模校验门禁（`npm run test:track`）。
+- **结算界面重排与排名估算修正（`index.html`, `ResultsUI.ts`, `style.css`, `GameEngine.ts`）**：将头部与奖励/解锁轨分离，锁定名次徽章不挤压，把 CR 奖励重组为总计/明细/余额三段式、多条成就与涂装/精通拆分为结构化胶囊并支持 3 项及以上成就一键展开/折叠，手机横屏一屏完整呈现免滚动；同时修复未冲线 AI 估算完赛时间偶发倒挂问题。
 
 ---
 

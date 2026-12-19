@@ -24,9 +24,11 @@ export class ResultsUI {
   private readonly nextTrackBtn = document.getElementById('btn-results-next-track');
   private readonly backMenuBtn = document.getElementById('btn-back-menu')!;
   private readonly recordBannerEl = document.getElementById('results-record-banner');
+  private readonly rewardsStripEl = document.getElementById('results-rewards-strip');
   private readonly cosmeticBannerEl = document.getElementById('results-cosmetic-banner');
   private readonly crBannerEl = document.getElementById('results-cr-banner');
   private lastResults: RaceResults | null = null;
+  private achExpanded = false;
   private offBonus?: () => void;
 
   constructor(callbacks: { onRaceAgain: () => void; onNextTrack?: () => void; onBackToMenu: () => void }) {
@@ -52,6 +54,7 @@ export class ResultsUI {
 
   public show(res: RaceResults): void {
     this.lastResults = res;
+    this.achExpanded = false;
     this.render(res);
     this.setVisible(true);
     this.prompt.show(res);
@@ -67,6 +70,7 @@ export class ResultsUI {
         } else if (this.crBannerEl) {
           this.crBannerEl.textContent = t('adBalance', { cr: balance.toLocaleString() });
           this.crBannerEl.classList.remove('hidden');
+          this.rewardsStripEl?.classList.remove('hidden');
         }
       });
     }
@@ -111,6 +115,25 @@ export class ResultsUI {
       this.badgeEl.textContent = `#${res.rank}`;
     }
 
+    const badgeTier =
+      mode === 'race'
+        ? res.rank === 1
+          ? 'rank-1'
+          : res.rank === 2
+            ? 'rank-2'
+            : res.rank === 3
+              ? 'rank-3'
+              : 'rank-other'
+        : res.medal === 'gold'
+          ? 'rank-1'
+          : res.medal === 'silver'
+            ? 'rank-2'
+            : res.medal === 'bronze'
+              ? 'rank-3'
+              : 'rank-other';
+    this.badgeEl.classList.remove('rank-1', 'rank-2', 'rank-3', 'rank-other');
+    this.badgeEl.classList.add(badgeTier);
+
     if (this.recordBannerEl) {
       if (res.saveFailed) {
         this.recordBannerEl.textContent = t('saveRaceFailed');
@@ -129,65 +152,119 @@ export class ResultsUI {
       }
     }
 
-    if (this.cosmeticBannerEl) {
-      const msgs: string[] = [];
-      if (res.unlockedAchievements && res.unlockedAchievements.length > 0) {
-        const names = res.unlockedAchievements
-          .map((a) => `${a.icon} ${i18n.isZh ? a.nameZh : a.nameEn} (+${a.rewardCr.toLocaleString()} CR)`)
-          .join(' · ');
-        msgs.push(t('resAchUnlocked', { names }));
-      }
-      const ids = res.unlockedCosmeticIds ?? [];
-      if (ids.length > 0) {
-        const names = ids
-          .map((id) => {
-            const p = cosmeticManager.getPackById(id);
-            return i18n.isZh ? p.nameZh : p.nameEn;
-          })
-          .join(' · ');
-        msgs.push(t('resCosmeticUnlocked', { names }));
-      }
-      if (res.masteryLeveledUp && res.masteryLevel && res.masteryTitle && res.masteryXpGained) {
-        const playerStanding = res.standings.find((s) => s.isPlayer);
-        msgs.push(
-          t('resMasteryUp', {
-            car: playerStanding?.carName ?? 'CAR',
-            lv: res.masteryLevel,
-            title: res.masteryTitle,
-            xp: res.masteryXpGained,
-          })
-        );
-      } else if (res.ghostSaved) {
-        msgs.push(t('resGhostSaved'));
-      }
-      if (msgs.length > 0) {
-        this.cosmeticBannerEl.textContent = msgs.join('  |  ');
-        this.cosmeticBannerEl.classList.remove('hidden');
-      } else {
-        this.cosmeticBannerEl.classList.add('hidden');
-      }
-    }
-
+    let hasCr = false;
     if (this.crBannerEl) {
       if (res.crPayout && res.crPayout.totalCr > 0) {
         const p = res.crPayout;
-        const extras: string[] = [];
-        if ((p.assistBonusCr ?? 0) > 0) extras.push(t('resCrExtraAssist', { v: (p.assistBonusCr ?? 0).toLocaleString() }));
-        if (p.driftBonus > 0) extras.push(t('resCrExtraDrift', { v: p.driftBonus.toLocaleString() }));
-        if (p.recordBonus > 0) extras.push(t('resCrExtraRecord', { v: p.recordBonus.toLocaleString() }));
-        if (p.milestoneBonus > 0) extras.push(t('resCrExtraMilestone', { v: p.milestoneBonus.toLocaleString() }));
-        const puristSuffix = p.isPurist ? t('resPuristTag') : '';
-        this.crBannerEl.textContent =
-          t('resCrEarned', {
-            total: p.totalCr.toLocaleString(),
-            race: p.raceCr.toLocaleString(),
-            extra: extras.join(''),
-            bal: p.newBalance.toLocaleString(),
-          }) + puristSuffix;
+        const isZh = i18n.isZh;
+        const parts: string[] = [isZh ? `完赛 ${p.raceCr.toLocaleString()}` : `Race ${p.raceCr.toLocaleString()}`];
+        if ((p.assistBonusCr ?? 0) > 0) {
+          parts.push(isZh ? `无辅助 ${(p.assistBonusCr ?? 0).toLocaleString()}` : `No-Assist ${(p.assistBonusCr ?? 0).toLocaleString()}`);
+        }
+        if (p.driftBonus > 0) parts.push(isZh ? `漂移 ${p.driftBonus.toLocaleString()}` : `Drift ${p.driftBonus.toLocaleString()}`);
+        if (p.recordBonus > 0) parts.push(isZh ? `破纪录 ${p.recordBonus.toLocaleString()}` : `Record ${p.recordBonus.toLocaleString()}`);
+        if (p.milestoneBonus > 0) parts.push(isZh ? `里程碑 ${p.milestoneBonus.toLocaleString()}` : `Milestone ${p.milestoneBonus.toLocaleString()}`);
+
+        this.crBannerEl.textContent = '';
+        const totalSpan = document.createElement('span');
+        totalSpan.className = 'cr-total mono';
+        totalSpan.textContent = `💰 +${p.totalCr.toLocaleString()} CR`;
+        this.crBannerEl.appendChild(totalSpan);
+
+        const detailSpan = document.createElement('span');
+        detailSpan.className = 'cr-breakdown';
+        detailSpan.textContent = parts.join(' · ');
+        this.crBannerEl.appendChild(detailSpan);
+
+        if (p.isPurist) {
+          const puristSpan = document.createElement('span');
+          puristSpan.className = 'cr-purist';
+          puristSpan.textContent = isZh ? '🏆 纯粹驾驶' : '🏆 PURIST';
+          this.crBannerEl.appendChild(puristSpan);
+        }
+
+        const balSpan = document.createElement('span');
+        balSpan.className = 'cr-balance mono';
+        balSpan.textContent = isZh ? `余额 ${p.newBalance.toLocaleString()} CR` : `Bal ${p.newBalance.toLocaleString()} CR`;
+        this.crBannerEl.appendChild(balSpan);
+
         this.crBannerEl.classList.remove('hidden');
+        hasCr = true;
       } else {
+        this.crBannerEl.textContent = '';
         this.crBannerEl.classList.add('hidden');
       }
+    }
+
+    let hasUnlocks = false;
+    if (this.cosmeticBannerEl) {
+      this.cosmeticBannerEl.textContent = '';
+      const isZh = i18n.isZh;
+      const appendChip = (kind: string, text: string) => {
+        const chip = document.createElement('span');
+        chip.className = `result-chip ${kind}`;
+        chip.textContent = text;
+        this.cosmeticBannerEl!.appendChild(chip);
+        hasUnlocks = true;
+      };
+
+      const ids = res.unlockedCosmeticIds ?? [];
+      for (const id of ids) {
+        const p = cosmeticManager.getPackById(id);
+        const name = isZh ? p.nameZh : p.nameEn;
+        appendChip('cosmetic', isZh ? `✨ 新涂装 · ${name}` : `✨ Livery · ${name}`);
+      }
+
+      if (res.masteryLeveledUp && res.masteryLevel && res.masteryTitle && res.masteryXpGained) {
+        const playerStanding = res.standings.find((s) => s.isPlayer);
+        appendChip(
+          'mastery',
+          `⭐ ${playerStanding?.carName ?? 'CAR'} Lv.${res.masteryLevel} ${res.masteryTitle} (+${res.masteryXpGained} XP)`
+        );
+      } else if (res.ghostSaved) {
+        appendChip('ghost', t('resGhostSaved'));
+      }
+
+      const achievements = res.unlockedAchievements ?? [];
+      if (achievements.length > 0) {
+        if (achievements.length <= 2 || this.achExpanded) {
+          for (const a of achievements) {
+            appendChip('ach', `${a.icon} ${isZh ? a.nameZh : a.nameEn} +${a.rewardCr.toLocaleString()} CR`);
+          }
+          if (achievements.length > 2) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'result-chip ach-toggle';
+            btn.textContent = isZh ? '收起成就 ▴' : 'Show Less ▴';
+            btn.addEventListener('click', () => {
+              this.achExpanded = false;
+              if (this.lastResults) this.render(this.lastResults);
+            });
+            this.cosmeticBannerEl.appendChild(btn);
+            hasUnlocks = true;
+          }
+        } else {
+          const totalAchCr = achievements.reduce((sum, item) => sum + item.rewardCr, 0);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'result-chip ach-toggle';
+          btn.textContent = isZh
+            ? `🏆 解锁 ${achievements.length} 项成就 (+${totalAchCr.toLocaleString()} CR) ▾`
+            : `🏆 ${achievements.length} Achievements (+${totalAchCr.toLocaleString()} CR) ▾`;
+          btn.addEventListener('click', () => {
+            this.achExpanded = true;
+            if (this.lastResults) this.render(this.lastResults);
+          });
+          this.cosmeticBannerEl.appendChild(btn);
+          hasUnlocks = true;
+        }
+      }
+
+      this.cosmeticBannerEl.classList.toggle('hidden', !hasUnlocks);
+    }
+
+    if (this.rewardsStripEl) {
+      this.rewardsStripEl.classList.toggle('hidden', !hasCr && !hasUnlocks);
     }
 
     this.totalTimeEl.textContent = formatTime(res.totalTime);
