@@ -45,6 +45,7 @@ function mountPrivacyModal(mode: 'consent' | 'viewer', onAccepted?: () => void):
   overlay.setAttribute('aria-modal', 'true');
 
   if (mode === 'consent') {
+    (window as Window & { __NEON_APEX_PRIVACY_WAITING__?: boolean }).__NEON_APEX_PRIVACY_WAITING__ = true;
     overlay.innerHTML = `
       <div class="privacy-modal-card">
         <div class="privacy-modal-header">
@@ -116,6 +117,7 @@ function mountPrivacyModal(mode: 'consent' | 'viewer', onAccepted?: () => void):
   });
 
   overlay.querySelector('#btn-privacy-accept')?.addEventListener('click', () => {
+    (window as Window & { __NEON_APEX_PRIVACY_WAITING__?: boolean }).__NEON_APEX_PRIVACY_WAITING__ = false;
     savePrivacyConsent();
     overlay.remove();
     onAccepted?.();

@@ -20,6 +20,61 @@
   <link rel="manifest" href="./manifest.json" />
   <title>NEON APEX · 3D 未来街机赛车</title>
   <link rel="stylesheet" href="/src/style.css" />
+  <script>
+    (function () {
+      if (typeof globalThis === 'undefined') {
+        window.globalThis = window;
+      }
+      function getWebViewTag() {
+        var m = /Chrome\/(\d+)/i.exec(navigator.userAgent || '');
+        return m ? 'WebView/Chrome ' + m[1] : '';
+      }
+      function showBootFailure(reason) {
+        if (window.__NEON_APEX_BOOT_READY__) return;
+        var sub = document.getElementById('boot-sub');
+        var splash = document.getElementById('boot-splash');
+        if (!sub || !splash) return;
+        var tag = getWebViewTag();
+        sub.textContent = reason + (tag ? '（当前内核：' + tag + '）' : '');
+        sub.style.color = '#ffd166';
+        sub.style.maxWidth = '380px';
+        sub.style.textAlign = 'center';
+        sub.style.lineHeight = '1.5';
+        if (!document.getElementById('boot-retry-btn')) {
+          var btn = document.createElement('button');
+          btn.id = 'boot-retry-btn';
+          btn.type = 'button';
+          btn.textContent = '重新加载游戏';
+          btn.style.marginTop = '12px';
+          btn.style.padding = '8px 18px';
+          btn.style.borderRadius = '8px';
+          btn.style.border = '1px solid rgba(34,229,255,0.6)';
+          btn.style.background = 'rgba(14,32,62,0.92)';
+          btn.style.color = '#eaf6ff';
+          btn.style.fontSize = '13px';
+          btn.style.fontWeight = '700';
+          btn.style.cursor = 'pointer';
+          btn.onclick = function () { window.location.reload(); };
+          var inner = splash.querySelector('.boot-splash-inner') || splash;
+          inner.appendChild(btn);
+        }
+      }
+      window.__NEON_APEX_BOOT_FAIL__ = showBootFailure;
+      window.addEventListener('error', function (ev) {
+        if (window.__NEON_APEX_BOOT_READY__ || window.__NEON_APEX_PRIVACY_WAITING__) return;
+        var msg = (ev && ev.message) ? String(ev.message) : '脚本加载失败';
+        showBootFailure('启动异常：' + msg + '，请尝试重试或更新系统 WebView');
+      });
+      setTimeout(function () {
+        if (window.__NEON_APEX_BOOT_READY__ || window.__NEON_APEX_PRIVACY_WAITING__) return;
+        if (!window.__NEON_APEX_BOOT_STARTED__) {
+          showBootFailure('设备系统 WebView 版本过低导致启动脚本未运行，请更新 Android System WebView 后重试');
+        } else {
+          showBootFailure('引擎初始化超时，请点击下方重试');
+        }
+      }, 12000);
+    })();
+  </script>
 </head>
 <body>
   <div id="app">

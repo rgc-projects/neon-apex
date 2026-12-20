@@ -219,6 +219,8 @@ export class MenuUI {
     this.menuToastEl.className = 'menu-toast hidden';
     this.menuToastEl.setAttribute('role', 'status');
     this.root.appendChild(this.menuToastEl);
+    this.root.classList.toggle('car-dock-open', !document.getElementById('hub-car-dock')?.classList.contains('collapsed'));
+    this.root.classList.toggle('garage-drawer-open', Boolean(this.garageDrawerEl && !this.garageDrawerEl.classList.contains('hidden')));
     this.mountVectorIcons();
     this.loadFavorites();
     liveProfile?.onRestore(() => {
@@ -774,6 +776,7 @@ export class MenuUI {
     }
     this.quickCarPopoverEl.classList.toggle('hidden', !open);
     document.getElementById('hub-car-dock')?.classList.toggle('collapsed', !open);
+    this.root.classList.toggle('car-dock-open', open);
     this.hubSwitchCarBtn?.classList.toggle('open', open);
     this.hubSwitchCarBtn?.setAttribute('aria-expanded', String(open));
     if (notifyCamera) this.callbacks.onSubPageChange?.('lobby');
@@ -890,6 +893,7 @@ export class MenuUI {
       this.achievementsModal.close();
     }
     this.garageDrawerEl.classList.toggle('hidden', !open);
+    this.root.classList.toggle('garage-drawer-open', open);
     this.hubGarageBtn?.classList.toggle('active', open);
     this.hubActiveCarCard?.classList.toggle('open', open);
     if (open) {
@@ -1072,7 +1076,10 @@ export class MenuUI {
         <span class="car-rank-pill ${promoted ? 'promoted' : ''}" data-rank="${curEval.carClass}">${curEval.carClass} ${curEval.pi}${promoted ? ' ▲' : ''}</span>
         ${rightBadge}
       `;
-      btn.querySelectorAll('.car-shop-tag:not(.aa-card-top .car-shop-tag), .vehicle-meta .car-rank-pill').forEach((n) => n.remove());
+      btn.querySelectorAll('.car-shop-tag, .vehicle-meta .car-rank-pill').forEach((n) => {
+        if (n.classList.contains('car-shop-tag') && n.closest('.aa-card-top')) return;
+        n.remove();
+      });
     });
 
     if (this.garageDrawerEl) {

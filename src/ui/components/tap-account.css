@@ -90,7 +90,7 @@
 }
 @media (max-height: 540px) {
   #tap-guest:not([hidden]) { padding-top: 6px; }
-  #results-overlay .with-guest { max-height: calc(100dvh - 24px); }
+  #results-overlay .with-guest { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
 }
 
 /* Global Shell Bar (#app-shell-bar) responsive integration for #tap-account */

@@ -36,7 +36,8 @@ export default defineConfig({
     drop: ['debugger'],
   },
   build: {
-    target: 'es2022',
+    target: ['es2018', 'chrome70', 'safari13'],
+    cssTarget: 'chrome70',
     sourcemap: false,
     rollupOptions: {
       output: {

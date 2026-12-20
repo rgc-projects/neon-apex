@@ -5,6 +5,16 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ---
 
+## [2.5.7] — 2026-12-20 · Android 28 · Windows 2.5.7.0
+
+- **彻底修复旧版 Android System WebView 机型（如 `vivo X27` 等 Android 8–11 设备）卡在加载界面无法进入游戏问题（`vite.config.ts`, `src/polyfills.ts`, `src/main.ts`, `index.html`, `src/ui/MenuUI.ts`, `src/game/GameEngine.ts`, `src/style.css`, `scripts/check_webview_compat.mjs`）**：
+  - 将前端生产编译目标与 CSS 目标降级兼容至 **Chromium 70 / ES2018**，消除旧版 WebView 解析 `??=` / `?.` / `??` 抛出 `SyntaxError` 导致脚本零执行与加载屏卡死；
+  - 新增轻量运行期 Polyfill（`globalThis`、`Object.hasOwn`、`Object.fromEntries`、`String.prototype.replaceAll`、`Array/String.prototype.at`、`Promise.allSettled`、`Element.prototype.replaceChildren`），并移除启动阶段 `MenuUI.ts` 中 Chrome 88+ 专有复杂 `:not(A B)` 选择器；
+  - 全面补齐旧版 WebView 样式回退（替换全部 `inset:` 与 `:has()`、为 `dvh`/`aspect-ratio` 补充标准回退，并隔离添加 `@supports not (width: min(1px, 2px))` 兼容层），在真实 Android 10（`WebView 74.0.3729.185`）模拟器实机验证全程 0 报错进厅开跑；
+  - 强化启动链路异常兜底（`navigator.locks` 异常捕获、`finishBootSequence` 遮罩保底关闭、纯 ES5 启动看门狗友好提示与重载按钮）；**对现代手机与 PC 的画质、帧率、音效与操控手感完全 0 影响**。
+
+---
+
 ## [2.5.6] — 2026-12-20 · Android 27 · Windows 2.5.6.0
 
 - **全新 8 首原创主题原声带与「原声电台」系统（`BgmPlayer.ts`, `AudioEngine.ts`, `SettingsUI.ts`, `GameEngine.ts`, `public/audio/bgm/`）**：全面升级为 8 首定制主题纯器乐原声，覆盖大厅展厅、赛博都市、海岸公路、极限山道漂移、樱吹雪花道、未来沙海峡谷、星穹 360° 过山车与极光峡湾/曼岛 TT；采用低内存流式硬件解码 + 650ms 交叉淡入淡出切歌、超长赛道自动顺播歌单，在「设置 → 音频」与局内暂停菜单新增电台切歌控制，并完成 BGM/音效黄金混音比例校准（保留代码合成 BGM 作为异常兜底）。

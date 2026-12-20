@@ -1,12 +1,12 @@
 dialog.share-panel {
-  position:fixed; inset:auto; margin:0; padding:12px; box-sizing:border-box;
+  position:fixed; top:auto; right:auto; bottom:auto; left:auto; margin:0; padding:12px; box-sizing:border-box;
   max-width:100vw; max-height:100vh; isolation:isolate; transform:translateZ(0);
   background:#090f24; color:#e5f1fc; border:1px solid #3c637c; border-radius:8px;
   pointer-events:auto; font-size:13px; line-height:1.4; overflow:hidden; letter-spacing:0;
 }
 .share-panel[open] { display:flex; flex-direction:column; gap:10px; }
 .share-panel::backdrop { background:#0001; }
-body:has(dialog.share-panel[open]) .garage-actions { visibility:hidden; }
+body.share-panel-open .garage-actions { visibility:hidden; }
 .share-panel > .share-line strong { font-size:16px; }
 .share-panel nav,.share-featured { display:grid; gap:5px; grid-template-columns:repeat(3,minmax(0,1fr)); }
 .share-panel button,.share-panel input {

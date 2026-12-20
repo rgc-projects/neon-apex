@@ -1266,49 +1266,54 @@ export class GameEngine {
   private async finishBootSequence(): Promise<void> {
     const bootStartedAt = performance.now();
 
-    // 1. Wait for native Android landscape lock to settle (max 420ms) so canvas never stretches from Portrait -> Landscape
-    if (nativeBridge.isNative) {
-      const waitDeadline = performance.now() + 420;
-      while (window.innerWidth < window.innerHeight && performance.now() < waitDeadline) {
-        await new Promise((r) => setTimeout(r, 32));
+    try {
+      // 1. Wait for native Android landscape lock to settle (max 420ms) so canvas never stretches from Portrait -> Landscape
+      if (nativeBridge.isNative) {
+        const waitDeadline = performance.now() + 420;
+        while (window.innerWidth < window.innerHeight && performance.now() < waitDeadline) {
+          await new Promise((r) => setTimeout(r, 32));
+        }
+        this.applyGraphicsSettings(settingsManager.settings.graphics, false);
       }
-      this.applyGraphicsSettings(settingsManager.settings.graphics, false);
-    }
 
-    // 2. Wait for primary showcase supercar GLB to decode offline (safe 3.2s cap so boot can never hang)
-    this.setBootProgress(62, t('bootStageModels'));
-    const primaryModelFile = CAR_SPECS[this.selectedCarIndex].modelFile;
-    await Promise.race([
-      supercarAssets.loadModel(primaryModelFile).catch(() => null),
-      new Promise((r) => setTimeout(r, 3200)),
-    ]);
+      // 2. Wait for primary showcase supercar GLB to decode offline (safe 3.2s cap so boot can never hang)
+      this.setBootProgress(62, t('bootStageModels'));
+      const primaryModelFile = CAR_SPECS[this.selectedCarIndex].modelFile;
+      await Promise.race([
+        supercarAssets.loadModel(primaryModelFile).catch(() => null),
+        new Promise((r) => setTimeout(r, 3200)),
+      ]);
 
-    // 3. Mount real GLB car, snap camera position + final menu FOV immediately, align sky & precompile shaders
-    this.setBootProgress(88, t('bootStageShaders'));
-    this.rebuildShowcaseCar();
-    this.cameraController.snapMenuShowcase(this.showcaseOrigin, this.showcaseGroup.quaternion);
-    this.sceneryBuild?.update(0, 0, this.cameraController.camera.position);
-    this.precompileScene();
+      // 3. Mount real GLB car, snap camera position + final menu FOV immediately, align sky & precompile shaders
+      this.setBootProgress(88, t('bootStageShaders'));
+      this.rebuildShowcaseCar();
+      this.cameraController.snapMenuShowcase(this.showcaseOrigin, this.showcaseGroup.quaternion);
+      this.sceneryBuild?.update(0, 0, this.cameraController.camera.position);
+      this.precompileScene();
 
-    // 4. Render 2 real warmed frames behind the curtain so GPU textures/shaders are 100% settled
-    await new Promise<void>((resolve) => {
-      requestAnimationFrame(() => {
-        this.cameraController.snapMenuShowcase(this.showcaseOrigin, this.showcaseGroup.quaternion);
-        requestAnimationFrame(() => resolve());
+      // 4. Render 2 real warmed frames behind the curtain so GPU textures/shaders are 100% settled
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          this.cameraController.snapMenuShowcase(this.showcaseOrigin, this.showcaseGroup.quaternion);
+          requestAnimationFrame(() => resolve());
+        });
       });
-    });
 
-    this.setBootProgress(100, t('bootStageReady'));
+      this.setBootProgress(100, t('bootStageReady'));
 
-    // Keep curtain briefly visible (min 380ms total) so transition feels intentional and cinematic
-    const elapsedMs = performance.now() - bootStartedAt;
-    if (elapsedMs < 380) {
-      await new Promise((r) => setTimeout(r, 380 - elapsedMs));
-    }
-
-    if (this.bootSplashEl) {
-      this.bootSplashEl.classList.add('fade-out');
-      setTimeout(() => this.bootSplashEl?.remove(), 500);
+      // Keep curtain briefly visible (min 380ms total) so transition feels intentional and cinematic
+      const elapsedMs = performance.now() - bootStartedAt;
+      if (elapsedMs < 380) {
+        await new Promise((r) => setTimeout(r, 380 - elapsedMs));
+      }
+    } catch (err) {
+      console.error('[NEON APEX] Boot sequence warning (continuing to lobby):', err);
+    } finally {
+      (window as Window & { __NEON_APEX_BOOT_READY__?: boolean }).__NEON_APEX_BOOT_READY__ = true;
+      if (this.bootSplashEl) {
+        this.bootSplashEl.classList.add('fade-out');
+        setTimeout(() => this.bootSplashEl?.remove(), 500);
+      }
     }
 
     if (liveProfile && !liveProfile.healthy) {

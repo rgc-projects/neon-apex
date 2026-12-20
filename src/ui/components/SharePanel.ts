@@ -102,6 +102,7 @@ export function openSharePanel(anchor: HTMLElement, current: Build, actions: Act
   observer.observe(anchor);
   window.addEventListener('resize',place);
   dialog.onclose = () => {
+    document.body.classList.remove('share-panel-open');
     observer.disconnect();
     window.removeEventListener('resize',place);
     clearTimeout(timer);
@@ -342,5 +343,6 @@ export function openSharePanel(anchor: HTMLElement, current: Build, actions: Act
   }
   select('shareExport');
   place();
+  document.body.classList.add('share-panel-open');
   dialog.showModal();
 }

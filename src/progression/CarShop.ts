@@ -45,7 +45,7 @@ export function isCarOwnedInShop(carId: string, shop?: CarShopStateLike | null):
   if (!shop) return true; // Headless fallback when no ProfileRepository is bound
   if (shop.veteranGrantV1) return true;
   if (shop.freeCars.includes(carId)) return true;
-  return Object.hasOwn(shop.paidCars, carId);
+  return Object.prototype.hasOwnProperty.call(shop.paidCars, carId);
 }
 
 export function getOwnedCarIds(shop?: CarShopStateLike | null): CarId[] {

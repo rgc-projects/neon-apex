@@ -1,3 +1,4 @@
+import './polyfills';
 import { sdk } from 'virtual:rgc-sdk';
 import { ProfileRepository } from './progression/ProfileRepository';
 import { rewardedAdService } from './progression/RewardedAdService';
@@ -8,15 +9,43 @@ import { GameEngine } from './game/GameEngine';
 import { ensurePrivacyConsent } from './ui/PrivacyModal';
 import { mountTapAccount } from './ui/components/TapAccountBar';
 
-window.addEventListener('DOMContentLoaded', () => {
+type BootWindow = Window & {
+  __NEON_APEX_BOOT_STARTED__?: boolean;
+  __NEON_APEX_BOOT_READY__?: boolean;
+  __NEON_APEX_BOOT_FAIL__?: (msg: string) => void;
+};
+
+(window as BootWindow).__NEON_APEX_BOOT_STARTED__ = true;
+
+function bootApplication(): void {
+  let started = false;
+  const runOnce = (writable: boolean): void => {
+    if (started) return;
+    started = true;
+    start(writable);
+  };
+
   ensurePrivacyConsent(() => {
-    if (!navigator.locks) return start(true);
-    void navigator.locks.request('neon-apex:guest', { ifAvailable: true }, async (lock) => {
-      start(!!lock);
-      if (lock)
-        await new Promise<void>((resolve) => window.addEventListener('pagehide', () => resolve(), { once: true }));
-    });
+    if (!navigator.locks || typeof navigator.locks.request !== 'function') {
+      runOnce(true);
+      return;
+    }
+    try {
+      navigator.locks
+        .request('neon-apex:guest', { ifAvailable: true }, async (lock) => {
+          runOnce(!!lock);
+          if (lock) {
+            await new Promise<void>((resolve) =>
+              window.addEventListener('pagehide', () => resolve(), { once: true })
+            );
+          }
+        })
+        .catch(() => runOnce(true));
+    } catch {
+      runOnce(true);
+    }
   });
+
   function start(writable: boolean) {
     let storage: Storage | null = null;
     try {
@@ -29,6 +58,20 @@ window.addEventListener('DOMContentLoaded', () => {
     const offPrefs = bindPortablePreferences(repository);
     let session: TapCloudSession | undefined;
     let offAccount: (() => void) | undefined;
+    let engine: GameEngine;
+    try {
+      engine = new GameEngine();
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err ?? 'Unknown error');
+      console.error('[NEON APEX] Failed to initialize GameEngine:', err);
+      (window as BootWindow).__NEON_APEX_BOOT_FAIL__?.(
+        /webgl/i.test(detail)
+          ? '图形引擎初始化失败（设备 WebGL2 不可用），请尝试更新系统 WebView 或重启游戏。'
+          : `引擎启动异常：${detail}`
+      );
+      return;
+    }
+
     async function startPlatform() {
       let platform = sdk;
       let plugin = nativeBridge.tapSdk;
@@ -61,8 +104,9 @@ window.addEventListener('DOMContentLoaded', () => {
         await session.start();
       }
     }
-    const engine = new GameEngine();
-    void startPlatform();
+    void startPlatform().catch((err) => {
+      console.warn('[NEON APEX] Platform init warning:', err);
+    });
     // A back-forward cache restore must reacquire the lock and reread any intervening commits.
     window.addEventListener('pageshow', (event) => {
       if (event.persisted) location.reload();
@@ -75,4 +119,10 @@ window.addEventListener('DOMContentLoaded', () => {
       if (!event.persisted) engine.dispose();
     });
   }
-});
+}
+
+if (document.readyState === 'loading') {
+  window.addEventListener('DOMContentLoaded', bootApplication, { once: true });
+} else {
+  bootApplication();
+}

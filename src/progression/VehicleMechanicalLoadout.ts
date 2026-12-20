@@ -71,7 +71,7 @@ export function createDefaultMechanicalLoadout(): VehicleMechanicalLoadout {
 
 export function getMechanicalPart(slot: MechanicalSlot, id: unknown) {
   const parts: Record<string, ReturnType<typeof part>> = MECHANICAL_PARTS[slot];
-  return typeof id === 'string' && Object.hasOwn(parts, id) ? parts[id] : parts.stock;
+  return typeof id === 'string' && Object.prototype.hasOwnProperty.call(parts, id) ? parts[id] : parts.stock;
 }
 
 type Hardware = Partial<Pick<VehicleVisualLoadout, 'spoiler' | 'stance'>>;
@@ -91,7 +91,7 @@ export function sanitizeMechanicalLoadout(raw: unknown, visual?: Hardware): Vehi
   const input = raw as Record<string, unknown>;
   for (const slot of MECHANICAL_SLOTS) {
     const id = input[slot];
-    if (typeof id === 'string' && Object.hasOwn(MECHANICAL_PARTS[slot], id)) {
+    if (typeof id === 'string' && Object.prototype.hasOwnProperty.call(MECHANICAL_PARTS[slot], id)) {
       Object.assign(clean, { [slot]: id });
     }
   }
