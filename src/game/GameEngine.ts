@@ -77,6 +77,10 @@ import {
 import type { HudLayoutProfile } from '../settings/TouchHudLayout';
 import { clamp, damp, formatTime } from '../utils/math';
 import { createProceduralEnvMap } from '../utils/textures';
+import { FramePacer } from '../runtime/FramePacer';
+import { RaceFeedbackBus } from '../runtime/RaceFeedbackBus';
+import { RuntimeRecovery, type OptionalSubsystem } from '../runtime/RuntimeRecovery';
+import { frameDiagnostics } from '../runtime/FrameDiagnostics';
 
 const OFFICIAL: Readonly<RaceSessionPolicy> = Object.freeze({
   mode: 'official', recordEligible: true, progressionEligible: true, ghostWriteEligible: true,
@@ -146,14 +150,16 @@ export class GameEngine {
   private readonly webglLostEl = document.getElementById('webgl-lost-overlay');
   private readonly webglReloadBtn = document.getElementById('btn-webgl-reload');
 
-  private contextLost = false;
-  private lastLoopErrorAt = 0;
+  private readonly recovery = new RuntimeRecovery();
+  private readonly framePacer = new FramePacer(performance.now());
+  private readonly feedbackBus = new RaceFeedbackBus();
   private gpPrevPause = false;
   private gpPrevCam = false;
   private gpNotified = false;
+  private nitroTipShownInSession = false;
+  private wallHitsThisRace = 0;
 
-  // FPS cap & telemetry monitor
-  private lastRenderAt = performance.now();
+  // FPS telemetry monitor
   private fpsFrames = 0;
   private fpsAccumMs = 0;
   private fpsWindowStart = performance.now();
@@ -228,12 +234,6 @@ export class GameEngine {
   private elapsed = 0;
   private lastTime = performance.now();
   private animFrameId = 0;
-  private consecutiveLoopErrors = 0;
-  private faultCountAudio = 0;
-  private faultCountHud = 0;
-  private faultCountVfx = 0;
-  private faultCountScenery = 0;
-  private faultLastLogAt = 0;
 
   // Reusable scratch vectors (zero per-frame GC)
   private readonly _wheelL = new THREE.Vector3();
@@ -278,6 +278,30 @@ export class GameEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = this.baseExposure;
 
+    // Cache one-time hardware/WebView/MSAA telemetry for offline diagnostics (zero per-frame GL queries)
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+    const wvMatch = /Chrome\/(\d+)/i.exec(ua);
+    let fbSamples = 0;
+    try {
+      const gl = this.renderer.getContext();
+      if (gl && 'SAMPLES' in gl) {
+        fbSamples = Number(gl.getParameter(gl.SAMPLES) || 0);
+      }
+    } catch {
+      fbSamples = 0;
+    }
+    frameDiagnostics.setEnvironment({
+      version: '2.5.8',
+      userAgent: ua,
+      renderer: hwCaps.renderer,
+      webviewMajor: wvMatch ? wvMatch[1] : '',
+      samples: fbSamples,
+      preset: settingsManager.settings.graphics.qualityPreset,
+      entryCompat: entryCompatAtBoot,
+    });
+    (window as Window & { __NEON_APEX_DIAG__?: () => string }).__NEON_APEX_DIAG__ = () =>
+      frameDiagnostics.buildSummaryText();
+
     // Release the old context's disposal listeners before Three rebuilds its GL caches.
     let lostMode: ShowroomBackdropMode = 'track';
     let lostExposure = this.baseExposure;
@@ -285,7 +309,8 @@ export class GameEngine {
       'webglcontextlost',
       (e) => {
         e.preventDefault();
-        this.contextLost = true;
+        this.recovery.onWebGLContextLost();
+        frameDiagnostics.recordEvent('webgl_lost', `state=${this.state}`);
         // Reveal recovery UI first before optional cleanup so a disposal failure never hides it.
         this.webglLostEl?.classList.remove('hidden');
         this.pauseOverlay?.classList.add('hidden');
@@ -338,6 +363,8 @@ export class GameEngine {
     canvas.addEventListener(
       'webglcontextrestored',
       () => {
+        this.recovery.beginWebGLRestore();
+        frameDiagnostics.recordEvent('webgl_restore_begin');
         try {
           this.trackEnv = createProceduralEnvMap(this.renderer);
           this.scene.environment = this.trackEnv.texture;
@@ -347,12 +374,16 @@ export class GameEngine {
           );
           this.showroomStage.setMode(lostMode);
           if (this.showroomStage.getMode() === lostMode) this.renderer.toneMappingExposure = lostExposure;
+          // Clear contextLost BEFORE precompileScene() while `recovering` still gates the main rAF loop!
+          this.recovery.markContextReadyForPrecompile();
+          this.sceneCompiled = false;
           this.precompileScene();
-          this.contextLost = false;
-          this.consecutiveLoopErrors = 0;
           this.renderScene();
+          this.recovery.finishWebGLRestore();
           this.pauseRenderDirty = true;
-          this.lastTime = performance.now();
+          const now = performance.now();
+          this.lastTime = now;
+          this.framePacer.reset(now);
           this.webglLostEl?.classList.add('hidden');
           // Preserve paused state if interrupted mid-race; never auto-resume competitive racing.
           if (this.state === 'PAUSED') {
@@ -361,9 +392,11 @@ export class GameEngine {
             this.studio?.setSuspended(false);
           }
           this.audio.resumeIfAllowed();
+          frameDiagnostics.recordEvent('webgl_restore_ok');
         } catch (restoreErr) {
-          this.contextLost = true;
+          this.recovery.failWebGLRestore();
           this.webglLostEl?.classList.remove('hidden');
+          frameDiagnostics.recordEvent('webgl_restore_fail', String(restoreErr));
           console.error('[NEON APEX] WebGL context restoration failed:', restoreErr);
         }
       },
@@ -1031,7 +1064,7 @@ export class GameEngine {
     this.enterMenu();
 
     this.lastTime = performance.now();
-    this.lastRenderAt = this.lastTime;
+    this.framePacer.reset(this.lastTime);
     this.fpsWindowStart = this.lastTime;
     this.loop(this.lastTime);
 
@@ -1044,7 +1077,7 @@ export class GameEngine {
           closeGarage: () => this.garageUI?.close(),
           onFrame: fn => { this.labFrame = fn; },
           renderFrame: () => {
-            if (this.state !== 'MENU' || this.contextLost) throw new Error('Renderer unavailable');
+            if (this.state !== 'MENU' || this.recovery.shouldPauseRenderLoop) throw new Error('Renderer unavailable');
             this.trackBuild?.update(0, this.elapsed);
             this.sceneryBuild?.update(0, this.elapsed, this.cameraController.camera.position);
             this.renderScene();
@@ -1330,7 +1363,7 @@ export class GameEngine {
     let idx = 0;
     const step = (): void => {
       if (idx >= CAR_SPECS.length) return;
-      if (this.state !== 'MENU' || this.contextLost) {
+      if (this.state !== 'MENU' || this.recovery.shouldPauseRenderLoop) {
         window.setTimeout(step, 500);
         return;
       }
@@ -1342,7 +1375,7 @@ export class GameEngine {
       void supercarAssets
         .loadModel(spec.modelFile)
         .then(() => {
-          if (this.state === 'MENU' && !this.contextLost) {
+          if (this.state === 'MENU' && !this.recovery.shouldPauseRenderLoop) {
             CarModel.prewarmChassis(spec);
           } else {
             idx = Math.max(0, idx - 1);
@@ -1483,6 +1516,13 @@ export class GameEngine {
       this.lastViewportH = h;
       this.lastViewportDpr = dpr;
     }
+    frameDiagnostics.setEnvironment({
+      canvasW: Math.round(w * dpr),
+      canvasH: Math.round(h * dpr),
+      dpr,
+      preset: g.qualityPreset,
+      entryCompat: isEntryCompatibilityActive(g),
+    });
 
     if (forceRebuild || g.drawDistance !== this.lastDrawDistance) {
       this.cameraController.setDrawDistance(drawDistanceToFar(g.drawDistance));
@@ -1599,7 +1639,7 @@ export class GameEngine {
   }
 
   private precompileScene(): void {
-    if (this.contextLost) return;
+    if (this.recovery.isContextLost) return;
     // Temporarily reveal hidden VFX layers (particles, trails, skidmarks, exhaust flames)
     // without touching Light visibility so first throttle/nitro/drift never stalls on shader compile.
     const hiddenToRestore: THREE.Object3D[] = [];
@@ -1634,7 +1674,7 @@ export class GameEngine {
   }
 
   private renderScene(): void {
-    if (this.contextLost) return;
+    if (this.recovery.isContextLost) return;
     this.skidMarks.flush();
     if (this.renderer.info.autoReset) {
       this.renderer.info.autoReset = false;
@@ -2088,9 +2128,10 @@ export class GameEngine {
       this.selectedRoute = this.garageDriveDraft.route;
     }
     document.body.classList.remove('in-race');
-    this.resetOptionalFaults();
-    this.consecutiveLoopErrors = 0;
-    if (!this.contextLost) {
+    this.recovery.resetOptionalFaults();
+    this.recovery.onCoreFrameSuccess();
+    this.feedbackBus.reset();
+    if (!this.recovery.shouldPauseRenderLoop) {
       this.studio?.setSuspended(false);
     }
     this.clearRacers();
@@ -2194,9 +2235,17 @@ export class GameEngine {
       }
     }
     this.resetDrivingInputs();
-    this.resetOptionalFaults();
-    this.consecutiveLoopErrors = 0;
+    this.recovery.resetOptionalFaults();
+    this.recovery.onCoreFrameSuccess();
+    this.feedbackBus.reset();
+    this.wallHitsThisRace = 0;
     this.studio?.setSuspended(true);
+    frameDiagnostics.setSessionContext(
+      this.selectedRoute.trackId,
+      this.selectedRoute.id,
+      CAR_SPECS[this.selectedCarIndex].id
+    );
+    frameDiagnostics.recordEvent('race_start', this.selectedRoute.id);
     this.session = policy;
     const startCtrl = settingsManager.settings.controls;
     this.raceDifficultySnapshot = startCtrl.aiDifficulty ?? 'pro';
@@ -2599,7 +2648,9 @@ export class GameEngine {
     } else if (this.state === 'PAUSED') {
       this.resetDrivingInputs();
       this.state = this.pausedFromState;
-      this.lastTime = performance.now();
+      const now = performance.now();
+      this.lastTime = now;
+      this.framePacer.reset(now);
       this.pauseOverlay.classList.add('hidden');
       this.audio.setEngineActive(true, this.pausedFromState === 'RACING');
     }
@@ -2776,9 +2827,31 @@ export class GameEngine {
       this.keys.has('KeyN') ||
       touch.nitro ||
       gpNitro;
-    const touchAxis = touch.steerAxis ?? 0;
-    this.input.steerAxis = Math.abs(gpSteer) > Math.abs(touchAxis) ? gpSteer : touchAxis;
+    const rawTouchAxis = touch.steerAxis ?? 0;
+    const touchAxis = Number.isFinite(rawTouchAxis) ? rawTouchAxis : 0;
+    const safeGpSteer = Number.isFinite(gpSteer) ? gpSteer : 0;
+    this.input.steerAxis = Math.abs(safeGpSteer) > Math.abs(touchAxis) ? safeGpSteer : touchAxis;
     return this.input;
+  }
+
+  private pollGamepadPauseOnly(): void {
+    let pads: (Gamepad | null)[] | null = null;
+    try {
+      pads = navigator.getGamepads ? navigator.getGamepads() : null;
+    } catch {
+      pads = null;
+    }
+    if (!pads) return;
+    for (let i = 0; i < pads.length; i++) {
+      const gp = pads[i];
+      if (!gp || !gp.connected) continue;
+      const pausePressed = !!gp.buttons[9]?.pressed;
+      if (pausePressed && !this.gpPrevPause && this.state === 'PAUSED') {
+        this.togglePause();
+      }
+      this.gpPrevPause = pausePressed;
+      break;
+    }
   }
 
   private frameGarage(open: boolean): void {
@@ -2850,10 +2923,10 @@ export class GameEngine {
   }
 
   private onResize = (): void => {
-    if (this.contextLost || this.resizeRafId !== 0) return;
+    if (this.recovery.shouldPauseRenderLoop || this.resizeRafId !== 0) return;
     this.resizeRafId = requestAnimationFrame(() => {
       this.resizeRafId = 0;
-      if (this.contextLost) return;
+      if (this.recovery.shouldPauseRenderLoop) return;
       this.applyGraphicsSettings((import.meta.env.DEV ? this.previewGraphics : undefined) ?? settingsManager.settings.graphics, false);
       if (this.state === 'MENU' && !(import.meta.env.DEV && document.body.classList.contains('devlab-open'))) {
         this.frameGarage(!!this.garageUI?.isOpen());
@@ -2864,28 +2937,21 @@ export class GameEngine {
 
   private loop = (now: number): void => {
     this.animFrameId = requestAnimationFrame(this.loop);
-    if (this.contextLost) return;
+    if (this.recovery.shouldPauseRenderLoop) return;
 
     const g = settingsManager.settings.graphics;
-    if (g.fpsCap > 0) {
-      const targetInterval = 1000 / g.fpsCap;
-      const deltaMs = now - this.lastRenderAt;
-      if (deltaMs < targetInterval - 2.0) {
-        return;
-      }
-      // Phase-aligned pacing avoids 16.7ms/25ms beat judder on 90Hz/120Hz displays
-      this.lastRenderAt =
-        deltaMs > targetInterval * 2.5 ? now : now - (deltaMs % targetInterval);
-    } else {
-      this.lastRenderAt = now;
+    if (!this.framePacer.shouldRender(now, g.fpsCap)) {
+      return;
     }
 
     const frameStart = performance.now();
-    const rawDt = Math.min((now - this.lastTime) / 1000, 0.05);
+    const frameDeltaMs = Math.max(0, now - this.lastTime);
+    const rawDt = Math.min(frameDeltaMs / 1000, 0.05);
     this.lastTime = now;
 
     try {
       if (this.state === 'PAUSED') {
+        this.pollGamepadPauseOnly();
         const devLabOpen = import.meta.env.DEV && document.body.classList.contains('devlab-open');
         if (import.meta.env.DEV) this.labFrame?.(0, now);
         if (this.pauseRenderDirty || devLabOpen) {
@@ -2924,7 +2990,7 @@ export class GameEngine {
       }
 
       if (import.meta.env.DEV) this.labFrame?.(simDt, now);
-      if (this.faultCountScenery < 3) {
+      if (this.recovery.isSubsystemAllowed('scenery')) {
         try {
           this.sceneryBuild?.update(worldDt, this.elapsed, this.cameraController.camera.position);
         } catch (err) {
@@ -2932,45 +2998,74 @@ export class GameEngine {
         }
       }
       this.renderScene();
-      this.consecutiveLoopErrors = 0;
-      this.recordFpsTick(now, performance.now() - frameStart, g.showFps);
+      this.recovery.onCoreFrameSuccess();
+      const workMs = performance.now() - frameStart;
+      this.recordFpsTick(now, workMs, g.showFps);
+      this.sampleDiagnostics(now, frameDeltaMs, workMs);
     } catch (err) {
-      this.consecutiveLoopErrors++;
-      if (now - this.lastLoopErrorAt > 2000) {
-        this.lastLoopErrorAt = now;
+      const outcome = this.recovery.recordCoreLoopError(now);
+      if (outcome.shouldLog) {
         console.error('[NEON APEX] Frame loop error recovered:', err);
       }
-      // If core loop fails consecutively across frames, enter controlled recovery instead of
-      // leaving the player staring at a silently frozen frame.
-      if (this.consecutiveLoopErrors >= 3) {
+      frameDiagnostics.recordEvent('core_err', err instanceof Error ? err.message : String(err));
+      // Escalate repeated core JS errors to a recoverable normal Pause menu (NOT WebGL Lost overlay!).
+      if (outcome.action === 'safe-pause') {
         this.resetDrivingInputs();
         if (this.state === 'RACING' || this.state === 'COUNTDOWN') {
           this.pausedFromState = this.state;
           this.state = 'PAUSED';
-          this.audio.setEngineActive(false, false);
+          this.pauseRenderDirty = true;
+          this.pauseOverlay.classList.remove('hidden');
+          this.syncPauseBgmLabel();
+          try {
+            this.audio.setEngineActive(false, false);
+          } catch {
+            // Ignore audio pause errors during recovery
+          }
+          this.hud.pushCallout(
+            i18n.lang === 'en' ? 'Frame error recovered — Race paused' : '画面异常已自动保护，请点击继续或重赛',
+            'gold'
+          );
         }
-        this.webglLostEl?.classList.remove('hidden');
       }
     }
   };
 
-  private recordOptionalFault(name: 'audio' | 'hud' | 'vfx' | 'scenery', err: unknown): void {
-    if (name === 'audio') this.faultCountAudio++;
-    else if (name === 'hud') this.faultCountHud++;
-    else if (name === 'vfx') this.faultCountVfx++;
-    else this.faultCountScenery++;
-    const now = performance.now();
-    if (now - this.faultLastLogAt > 2000) {
-      this.faultLastLogAt = now;
+  private recordOptionalFault(name: OptionalSubsystem, err: unknown): void {
+    const res = this.recovery.recordOptionalFault(name, performance.now());
+    frameDiagnostics.recordEvent(`opt_${name}`, `#${res.count}`);
+    if (res.shouldLog) {
       console.warn(`[NEON APEX] Optional subsystem (${name}) fault isolated:`, err);
     }
   }
 
-  private resetOptionalFaults(): void {
-    this.faultCountAudio = 0;
-    this.faultCountHud = 0;
-    this.faultCountVfx = 0;
-    this.faultCountScenery = 0;
+  private sampleDiagnostics(now: number, frameDeltaMs: number, cpuWorkMs: number): void {
+    const haptics = nativeBridge.getHapticStats();
+    const fb = this.feedbackBus.getStats();
+    const info = this.renderer.info;
+    const stateCode =
+      this.state === 'MENU' ? 0
+      : this.state === 'COUNTDOWN' ? 1
+      : this.state === 'RACING' ? 2
+      : this.state === 'PAUSED' ? 3
+      : this.state === 'FINISH_SLOWMO' ? 4
+      : 5;
+    frameDiagnostics.recordSample({
+      nowMs: now,
+      frameDeltaMs,
+      cpuWorkMs,
+      drawCalls: info.render.calls,
+      triangles: info.render.triangles,
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+      programs: info.programs ? info.programs.length : 0,
+      hapticsSent: haptics.sent,
+      hapticsDropped: haptics.dropped,
+      nitroSuppressed: fb.suppressed,
+      audioState: this.audio.getAudioStateCode(),
+      stateCode,
+      raceSec: this.playerRacer ? this.playerRacer.raceTime : 0,
+    });
   }
 
   private recordFpsTick(now: number, workMs: number, showFps: boolean): void {
@@ -3150,6 +3245,22 @@ export class GameEngine {
         this.cameraController.addShake(intensity * 0.55);
         this.touchControls.vibrate(32);
         this.particles.emitImpactBurst(worldPos, 0xffae00, 18);
+        if (intensity >= 0.45 && player.isNitroActive) {
+          this.wallHitsThisRace++;
+          if (
+            !this.nitroTipShownInSession &&
+            this.wallHitsThisRace >= 3 &&
+            settingsManager.settings.controls.nitroIntensity === 'standard'
+          ) {
+            this.nitroTipShownInSession = true;
+            this.hud.pushCallout(
+              i18n.lang === 'en'
+                ? 'Tip: Try Smooth/Gentle Nitro in Rules for tighter control'
+                : '提示：觉得氮气过快可在首页「规则」切换顺滑/柔和档',
+              'cyan'
+            );
+          }
+        }
       },
       onGearShift: () => {
         this.audio.playGearShift();
@@ -3160,12 +3271,9 @@ export class GameEngine {
         this.particles.emitCarBackfire(player.model, pSig.vfx.backfireHex, isArc, burstCount);
       },
       onNitroStart: (isSuper) => {
-        this.audio.playNitroStart(isSuper);
-        this.cameraController.addShake(isSuper ? 0.52 : 0.26);
-        this.touchControls.vibrate(isSuper ? [28, 18, 46] : 24);
-        if (isSuper) {
-          this.hud.pushCallout(t('msgSuperNitro'), 'magenta');
-        }
+        // Defer side effects until player.step() finishes so same-frame hard-braking
+        // cancellation never triggers 60-120/s feedback storms.
+        this.feedbackBus.queueNitroStart(isSuper);
       },
       onOverdriveStage: (stage) => {
         this.audio.playNitroStart(stage === 2);
@@ -3210,7 +3318,18 @@ export class GameEngine {
           this.state === 'FINISH_SLOWMO'
             ? { throttle: true, brake: false, left: false, right: false, drift: false, nitro: false }
             : playerInput;
+        this.feedbackBus.beginFrame();
         r.step(simDt, effectiveInput, this.spline, 1.0, this.state === 'RACING' ? playerEvents : undefined);
+        this.feedbackBus.flush(r.isNitroActive, r.isSuperNitro, {
+          onConfirmedNitroStart: (isSuper) => {
+            this.audio.playNitroStart(isSuper);
+            this.cameraController.addShake(isSuper ? 0.52 : 0.26);
+            this.touchControls.vibrate(isSuper ? [28, 18, 46] : 24);
+            if (isSuper) {
+              this.hud.pushCallout(t('msgSuperNitro'), 'magenta');
+            }
+          },
+        });
         // step synchronizes the final world transform after the lap event.
         if (r.finished && this.state === 'RACING') this.enterFinishSlowMo();
       } else {
@@ -3449,17 +3568,23 @@ export class GameEngine {
         tel.licenseTargetTimeSec = this.selectedRoute.licenseGoals.targetTimeSec;
       }
     }
-    if (this.faultCountHud < 3) {
+    if (this.recovery.isSubsystemAllowed('hud')) {
       try {
         this.hud.update(tel, this.racers, this.spline);
-        this.touchControls.updateVisuals(tel, false);
       } catch (err) {
         this.recordOptionalFault('hud', err);
       }
     }
+    if (this.recovery.isSubsystemAllowed('touch')) {
+      try {
+        this.touchControls.updateVisuals(tel, false);
+      } catch (err) {
+        this.recordOptionalFault('touch', err);
+      }
+    }
     const anyBoost =
       tel.isNitroActive || player.miniBoostTimer > 0 || player.boostPadTimer > 0 || tel.overdriveStage >= 1;
-    if (this.faultCountVfx < 3) {
+    if (this.recovery.isSubsystemAllowed('vfx')) {
       try {
         this.speedLines.update(
           rawDt,
@@ -3474,7 +3599,7 @@ export class GameEngine {
       }
     }
 
-    if (this.faultCountAudio < 3) {
+    if (this.recovery.isSubsystemAllowed('audio')) {
       try {
         this.audio.updateTelemetry({
           speedKmh: tel.speedKmh,

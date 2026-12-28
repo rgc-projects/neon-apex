@@ -1,4 +1,5 @@
-import { t } from '../../i18n/i18n';
+import { i18n, t } from '../../i18n/i18n';
+import { frameDiagnostics } from '../../runtime/FrameDiagnostics';
 import { ALL_CAR_IDS } from '../../progression/VehicleVisualLoadout';
 import { TRACK_CONFIGS } from '../../config/tracks';
 import { liveProfile } from '../../progression/ProfileRepository';
@@ -101,7 +102,10 @@ export function renderSaveTab(root: HTMLElement, previous?: string) {
   root.innerHTML = `<section class="save-pane">
     <div id="save-cloud" aria-live="polite"></div>
     <div class="save-line save-heading"><h3>${t('saveTitle')}</h3>
-      <span class="save-status ${repo.healthy ? '' : 'warn'}">${t(repo.healthy ? 'saveHealth' : 'saveWarning')}</span>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <button type="button" id="save-copy-diag" style="padding:3px 9px;font-size:11px;">${i18n.isZh ? '复制运行诊断' : 'Copy Diagnostics'}</button>
+        <span class="save-status ${repo.healthy ? '' : 'warn'}">${t(repo.healthy ? 'saveHealth' : 'saveWarning')}</span>
+      </div>
     </div>
     ${tapSession?.isConfigured ? '' : `<p>${t('saveOffline')}</p>`}
     <div class="save-stats">${stats.map(([label, value]) => `<div>${label}<strong>${value}</strong></div>`).join('')}</div>
@@ -236,6 +240,20 @@ export function renderSaveTab(root: HTMLElement, previous?: string) {
     }
   }
   input.oninput = () => show();
+  const diagBtn = root.querySelector<HTMLButtonElement>('#save-copy-diag');
+  if (diagBtn) {
+    diagBtn.onclick = async () => {
+      const report = frameDiagnostics.buildSummaryText();
+      try {
+        await navigator.clipboard.writeText(report);
+        status.textContent = i18n.isZh ? '已复制运行诊断信息（纯本地离线）' : 'Diagnostics copied (offline)';
+      } catch {
+        out.value = report;
+        out.select();
+        status.textContent = i18n.isZh ? '已填入左侧导出框，请手动全选复制' : 'Diagnostics placed in export box';
+      }
+    };
+  }
   root.querySelector<HTMLButtonElement>('#save-file-in')!.onclick = () => file.click();
   file.onchange = async () => {
     const selected = file.files?.[0];

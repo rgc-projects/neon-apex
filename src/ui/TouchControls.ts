@@ -688,16 +688,21 @@ export class TouchControls {
 
   private onDeviceOrientation = (e: DeviceOrientationEvent): void => {
     if (!this.tiltEnabled) return;
-    const angle =
-      (screen.orientation?.angle ?? (window as unknown as { orientation?: number }).orientation ?? 0) % 360;
+    const rawAngle =
+      screen.orientation?.angle ?? (window as unknown as { orientation?: number }).orientation ?? 0;
+    const angle = Number.isFinite(rawAngle) ? rawAngle % 360 : 0;
 
     let tiltDeg = 0;
     if (angle === 90) {
-      tiltDeg = e.beta ?? 0;
+      tiltDeg = Number.isFinite(e.beta) ? (e.beta as number) : 0;
     } else if (angle === 270 || angle === -90) {
-      tiltDeg = -(e.beta ?? 0);
+      tiltDeg = Number.isFinite(e.beta) ? -(e.beta as number) : 0;
     } else {
-      tiltDeg = e.gamma ?? 0;
+      tiltDeg = Number.isFinite(e.gamma) ? (e.gamma as number) : 0;
+    }
+    if (!Number.isFinite(tiltDeg)) {
+      this.tiltSteerAxis = 0;
+      return;
     }
 
     const deadzone = 3.5;
@@ -706,7 +711,8 @@ export class TouchControls {
     } else {
       const sign = Math.sign(tiltDeg);
       const norm = clamp(((Math.abs(tiltDeg) - deadzone) / 22.5) * this.steerSensitivity, 0, 1);
-      this.tiltSteerAxis = sign * Math.pow(norm, 1.15);
+      const next = sign * Math.pow(norm, 1.15);
+      this.tiltSteerAxis = Number.isFinite(next) ? next : 0;
     }
 
     if (this.steerTouchId === null && this.steerPointerId === null) {
@@ -1214,6 +1220,8 @@ export class TouchControls {
       steerAxis = hasTouchSteer ? this.touchSteerAxis : 0;
     }
 
+    const safeSteerAxis = Number.isFinite(steerAxis) ? clamp(steerAxis, -1, 1) : 0;
+
     // Countdown: both GAS and NITRO rev engine (so holding NITRO flows straight into launch boost!)
     // Racing: Auto-Gas stays on unless braking; Manual Gas stays engaged whenever NITRO is firing!
     const throttle = isCountdown
@@ -1229,7 +1237,7 @@ export class TouchControls {
       right: false,
       drift,
       nitro: nitroActive,
-      steerAxis,
+      steerAxis: safeSteerAxis,
     };
   }
 

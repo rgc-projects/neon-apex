@@ -102,6 +102,10 @@ export class AudioEngine {
   private initialized = false;
   private engineActive = false;
   private racingIntensity = 0;
+  private resumeInFlight = false;
+  private lastCollisionSfxAt = 0;
+  private lastCollisionSfxIntensity = 0;
+  private static readonly COLLISION_SFX_COOLDOWN_MS = 80;
 
   public setBgmTrack(trackId: BgmTrackId): void {
     this.bgm.setTrack(trackId);
@@ -443,9 +447,27 @@ export class AudioEngine {
   public resumeIfAllowed(): void {
     if (this.adActive || !this.initialized || !this.ctx) return;
     this.bgm.resume();
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume().catch(() => {});
+    const state = this.ctx.state as string;
+    if ((state === 'suspended' || state === 'interrupted') && !this.resumeInFlight) {
+      this.resumeInFlight = true;
+      void this.ctx.resume().catch(() => {}).finally(() => {
+        this.resumeInFlight = false;
+      });
     }
+  }
+
+  public getAudioStateCode(): number {
+    if (!this.ctx) return 0;
+    const s = this.ctx.state as string;
+    if (s === 'suspended') return 1;
+    if (s === 'running') return 2;
+    if (s === 'interrupted') return 3;
+    if (s === 'closed') return 4;
+    return 0;
+  }
+
+  private isAudioRunning(): boolean {
+    return Boolean(this.ctx && this.sfxGain && !this.muted && this.ctx.state === 'running');
   }
 
   public setEngineActive(active: boolean, racingMode: boolean): void {
@@ -474,7 +496,7 @@ export class AudioEngine {
     isSuperNitro: boolean;
     isAirborne: boolean;
   }): void {
-    if (!this.initialized || !this.ctx || !this.engineActive) return;
+    if (!this.initialized || !this.ctx || !this.engineActive || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
     const p = this.carProfile;
 
@@ -570,8 +592,8 @@ export class AudioEngine {
   }
 
   public playGearShift(): void {
-    if (!this.ctx || !this.sfxGain || this.muted) return;
-    const now = this.ctx.currentTime;
+    if (!this.isAudioRunning()) return;
+    const now = this.ctx!.currentTime;
     const style = this.carProfile.shiftStyle;
 
     if (style === 'classic') {
@@ -828,7 +850,7 @@ export class AudioEngine {
   }
 
   public playNitroStart(isSuper: boolean): void {
-    if (!this.ctx || !this.sfxGain || this.muted) return;
+    if (!this.isAudioRunning()) return;
     const mode = this.carProfile.nitroSound;
     if (mode === 'classic') {
       // Exact original nitro ignition sound for APEX-V12
@@ -855,30 +877,42 @@ export class AudioEngine {
   }
 
   public playDriftBoost(tier: 1 | 2 | 3): void {
-    if (!this.ctx || !this.sfxGain || this.muted) return;
+    if (!this.isAudioRunning()) return;
     const base = 260 + tier * 110;
     this.playTone(base, base * 2.1, 0.26, 'triangle', 0.17);
     this.playTone(base * 1.5, base * 3.0, 0.24, 'sine', 0.13);
   }
 
   public playBoostPad(): void {
-    if (!this.ctx || !this.sfxGain || this.muted) return;
+    if (!this.isAudioRunning()) return;
     this.playTone(380, 1180, 0.25, 'sine', 0.22);
     this.playTone(570, 1560, 0.22, 'triangle', 0.14);
   }
 
   public playJumpLaunch(): void {
-    if (!this.ctx || !this.sfxGain || this.muted) return;
+    if (!this.isAudioRunning()) return;
     this.playTone(180, 540, 0.3, 'sine', 0.18);
   }
 
   public playLanding(): void {
-    if (!this.ctx || !this.sfxGain || this.muted) return;
+    if (!this.isAudioRunning()) return;
     this.playTone(140, 42, 0.18, 'triangle', 0.25);
   }
 
   public playCollision(intensity: number): void {
-    if (!this.ctx || !this.sfxGain || this.muted) return;
+    if (!this.isAudioRunning()) return;
+    if (!Number.isFinite(intensity) || intensity <= 0) return;
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    // Coalesce multi-car scrape storms (prevents 30-40/s collision bursts = 200-300 nodes/sec)
+    // while allowing a significantly stronger hit to cut through immediately.
+    if (
+      nowMs - this.lastCollisionSfxAt < AudioEngine.COLLISION_SFX_COOLDOWN_MS &&
+      intensity <= this.lastCollisionSfxIntensity + 0.22
+    ) {
+      return;
+    }
+    this.lastCollisionSfxAt = nowMs;
+    this.lastCollisionSfxIntensity = intensity;
     const vol = clamp(intensity * 0.28, 0.06, 0.34);
     this.playTone(185, 44, 0.19, 'triangle', vol);
     this.playBrownBurst(0.16, 480, vol * 1.15);
@@ -889,7 +923,7 @@ export class AudioEngine {
   }
 
   public playCheckpointChime(faster: boolean | null): void {
-    if (!this.ctx || !this.sfxGain || this.muted) return;
+    if (!this.isAudioRunning()) return;
     if (faster === true) {
       this.playTone(587.33, 592, 0.14, 'triangle', 0.16);
       setTimeout(() => this.playTone(880, 886, 0.18, 'triangle', 0.18), 75);
@@ -901,13 +935,13 @@ export class AudioEngine {
   }
 
   public playConeSmash(): void {
-    if (!this.ctx || !this.sfxGain || this.muted) return;
+    if (!this.isAudioRunning()) return;
     this.playTone(620, 240, 0.08, 'triangle', 0.14);
     this.playNoiseBurst(0.06, 2200, 0.07);
   }
 
   public playLapChime(isFinalLap: boolean): void {
-    if (!this.ctx || !this.sfxGain || this.muted) return;
+    if (!this.isAudioRunning()) return;
     const notes = isFinalLap ? [523.25, 659.25, 783.99, 1046.5] : [440, 554.37, 659.25];
     notes.forEach((n, idx) => {
       setTimeout(() => this.playTone(n, n * 1.01, 0.2, 'triangle', 0.18), idx * 85);
@@ -915,7 +949,7 @@ export class AudioEngine {
   }
 
   public playFinishFanfare(won: boolean): void {
-    if (!this.ctx || !this.sfxGain || this.muted) return;
+    if (!this.isAudioRunning()) return;
     const notes = won
       ? [523.25, 659.25, 783.99, 1046.5, 1318.5]
       : [440, 523.25, 659.25, 783.99];
@@ -931,10 +965,11 @@ export class AudioEngine {
     type: OscillatorType,
     volume: number
   ): void {
-    if (!this.ctx || !this.sfxGain) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
+    if (!this.isAudioRunning()) return;
+    const ctx = this.ctx!;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(fStart, now);
     osc.frequency.exponentialRampToValueAtTime(Math.max(20, fEnd), now + dur);
@@ -942,7 +977,7 @@ export class AudioEngine {
     g.gain.setValueAtTime(volume, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
-    osc.connect(g).connect(this.sfxGain);
+    osc.connect(g).connect(this.sfxGain!);
     osc.onended = () => {
       osc.disconnect();
       g.disconnect();

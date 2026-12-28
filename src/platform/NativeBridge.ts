@@ -35,6 +35,12 @@ class NativeBridgeImpl {
   private pauseHandlers: (() => void)[] = [];
   private resumeHandlers: (() => void)[] = [];
   private initialized = false;
+  private lastHapticAt = 0;
+  private hapticInFlight = false;
+  private pendingHapticDur = 0;
+  private hapticSentCount = 0;
+  private hapticDroppedCount = 0;
+  private static readonly HAPTIC_MIN_INTERVAL_MS = 65;
 
   public get isNative(): boolean {
     try {
@@ -121,16 +127,33 @@ class NativeBridgeImpl {
     });
   }
 
+  public getHapticStats(): { sent: number; dropped: number } {
+    return { sent: this.hapticSentCount, dropped: this.hapticDroppedCount };
+  }
+
   public haptic(pattern: number | number[]): void {
+    const dur = Array.isArray(pattern) ? (pattern[0] ?? 16) : pattern;
+    if (!Number.isFinite(dur) || dur <= 0) return;
+
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     if (this.isNative) {
-      const dur = Array.isArray(pattern) ? (pattern[0] ?? 16) : pattern;
-      const style =
-        dur >= 28 ? ImpactStyle.Heavy : dur >= 16 ? ImpactStyle.Medium : ImpactStyle.Light;
-      void Haptics.impact({ style }).catch(() => {
-        void Haptics.vibrate({ duration: dur }).catch(() => {});
-      });
+      // Single-flight + 65ms throttle + strongest-event coalescing prevents Capacitor Android
+      // native bridge flooding during rapid wall scrapes or simultaneous input triggers.
+      if (this.hapticInFlight || now - this.lastHapticAt < NativeBridgeImpl.HAPTIC_MIN_INTERVAL_MS) {
+        this.hapticDroppedCount++;
+        if (dur > this.pendingHapticDur) this.pendingHapticDur = dur;
+        return;
+      }
+      this.dispatchNativeHaptic(dur, now);
       return;
     }
+
+    if (now - this.lastHapticAt < NativeBridgeImpl.HAPTIC_MIN_INTERVAL_MS) {
+      this.hapticDroppedCount++;
+      return;
+    }
+    this.lastHapticAt = now;
+    this.hapticSentCount++;
     try {
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
         navigator.vibrate(pattern);
@@ -138,6 +161,30 @@ class NativeBridgeImpl {
     } catch {
       // Ignore unsupported browsers (e.g. iOS Safari)
     }
+  }
+
+  private dispatchNativeHaptic(dur: number, now: number): void {
+    this.hapticInFlight = true;
+    this.lastHapticAt = now;
+    this.hapticSentCount++;
+    const style =
+      dur >= 28 ? ImpactStyle.Heavy : dur >= 16 ? ImpactStyle.Medium : ImpactStyle.Light;
+    const finish = (): void => {
+      this.hapticInFlight = false;
+      const queued = this.pendingHapticDur;
+      if (queued > 0) {
+        const tNow = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        if (tNow - this.lastHapticAt >= NativeBridgeImpl.HAPTIC_MIN_INTERVAL_MS) {
+          this.pendingHapticDur = 0;
+          this.dispatchNativeHaptic(queued, tNow);
+        } else {
+          this.pendingHapticDur = 0;
+        }
+      }
+    };
+    void Haptics.impact({ style })
+      .catch(() => Haptics.vibrate({ duration: Math.min(80, Math.max(8, Math.round(dur))) }).catch(() => {}))
+      .then(finish, finish);
   }
 }
 
