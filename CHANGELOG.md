@@ -7,6 +7,16 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ## [Unreleased — v2.5.8 Staging] — 2026-12-29
 
+- **第二批 & 第三批全图现代 PBR 夜景/黄昏/都市/隧道/极光写实升级（全 14 赛道收官 · `src/render/lighting/StreetLightLayout.ts`, `StreetLightHaloMaterial.ts`, `SunShadowController.ts`, `src/render/city/`, `src/track/Twilight*.ts`, `BayLandmarks.ts`, `UrbanScenery.ts`, `UrbanTunnel.ts`, `SpectacleScenery.ts`, `src/render/world/NightSky.ts`, `src/vfx/ShowroomStage.ts`）**：
+  - **引擎盖阴影自交条纹修复与棚拍高密阴影视锥**：`SunShadowController` 按 `PCFSoftShadowMap` 9-tap 双线性滤波核（`2.12` 纹素对角）将 `normalBias` 改为动态纹素标定 `2.25 × texelSize`（替代硬编码 `0.038`），并为大厅展台收紧至 `30m` 视锥、改装室 `ShowroomStage` 收紧至 `11m` 棚拍视锥（阴影密度提升 6×），根除 `KATANA-RS` 与 `APEX-V12` 引擎盖平行条纹并大幅提升车底投影锐度；
+  - **零新增实时光源的统一路灯路面照明与大气光晕**：抽出 `StreetLightLayout.ts` 统一对齐实体灯头与路面顶点属性（零漂移、避让隧道与过山车倒环、白天零发亮），在 `RoadSurfaceMaterial.ts` 注入 IES 椭圆暖黄钠灯/冷白 LED 路面光斑与随视角拉长的微湿沥青 GGX 高光带，替换扁平圆盘光晕为面向相机的三层大气光晕（`StreetLightHaloMaterial.ts`），并补齐护栏/路缘受光反光（`0` 新增 DrawCall、GPU 仅增 `0.05ms`）；
+  - **可复用现代夜城视差玻璃幕墙与立体楼林套件（`src/render/city/`）**：落地 1–3 DrawCall 的 5 类现代建筑退台轮廓、Joost van Dongen 解析 3D 室内视差窗 + 菲涅尔玻璃反射着色器（`CurtainWallMaterial.ts`，带像素级抗闪烁距离 LOD 与 `entryMobile` 轻量降级）与亮灯街网底层（`CityGroundMaterial.ts`）；
+  - **全 9 张夜/暮/都市赛道差异化收官（严格时段校准：Poly Haven 夜景/夕阳 HDRI 经保色柔肩压暗去裁白，杜绝把暗夜/夕阳洗成白天）**：
+    * **苍松暗夜盘山道 / 极夜苍穹**：`qwantani_moonrise_puresky` 星空月夜 + 深蓝松林夜雾 + 158 面羽叶 3D 日式杉木林 + 玄武岩山脊 + 暖黄钠灯路面光斑与鸟居/茶亭地标；
+    * **海湾跨海大桥 / 极境环岛大满贯**：`belfast_sunset_puresky` 深紫暮云暖金夕阳（保色柔肩防地平线裁白）+ 现代海湾视差摩天楼群 + 斜拉钢索桥塔与暮色海面反射；
+    * **霓虹湾岸高速 / 翡翠海港街道赛 / 地下高速隧道**：556 栋东京湾金融玻璃楼群 + 430 栋地中海暖石海港酒店与反光游艇港 + 338 处工业冷却塔/排气双塔/洞外桥墩与升级混凝土隧道内壁（按真实顶灯投射冷白路面光带与洞口明暗平滑过渡）；
+    * **极光星湾 / 星轨过山车**：精确三角面采样重塑雪松玄武岩极光峡湾 + 北欧暖窗木屋聚落 + 分层极光帷幕；保留过山车 360° 垂直大回环与霓虹摩天轮并焕新未来游乐港湾楼群；
+  - **1600×900 Ultra 全图实测 S 级 165.0 FPS（1% Low 146.8–161.3、GPU 3.14–3.50ms、0 卡顿）**，`cars.ts` / `CarPhysics.ts` 零改动，三端剥离门禁（`38.50 MiB / 512 MB`）与 Chrome 70 兼容检查全绿。
 - **现代 3D PBR 写实外景升级与原版立体高架结构保护（`src/render/`, `src/track/PilotRoadside.ts`, `src/track/SceneryBuilder.ts`, `src/track/TrackBuilder.ts`, `src/track/ViaductSupports.ts`, `public/world/`, `THIRD_PARTY_NOTICES.md`）**：
   - 引入 Poly Haven CC0 离线实拍资产（HDRI + 2K 天空球、2K 真实扫描 PBR 沥青贴图、Draco+WebP 3D 岩体与阔叶植被套件），落地真实 HDRI 环境反射、昼夜分级纹素锁定日光阴影（`SunShadowController`）、双层流动菲涅尔海面/峡谷水面（`WaterMaterial`），并关闭白天不合理的路灯泛光、灯塔光柱与常规车头光锥（隧道内自动开启）；
   - 全图 13 条赛道起跑/终点龙门架升级为真实镂空 F1/GT 钢结构空间桁架；怒江 72 拐升级多层 `LatheGeometry` 藏式白塔、260×260 域扭曲侵蚀山脊与 78m/14m 双尺度三平面岩石法线，完整保留错综复杂的多层盘山高架体验；

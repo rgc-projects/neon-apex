@@ -60,6 +60,8 @@ vec3 ground = texture2D(map, uvY).rgb;
       surface = mix(surface, macroSurf, 0.42);
     #elif defined(DUNE)
       surface = mix(surface, macroSurf, 0.35);
+    #elif defined(FJORD)
+      surface = mix(surface, macroSurf, 0.58);
     #elif defined(CANYON)
       surface = mix(surface, macroSurf, 0.58);
     #else
@@ -98,6 +100,14 @@ vec3 ground = texture2D(map, uvY).rgb;
     surface = mix(cedar * 0.6, slate, steep);
     surface += vec3(0.007, 0.012, 0.025) * smoothstep(85.0, 340.0, vTerrainWorldPos.y);
   #endif
+#elif defined(FJORD)
+  vec2 q = vTerrainWorldPos.xz;
+  float drift = sin(dot(q, vec2(0.016, -0.009))) + 0.54 * cos(q.y * 0.042 + q.x * 0.027);
+  float scree = dot(surface, vec3(0.26, 0.65, 0.09));
+  float height = vTerrainWorldPos.y + 24.0 * drift + 54.0 * (scree - 0.22);
+  float frost = smoothstep(98.0, 150.0, height) * smoothstep(0.23, 0.77, normalize(vTerrainWorldNormal).y + 0.12 * drift);
+  vec3 basalt = (surface + 0.037) * mix(vec3(0.37, 0.52, 0.56), vec3(0.32, 0.39, 0.51), steep);
+  surface = mix(basalt, vec3(0.63, 0.78, 0.91) * (0.84 + scree), frost);
 #elif defined(CANYON)
   // Broad, organically warped sandstone mineral variation + scanned crag depth (no periodic contour stripes).
   float warp = 12.0 * sin(vTerrainWorldPos.x * 0.011 + vTerrainWorldPos.z * 0.008)
@@ -175,11 +185,11 @@ const normals = `
 export class TriplanarTerrainMaterial extends THREE.MeshStandardMaterial {
   readonly textures: readonly THREE.Texture[];
 
-  constructor(theme: 'nujiang' | 'manx' | 'canyon' | 'dune' | 'sakura' | 'akina' | 'mountain' | 'island', aerial: AerialPerspectiveConfig, full: boolean) {
+  constructor(theme: 'nujiang' | 'manx' | 'canyon' | 'dune' | 'sakura' | 'akina' | 'mountain' | 'island' | 'fjord', aerial: AerialPerspectiveConfig, full: boolean) {
     const manx = theme === 'manx';
     const volcanic = theme === 'akina' || theme === 'mountain' || theme === 'island';
     const meadow = manx || theme === 'sakura';
-    const id = theme === 'dune' ? 'dune-sand' : theme === 'canyon' ? 'canyon-rock' : 'nujiang-rock';
+    const id = theme === 'fjord' ? 'basalt-rock' : theme === 'dune' ? 'dune-sand' : theme === 'canyon' ? 'canyon-rock' : 'nujiang-rock';
     const quality = theme === 'nujiang' || manx ? undefined : { anisotropy: 2 };
     const rock = loadWorldTexture(id, quality);
     const rockNormal = loadWorldTexture(`${id}-norm`, quality);

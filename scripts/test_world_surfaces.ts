@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { TRACK_CONFIGS } from '../src/config/tracks';
 import { buildTrackMesh } from '../src/track/TrackBuilder';
-import { buildStreetLightLayout } from '../src/render/lighting/StreetLightLayout';
+import { buildStreetLightLayout, tunnelLightRuns, TUNNEL_LENS_OFFSET } from '../src/render/lighting/StreetLightLayout';
 import { TrackSpline } from '../src/track/TrackSpline';
 import { createTrackVariant } from '../src/track/TrackVariant';
 import { createSeededRandom } from '../src/utils/math';
@@ -15,7 +15,7 @@ import { buildCitySkyline, CityRole } from '../src/render/city/CitySkyline';
 import { CurtainWallMaterial } from '../src/render/city/CurtainWallMaterial';
 import { CityGroundMaterial } from '../src/render/city/CityGroundMaterial';
 import { SceneryLOD } from '../src/render/world/SceneryLOD';
-import { buildSuperAkinaWorld, buildRealisticMountainPass, buildRealisticSuspensionBridge, buildGrandIslandWorld,
+import { buildScenery, buildSuperAkinaWorld, buildRealisticMountainPass, buildRealisticSuspensionBridge, buildGrandIslandWorld,
   buildIsleOfManWorld, buildNujiangGorgeWorld, buildSolarDuneWorld, buildRedrockCanyonWorld, buildSakuraCloudlineWorld } from '../src/track/SceneryBuilder';
 import { createManxTerrainModel, forwardT } from '../src/track/PilotRoadside';
 import { createViaductSupports, GROUND_Y } from '../src/track/ViaductSupports';
@@ -47,6 +47,9 @@ function auditStreetLights(spline: TrackSpline) {
   });
   const geometry = roads[0].geometry;
   const left = geometry.getAttribute('lampLeft'), right = geometry.getAttribute('lampRight');
+  const tunnel = geometry.getAttribute('tunnelLight');
+  assert.equal(!!tunnel, tunnelLightRuns(spline).length > 0);
+  for (const mesh of roads) assert.equal(mesh.geometry.getAttribute('tunnelLight'), tunnel);
   const material = roads[0].material as THREE.MeshStandardMaterial;
   const shader = { ...THREE.ShaderLib.standard, uniforms: {} } as THREE.WebGLProgramParametersWithUniforms;
   material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
@@ -125,7 +128,9 @@ function auditStreetLights(spline: TrackSpline) {
     } });
     for (const cfg of TRACK_CONFIGS) {
       for (const direction of ['forward', 'reverse'] as const) {
-        auditStreetLights(new TrackSpline(createTrackVariant(cfg, direction)));
+        const spline = new TrackSpline(createTrackVariant(cfg, direction));
+        auditStreetLights(spline);
+        if (cfg.theme === 'city' || cfg.theme === 'tunnel') auditUrban(spline);
       }
     }
     // Force overlap at the midpoint (13 * 1.45 m < 24 m) and place a
@@ -189,7 +194,7 @@ function auditDeck(spline: TrackSpline, surface: (x: number, z: number) => numbe
   let clearance = Infinity, worst = 0;
   let spanClearance = Infinity;
   const hw = spline.halfWidth;
-  const wide = ['akina', 'mountain', 'bridge', 'island', 'dune', 'canyon', 'sakura'].includes(spline.config.theme);
+  const wide = ['city', 'tunnel', 'akina', 'mountain', 'bridge', 'island', 'dune', 'canyon', 'sakura'].includes(spline.config.theme);
   const edge = hw + (wide ? 3.6 : 1.35);
   const offsets = [-edge, -hw, -hw / 2, 0, hw / 2, hw, edge];
   for (const [i, f] of spline.samples.entries()) {
@@ -211,6 +216,134 @@ function auditDeck(spline: TrackSpline, surface: (x: number, z: number) => numbe
     theme === 'bridge' ? 3.2975 : theme === 'sakura' ? 8.5 : theme === 'canyon' || theme === 'dune' ? 9.5 : 9;
   assert.ok(Number.isFinite(clearance) && spanClearance >= min);
   if (theme !== 'bridge') assert.ok(clearance >= 3.6);
+}
+
+function auditUrban(spline: TrackSpline) {
+  const { config: cfg } = spline;
+  const world = buildScenery(spline);
+  const get = (name: string) => {
+    const mesh = world.group.getObjectByName(name);
+    assert.ok(mesh instanceof THREE.InstancedMesh, name);
+    return mesh;
+  };
+  const ground = get('urban_ground'), glass = get('urban_glass');
+  assert.ok(ground.material instanceof CityGroundMaterial && glass.material instanceof CurtainWallMaterial);
+  const batch = [glass, get('urban_roofs'), get('urban_lights')];
+  const matrix = new THREE.Matrix4();
+  const unit = new THREE.Box3(new THREE.Vector3(-0.5, -0.5, -0.5), new THREE.Vector3(0.5, 0.5, 0.5));
+  const surface = raycastSurface(Array.from({ length: ground.count }, (_, i) => {
+    const tile = new THREE.Mesh(ground.geometry, ground.material);
+    ground.getMatrixAt(i, tile.matrix);
+    tile.matrixAutoUpdate = false;
+    tile.matrixWorldNeedsUpdate = true;
+    return tile;
+  }));
+  const floor = GROUND_Y[cfg.theme];
+  const marina = cfg.id === 'monaco-harbor';
+  const water = world.group.children.find(o => o instanceof THREE.Mesh && o.material instanceof WaterMaterial);
+  assert.equal(!!water, marina);
+  if (water instanceof THREE.Mesh) assert.ok(water.material.defines.MARINA && water.material.defines.REFLECT_SKY);
+  auditDeck(spline, (x, z) => marina ? Math.max(floor, surface(x, z)) : surface(x, z));
+  const buildings: THREE.Box3[] = [], parts: THREE.Box3[] = [];
+  const role = glass.geometry.getAttribute('aBldgSeed');
+  for (const mesh of batch) {
+    assert.equal(mesh.userData.cityProfile, cfg.id === 'sub-zero' ? 'sub-zero-industrial' : cfg.id);
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      const box = unit.clone().applyMatrix4(matrix);
+      if (marina) assert.ok(box.min.y > floor);
+      if (mesh === glass && role.getW(i) === CityRole.Podium) {
+        buildings.push(box);
+        for (const u of [-0.5, 0, 0.5]) for (const v of [-0.5, 0, 0.5]) {
+          const p = new THREE.Vector3(u, -0.5, v).applyMatrix4(matrix);
+          assert.ok(Math.abs(p.y - surface(p.x, p.z)) < 0.002, 'floating or buried podium');
+        }
+      }
+      parts.push(box);
+    }
+  }
+  assert.ok(buildings.length > 100);
+  // Every rendered tier, stack, roof and beacon must bear on the next lower solid.
+  const center = new THREE.Vector3();
+  const contains = (b: THREE.Box3) => center.x >= b.min.x && center.x <= b.max.x &&
+    center.z >= b.min.z && center.z <= b.max.z;
+  for (const box of parts) {
+    box.getCenter(center);
+    const base = buildings.find(contains)!;
+    assert.ok(base && box.min.x >= base.min.x - 0.001 && box.max.x <= base.max.x + 0.001 &&
+      box.min.z >= base.min.z - 0.001 && box.max.z <= base.max.z + 0.001);
+    if (box === base) continue;
+    assert.ok(parts.some(other => contains(other) && Math.abs(other.max.y - box.min.y) < 0.002),
+      'unsupported roof, service deck or beacon');
+  }
+  // Sweep the road edges plus 5 m for tunnel shell, poles and signage.
+  const road = new THREE.Box3();
+  const p = new THREE.Vector3();
+  for (let i = 0; i < spline.sampleCount; i++) {
+    road.makeEmpty();
+    for (const f of [spline.samples[i], spline.samples[(i + 1) % spline.sampleCount]]) {
+      for (const sign of [-1, 1]) road.expandByPoint(p.copy(f.pos).addScaledVector(f.right, sign * (spline.halfWidth + 5)));
+    }
+    assert.ok(!buildings.some(b => b.min.x <= road.max.x && b.max.x >= road.min.x &&
+      b.min.z <= road.max.z && b.max.z >= road.min.z), 'road envelope intersects building');
+  }
+  const columns = get('viaduct_columns'), caps = get('viaduct_caps');
+  let piers = 0;
+  for (let i = 0; i < spline.sampleCount; i += 32) {
+    const f = spline.samples[i];
+    if (cfg.theme === 'tunnel' && cfg.tunnelZones.some(z =>
+      f.s >= z.tStart * spline.totalLength - 3 && f.s <= z.tEnd * spline.totalLength + 3)) continue;
+    caps.getMatrixAt(piers++, matrix);
+    assert.ok(p.setFromMatrixPosition(matrix).distanceTo(f.pos.clone().addScaledVector(f.up, -4.35)) < 0.001);
+  }
+  assert.ok(piers > 0 && caps.count === piers && columns.count === piers * 2);
+  for (let i = 0; i < columns.count; i++) {
+    columns.getMatrixAt(i, matrix);
+    p.set(0, -0.5, 0).applyMatrix4(matrix);
+    assert.ok(Math.abs(p.y - (marina ? floor : surface(p.x, p.z))) < 0.002);
+  }
+  const vault = world.group.getObjectByName('urban_vault') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  assert.equal(vault.material.map!.wrapT, THREE.MirroredRepeatWrapping);
+  const ray = new THREE.Raycaster();
+  const strips = get('tunnel_lenses');
+  assert.deepEqual(strips.instanceMatrix.array, get('tunnel_halos').instanceMatrix.array);
+  let lens = 0;
+  for (const { start, pitch, count } of tunnelLightRuns(spline)) {
+    for (let i = 0; i < count; i++) {
+      const f = spline.getFrameAtDistance(start + (i + 0.5) * pitch);
+      if (i % 5 === 0) {
+        for (const d of [0, spline.halfWidth, -spline.halfWidth]) {
+          ray.set(p.copy(f.pos).addScaledVector(f.right, d), f.up);
+          const hit = ray.intersectObject(vault, false)[0];
+          assert.ok(hit && hit.distance > (d === 0 ? 10 : 4), 'road to tunnel lining clearance');
+        }
+      }
+      for (const sign of [-1, 1]) {
+        strips.getMatrixAt(lens++, matrix);
+        p.setFromMatrixPosition(matrix).sub(f.pos);
+        assert.ok(Math.abs(p.dot(f.tangent)) < 0.01 && p.dot(f.up) > 9);
+        assert.ok(Math.abs(p.dot(f.right) - sign * TUNNEL_LENS_OFFSET) < 0.002);
+      }
+    }
+  }
+  assert.equal(lens, strips.count);
+  const pending = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture | THREE.InstancedMesh>();
+  world.group.traverse(obj => {
+    assert.ok(!(obj instanceof THREE.PointLight));
+    if (!(obj instanceof THREE.Mesh)) return;
+    pending.add(obj.geometry);
+    pending.add(obj.material);
+    if (obj.material.map) pending.add(obj.material.map);
+    if (obj instanceof THREE.InstancedMesh) pending.add(obj);
+    if (obj.material instanceof WaterMaterial) pending.add(obj.material.uniforms.waves.value);
+  });
+  for (const resource of pending) {
+    const events: THREE.EventDispatcher<{ dispose: {} }> = resource;
+    events.addEventListener('dispose', () => assert.ok(pending.delete(resource)));
+  }
+  world.dispose();
+  assert.equal(pending.size, 0);
+  console.log('[Urban raycast]', cfg.id, cfg.isReverseVariant ? 'reverse' : 'forward', buildings.length, 'sites,', piers, 'piers,', lens, 'lenses');
 }
 
 function auditManx(spline: TrackSpline, group: THREE.Group, trees: THREE.Matrix4[], shrubs: THREE.Matrix4[]) {

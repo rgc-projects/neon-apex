@@ -1,3 +1,8 @@
+import { TRACK_CONFIGS } from '../src/config/tracks';
+import { TrackSpline } from '../src/track/TrackSpline';
+import { createTrackVariant } from '../src/track/TrackVariant';
+import { buildStreetLightLayout, tunnelLightRuns } from '../src/render/lighting/StreetLightLayout';
+import { createRoadSurfaceMaterial } from '../src/render/road/RoadSurfaceMaterial';
 import { readFileSync } from 'node:fs';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import assert from 'node:assert/strict';
@@ -81,10 +86,10 @@ for (const theme of Object.keys(values) as (keyof typeof values)[]) {
   }
 }
 
-for (const theme of ['akina', 'mountain', 'bridge', 'island'] as const) {
+for (const theme of ['akina', 'mountain', 'bridge', 'island', 'city', 'tunnel'] as const) {
   const profile = getTrackLighting(theme);
-  const nightTouge = theme === 'akina' || theme === 'mountain';
-  const asset = nightTouge ? 'touge-night' : 'sunset-bay';
+  const night = theme !== 'bridge' && theme !== 'island';
+  const asset = night ? 'touge-night' : 'sunset-bay';
   assert.ok(profile.hdriPath?.endsWith('world/env/' + asset + '.hdr'));
   assert.ok(profile.skyPath?.endsWith('world/env/' + asset + '-sky.webp'));
   assert.ok(readFileSync('public/world/env/' + asset + '-sky.webp').length > 0);
@@ -98,7 +103,7 @@ for (const theme of ['akina', 'mountain', 'bridge', 'island'] as const) {
   const azimuth = ((pixel % width + 0.5) / width - 0.5) * Math.PI * 2;
   assert.ok(Math.abs(azimuth - Math.atan2(profile.sunDir.z, profile.sunDir.x)) < Math.PI / width);
   assert.ok(profile.sunDir.y >= 0.34 && profile.sunDir.y <= 0.45);
-  if (nightTouge) {
+  if (night) {
     assert.ok(profile.sunIntensity <= 1.05 && profile.hemiIntensity <= 0.42);
     assert.ok(profile.envIntensity <= 0.34 && profile.exposure <= 1.02);
   } else {
@@ -119,6 +124,49 @@ for (const theme of ['akina', 'mountain', 'bridge', 'island'] as const) {
   assert.equal(sun.shadow.camera.right - sun.shadow.camera.left, 64);
   assert.ok(sun.shadow.normalBias >= (64 / 1024) * 2.2);
 }
+
+for (const id of ['neo-tokyo', 'monaco-harbor', 'sub-zero']) {
+  for (const direction of ['forward', 'reverse'] as const) {
+    const cfg = createTrackVariant(TRACK_CONFIGS.find(c => c.id === id)!, direction);
+    const spline = new TrackSpline(cfg);
+    const profile = getTrackLighting(cfg.theme);
+    assert.ok(profile.rimIntensity >= 0.5 && profile.rimColor % 256 > (profile.rimColor >> 16));
+    assert.ok(new THREE.Color(cfg.fogColor).b < 0.04 && cfg.fogDensity > 0);
+    const { style, tunnel, road } = buildStreetLightLayout(spline);
+    assert.ok(tunnel && road && style.enabled);
+    const runs = tunnelLightRuns(spline);
+    assert.equal(runs.length, cfg.tunnelZones.length);
+    const step = spline.totalLength / spline.sampleCount;
+    const roadMat = createRoadSurfaceMaterial(cfg, false, style);
+    const shader = { ...THREE.ShaderLib.standard, uniforms: {} } as THREE.WebGLProgramParametersWithUniforms;
+    roadMat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    assert.match(shader.vertexShader, /vTunnelLight = tunnelLight/);
+    assert.match(shader.fragmentShader, /fract\(vTunnelLight.x\)/);
+    assert.match(shader.fragmentShader, /overhead \+ emergency/);
+    roadMat.dispose();
+    for (const [k, run] of runs.entries()) {
+      const { start, end, count, pitch } = run;
+      assert.ok(pitch > 11 && pitch < 13);
+      assert.ok(Math.abs(start / spline.totalLength - cfg.tunnelZones[k].tStart) < 1e-6);
+      assert.ok(Math.abs((start + count * pitch) - end) < 1e-6);
+      for (let j = 0; j < count; j++) {
+        const row = (start + (j + 0.5) * pitch) / step;
+        const i = Math.floor(row);
+        const phase = THREE.MathUtils.lerp(tunnel[i * 4], tunnel[i * 4 + 4], row - i);
+        assert.ok(Math.abs(phase - j - 0.5) < 0.0001);
+      }
+      for (let i = Math.floor((start - 10) / step); i <= Math.ceil((end + 10) / step); i++) {
+        const d = Math.min(i * step - start, end - i * step);
+        const fade = tunnel[4 * i + 1];
+        assert.equal(fade, tunnel[4 * i + 3]);
+        assert.ok(Math.abs(fade - THREE.MathUtils.smoothstep(d, -8, 12)) < 1e-6);
+        assert.ok(Math.abs(fade - tunnel[4 * i - 3]) < 0.25);
+        if (d > 0) assert.equal(road[i * 16 + 7], 0);
+      }
+    }
+  }
+}
+console.log('[PASS] Night sky, reverse tunnel phases, portal fade and overhead/emergency road lighting');
 
 const studioBiases = computeShadowBiases(11, 1024, 126, 154);
 assert.ok(studioBiases.normalBias >= studioBiases.texelSize * 2.2 && studioBiases.normalBias < 0.03);

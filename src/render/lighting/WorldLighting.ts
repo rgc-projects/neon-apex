@@ -23,6 +23,17 @@ function envPath(file: string): string {
   return `${import.meta.env.BASE_URL}world/env/${file}`;
 }
 
+// Attenuate the bright photographic horizon in linear space, preserving the
+// high-altitude stars. The marina samples exactly the same graded panorama.
+export const urbanSkyGrade = `
+  vec3 urbanSky(vec3 sky, float v) {
+    float altitude = smoothstep(0.5, 0.64, v);
+    vec3 limit = vec3(0.035, 0.076, 0.185);
+    vec3 graded = sky * mix(vec3(0.06, 0.10, 0.24), vec3(0.94), altitude);
+    return mix(graded * limit / (graded + limit), graded, smoothstep(0.61, 0.73, v))
+      + vec3(0.008, 0.015, 0.043) * (1.0 - altitude);
+  }`;
+
 // Directions point toward the sun. Match the panoramas' bright azimuth, lifting
 // the overcast Manx key above the horizon for legible road shadows.
 const profiles: Record<TrackTheme, TrackLightingProfile> = {
@@ -51,14 +62,16 @@ const profiles: Record<TrackTheme, TrackLightingProfile> = {
     hdriPath: envPath('manx.hdr'), skyPath: envPath('manx-sky.webp'),
   },
   fjord: {
-    sunDir: new THREE.Vector3(-180, 220, -240).normalize(), sunColor: 0xd0ebff, sunIntensity: 2.15,
-    skyColor: 0x88ece4, groundColor: 0x23364f, hemiIntensity: 1.58,
-    rimColor: 0x66eed9, rimIntensity: 0.82, exposure: 1.25, envIntensity: 1.0,
+    sunDir: new THREE.Vector3(0.78502, 0.42, 0.57109).normalize(), sunColor: 0x9edfff, sunIntensity: 1.02,
+    skyColor: 0x30537a, groundColor: 0x0c182a, hemiIntensity: 0.40,
+    rimColor: 0x6feada, rimIntensity: 0.57, exposure: 1.0, envIntensity: 0.29,
+    hdriPath: envPath('touge-night.hdr'), skyPath: envPath('touge-night-sky.webp'),
   },
   coaster: {
-    sunDir: new THREE.Vector3(-160, 230, 140).normalize(), sunColor: 0xffe0f4, sunIntensity: 2.18,
-    skyColor: 0x9ec5ff, groundColor: 0x3a205c, hemiIntensity: 1.62,
-    rimColor: 0x38bdf8, rimIntensity: 0.92, exposure: 1.24, envIntensity: 1.05,
+    sunDir: new THREE.Vector3(0.78502, 0.42, 0.57109).normalize(), sunColor: 0xa5bfff, sunIntensity: 0.94,
+    skyColor: 0x2c376c, groundColor: 0x201330, hemiIntensity: 0.38,
+    rimColor: 0x60cbff, rimIntensity: 0.62, exposure: 0.98, envIntensity: 0.26,
+    hdriPath: envPath('touge-night.hdr'), skyPath: envPath('touge-night-sky.webp'),
   },
   akina: {
     sunDir: new THREE.Vector3(0.78502, 0.42, 0.57109).normalize(), sunColor: 0x9ec4ff, sunIntensity: 0.96,
@@ -67,9 +80,10 @@ const profiles: Record<TrackTheme, TrackLightingProfile> = {
     hdriPath: envPath('touge-night.hdr'), skyPath: envPath('touge-night-sky.webp'),
   },
   tunnel: {
-    sunDir: new THREE.Vector3(80, 200, 90).normalize(), sunColor: 0xfff4cf, sunIntensity: 1.82,
-    skyColor: 0xd6e0ec, groundColor: 0x353f50, hemiIntensity: 1.52,
-    rimColor: 0xbfe8ff, rimIntensity: 0.58, exposure: 1.27, envIntensity: 1.0,
+    sunDir: new THREE.Vector3(0.78502, 0.42, 0.57109).normalize(), sunColor: 0x91bfff, sunIntensity: 0.86,
+    skyColor: 0x253b60, groundColor: 0x101825, hemiIntensity: 0.35,
+    rimColor: 0x6aceff, rimIntensity: 0.52, exposure: 0.96, envIntensity: 0.24,
+    hdriPath: envPath('touge-night.hdr'), skyPath: envPath('touge-night-sky.webp'),
   },
   mountain: {
     sunDir: new THREE.Vector3(0.78502, 0.42, 0.57109).normalize(), sunColor: 0x9ec4ff, sunIntensity: 0.90,
@@ -96,9 +110,10 @@ const profiles: Record<TrackTheme, TrackLightingProfile> = {
     hdriPath: envPath('sakura.hdr'), skyPath: envPath('sakura-sky.webp'),
   },
   city: {
-    sunDir: new THREE.Vector3(140, 185, 120).normalize(), sunColor: 0xffe0bc, sunIntensity: 2.05,
-    skyColor: 0xa4c6ee, groundColor: 0x2c3648, hemiIntensity: 1.48,
-    rimColor: 0x98c9fd, rimIntensity: 0.72, exposure: 1.24, envIntensity: 1.0,
+    sunDir: new THREE.Vector3(0.78502, 0.42, 0.57109).normalize(), sunColor: 0xa3c4ff, sunIntensity: 1.0,
+    skyColor: 0x2e417a, groundColor: 0x171627, hemiIntensity: 0.4,
+    rimColor: 0x80caff, rimIntensity: 0.68, exposure: 1.0, envIntensity: 0.30,
+    hdriPath: envPath('touge-night.hdr'), skyPath: envPath('touge-night-sky.webp'),
   },
 };
 

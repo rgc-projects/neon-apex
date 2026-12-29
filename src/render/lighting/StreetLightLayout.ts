@@ -6,15 +6,15 @@ import { isDaytimeTrack } from './WorldLighting';
 export function getStreetLightStyle(theme: TrackTheme) {
   const enabled = !isDaytimeTrack(theme);
   const sodium = theme === 'akina' || theme === 'mountain';
+  const polar = theme === 'fjord' || theme === 'coaster';
   const dusk = theme === 'bridge' || theme === 'island';
-  const brightSky = theme === 'fjord' || theme === 'coaster';
   return {
     enabled,
     color: sodium || dusk ? 0xffc266 : 0xcceeff,
     lensColor: sodium || dusk ? 0xffd28a : 0xe0f2fe,
-    intensity: !enabled ? 0 : dusk || brightSky ? 0.8 : 1,
-    diffuseIntensity: !enabled ? 0 : sodium ? 1.15 : dusk ? 0.72 : 0.95,
-    specIntensity: !enabled ? 0 : sodium ? 1.35 : dusk ? 0.95 : brightSky ? 0.8 : 1.15,
+    intensity: !enabled ? 0 : dusk ? 0.8 : 1,
+    diffuseIntensity: !enabled ? 0 : sodium ? 1.15 : dusk ? 0.72 : polar ? 1.64 : 0.95,
+    specIntensity: !enabled ? 0 : sodium ? 1.35 : dusk ? 0.95 : polar ? 1.4 : 1.15,
   };
 }
 
@@ -24,6 +24,18 @@ interface Station {
   sample: number;
   left: THREE.Vector3;
   right: THREE.Vector3;
+}
+
+export const TUNNEL_LENS_OFFSET = 5.5;
+
+/** Align identical half-pitch end bays to each portal, also in reverse. */
+export function tunnelLightRuns(spline: TrackSpline) {
+  if (spline.config.theme !== 'city' && spline.config.theme !== 'tunnel') return [];
+  return spline.config.tunnelZones.map(({ tStart, tEnd }) => {
+    const start = tStart * spline.totalLength, end = tEnd * spline.totalLength;
+    const count = Math.max(1, Math.round((end - start) / 12));
+    return { start, end, count, pitch: (end - start) / count };
+  });
 }
 
 export function buildStreetLightLayout(spline: TrackSpline) {
@@ -85,10 +97,27 @@ export function buildStreetLightLayout(spline: TrackSpline) {
     road.copyWithin(n * 16, 0, 16);
     spill[n] = spill[0];
   }
-  return { style, stations, road, spill };
+  // Continuous fixture coordinates avoid interpolation across a wrapped phase.
+  // The apron picks up light from the first and last bay just outside the vault.
+  const runs = tunnelLightRuns(spline);
+  const tunnel = runs.length ? new Float32Array((n + 1) * 4) : undefined;
+  if (tunnel) {
+    const step = spline.totalLength / n;
+    for (const { start, end, pitch } of runs) {
+      for (let i = Math.max(0, Math.floor((start - 9) / step)); i <= Math.min(n, Math.ceil((end + 9) / step)); i++) {
+        const s = i * step;
+        const fade = THREE.MathUtils.smoothstep(Math.min(s - start, end - s), -8, 12);
+        const phase = (s - start) / pitch;
+        tunnel[4 * i] = tunnel[4 * i + 2] = phase;
+        tunnel[4 * i + 1] = tunnel[4 * i + 3] = fade;
+      }
+    }
+  }
+  return { style, stations, road, spill, tunnel };
 }
 
 export function attachRoadLampAttributes(geometry: THREE.BufferGeometry, layout: ReturnType<typeof buildStreetLightLayout>) {
+  if (layout.tunnel) geometry.setAttribute('tunnelLight', new THREE.BufferAttribute(layout.tunnel, 2));
   if (!layout.road) return;
   const buffer = new THREE.InterleavedBuffer(layout.road, 8);
   geometry.setAttribute('lampLeft', new THREE.InterleavedBufferAttribute(buffer, 4, 0));

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { StreetLightStyle } from '../lighting/StreetLightLayout';
+import { TUNNEL_LENS_OFFSET, type StreetLightStyle } from '../lighting/StreetLightLayout';
 import { isDaytimeTrack } from '../lighting/WorldLighting';
 import type { TrackConfig, TrackTheme } from '../../types';
 
@@ -133,7 +133,7 @@ export function createShoulderMaterial(theme: TrackTheme, entry = false): THREE.
 
 // The vectors to the two physical lenses interpolate exactly in view space
 // on each triangle, even on banked turns. No texture lookup or light list.
-function addRoadLamps(shader: THREE.WebGLProgramParametersWithUniforms, style: StreetLightStyle) {
+function addRoadLamps(shader: THREE.WebGLProgramParametersWithUniforms, style: StreetLightStyle, vault: boolean) {
   shader.uniforms.uLampColor = { value: new THREE.Color(style.color) };
   shader.uniforms.uLampParams = { value: new THREE.Vector2(style.diffuseIntensity, style.specIntensity) };
   const varyings = `
@@ -153,7 +153,7 @@ uniform vec2 uLampParams;
 {
   float ds = vLampLeft.w;
   // Bound the interpolation tail on triangles straddling the 24 m limit.
-  float mask = min(vLampRight.w, 1.0 - smoothstep(16.0, 24.0, abs(ds)));
+  float mask = min(vLampRight.w${vault ? ' * (1.0 - vTunnelLight.y)' : ''}, 1.0 - smoothstep(16.0, 24.0, abs(ds)));
   if (mask > 0.0) {
     vec3 axis = normalize(vLampRight.xyz - vLampLeft.xyz);
     vec3 V = geometryViewDir;
@@ -175,10 +175,32 @@ uniform vec2 uLampParams;
 }`);
 }
 
+function addTunnelLights(shader: THREE.WebGLProgramParametersWithUniforms) {
+  const varying = 'varying highp vec2 vTunnelLight;\n';
+  shader.vertexShader = varying + 'attribute vec2 tunnelLight;\n' + shader.vertexShader
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTunnelLight = tunnelLight;');
+  shader.fragmentShader = varying + shader.fragmentShader
+    .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      if (vTunnelLight.y > 0.0) {
+        // Efficient area-light approximation for the twin linear luminaires.
+        float along = fract(vTunnelLight.x) - 0.5;
+        float across = lateral - ${TUNNEL_LENS_OFFSET.toFixed(2)};
+        float pool = exp(-0.036 * across * across - 5.6 * along * along);
+        float amber = exp(-0.58 * max(0.0, uRoad.x - lateral));
+        vec3 overhead = vec3(0.72, 0.88, 1.0) * (0.45 + 1.65 * pool);
+        vec3 emergency = vec3(1.0, 0.31, 0.045) * amber;
+        float grazing = 1.0 - saturate(dot(geometryViewDir, normal));
+        reflectedLight.directDiffuse += vTunnelLight.y * material.diffuseColor * (overhead + emergency);
+        reflectedLight.directSpecular += vTunnelLight.y * (1.0 - 0.8 * paint) *
+          (0.044 * overhead * pool * pow2(grazing) + 0.034 * emergency);
+      }`);
+}
+
 export function createRoadSurfaceMaterial(
   cfg: TrackConfig, entry = false, lamps?: StreetLightStyle
 ): THREE.MeshStandardMaterial {
   const activeLamps = lamps?.enabled && !isDaytimeTrack(cfg.theme) ? lamps : undefined;
+  const vault = activeLamps && (cfg.theme === 'city' || cfg.theme === 'tunnel') && cfg.tunnelZones.length > 0;
   const mountain = ['nujiang', 'mountain', 'akina', 'canyon', 'sakura'].includes(cfg.theme);
   const touge = cfg.theme === 'akina' || cfg.theme === 'mountain';
   const wet = cfg.theme === 'manx';
@@ -218,8 +240,9 @@ float wetR = uRoad.z > 0.5 ? clamp(roughness + grain * 0.1, 0.58, 0.65)
                           : clamp(roughness + grain * 0.12, 0.62, 0.74);
 roughnessFactor = mix(mix(dryR, clamp(dryR, 0.76, 0.88), uRoad.z), wetR, uRoad.y);
 roughnessFactor = mix(roughnessFactor, 0.72, paint);`);
-    if (activeLamps) addRoadLamps(shader, activeLamps);
+    if (activeLamps) addRoadLamps(shader, activeLamps, !!vault);
+    if (vault) addTunnelLights(shader);
   };
-  material.customProgramCacheKey = () => activeLamps ? 'metric_road_v4_lamps' : 'metric_road_v4';
+  material.customProgramCacheKey = () => vault ? 'metric_road_v5_vault' : activeLamps ? 'metric_road_v4_lamps' : 'metric_road_v4';
   return material;
 }

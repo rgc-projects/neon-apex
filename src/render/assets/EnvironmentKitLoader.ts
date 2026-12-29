@@ -7,6 +7,7 @@ import type { SceneryLOD, SceneryLodTier } from '../world/SceneryLOD';
 
 export type KitName = 'mountainside' | 'coastal_cliff_01' | 'boulder_01' | 'island_tree_01' | 'shrub_04';
 export interface KitStyle {
+  reduceRock?: boolean;
   leafTint?: number;
   barkTint?: number;
   translucency?: number;
@@ -249,7 +250,7 @@ export class EnvironmentKitLoader {
     try {
       const template = await entry.promise;
       if (this.closed || !this.isActive()) return;
-      if (this.compact && name === 'boulder_01') {
+      if (this.compact && (name === 'boulder_01' || style?.reduceRock)) {
         if (!entry.ready) entry.ready = prepareRock(template);
         await entry.ready;
         if (this.closed || !this.isActive()) return;
@@ -286,7 +287,8 @@ export class EnvironmentKitLoader {
           this.registerFoliage(mat, depth);
         }
         if (this.compact) {
-          const batch = new THREE.InstancedMesh(part.reduced ?? part.geometry, mat, matrices.length);
+          const reduced = name === 'boulder_01' || style?.reduceRock ? part.reduced : undefined;
+          const batch = new THREE.InstancedMesh(reduced ?? part.geometry, mat, matrices.length);
           batch.name = name + '_' + mat.name;
           batch.castShadow = castsShadow;
           batch.receiveShadow = true;

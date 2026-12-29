@@ -1,7 +1,8 @@
+import { nightSky } from './NightSky';
 import * as THREE from 'three';
 import { createSeededRandom } from '../../utils/math';
 import type { TrackTheme } from '../../types';
-import { getTrackLighting } from '../lighting/WorldLighting';
+import { getTrackLighting, urbanSkyGrade } from '../lighting/WorldLighting';
 
 const palette: Partial<Record<TrackTheme, [number, number]>> = {
   dune: [0x095f6e, 0x45cdd6],
@@ -11,9 +12,9 @@ const palette: Partial<Record<TrackTheme, [number, number]>> = {
   akina: [0x04101e, 0x1b3759],
   island: [0x061b2d, 0x384968],
   bridge: [0x06182b, 0x354566],
-  fjord: [0x061b30, 0x326387],
-  city: [0x050d21, 0x21375d],
-  coaster: [0x070d26, 0x352966],
+  fjord: [0x031322, 0x153655],
+  city: [0x041527, 0x153353],
+  coaster: [0x050d20, 0x201d45],
 };
 
 // Periodic wave slopes. Integer wave vectors join at the tile boundaries.
@@ -58,6 +59,9 @@ export class WaterMaterial extends THREE.ShaderMaterial {
     const [deep, reflection] = palette[theme] ?? palette.city!;
     super({
       defines: theme === 'bridge' || theme === 'island' ? { REFLECT_SKY: 1, BAY: 1 }
+        : theme === 'fjord' ? { REFLECT_SKY: 1, ARCTIC: 1 }
+        : theme === 'coaster' ? { REFLECT_SKY: 1, STAR_PORT: 1 }
+        : theme === 'city' ? { REFLECT_SKY: 1, MARINA: 1 }
         : ['dune', 'sakura', 'akina'].includes(theme) ? { REFLECT_SKY: 1 } : {},
       uniforms: {
         waves: { value: normal },
@@ -77,6 +81,11 @@ export class WaterMaterial extends THREE.ShaderMaterial {
           gl_Position = projectionMatrix * viewMatrix * vec4(waterPos, 1.0);
         }`,
       fragmentShader: `
+        #if defined(ARCTIC) || defined(STAR_PORT)
+          ${nightSky}
+        #elif defined(MARINA)
+          ${urbanSkyGrade}
+        #endif
         uniform sampler2D waves, skyMap;
         uniform mat3 skyTransform;
         uniform vec3 deepColor, skyColor, sunDir, sunColor;
@@ -93,6 +102,9 @@ export class WaterMaterial extends THREE.ShaderMaterial {
           mat2 rotate = mat2(0.6, 0.8, -0.8, 0.6);
           vec2 b = texture2D(waves, rotate * uv * 0.57 + vec2(0.011, -0.009) * time).rg;
           vec2 slope = (a - 0.5 + (b - 0.5) * rotate * 0.84) * detail;
+          #if defined(ARCTIC) || defined(STAR_PORT)
+            slope *= 0.38;
+          #endif
           vec3 N = normalize(vec3(slope.x, 1.0, slope.y));
           float fresnel = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 4.0);
           vec3 water = mix(deepColor, skyColor, fresnel);
@@ -109,9 +121,35 @@ export class WaterMaterial extends THREE.ShaderMaterial {
             vec2 reflectedUv = vec2(fract(atan(R.z, -R.x) * 0.15915494),
               0.5 + asin(clamp(R.y, 0.0, 1.0)) * 0.31830989);
             vec3 reflectedSky = texture2D(skyMap, (skyTransform * vec3(reflectedUv, 1.0)).xy).rgb;
+            #if defined(ARCTIC) || defined(STAR_PORT)
+              mist = urbanSky(mist, skyUv.y) * vec3(0.55, 0.58, 0.64);
+              reflectedSky = polarSky(reflectedSky, R, reflectedUv.y, sunDir, time);
+            #elif defined(MARINA)
+              mist = urbanSky(mist, skyUv.y);
+              reflectedSky = urbanSky(reflectedSky, reflectedUv.y);
+            #endif
             water = mix(water, reflectedSky, 0.13 + 0.56 * fresnel);
           #endif
           float haze = max(smoothstep(340.0, 1650.0, dist), 1.0 - smoothstep(0.0, 0.045, V.y));
+          #ifdef MARINA
+            // Broken, vertical glints from warm quay lights over the two moving wave bands.
+            float bearing = atan(R.z, -R.x);
+            float glint = pow(0.5 + 0.5 * cos(92.0 * bearing), 14.0);
+            float row = smoothstep(0.25, 0.9, cos(bearing * 17.0 + 0.35));
+            water += vec3(0.53, 0.24, 0.065) * glint * row * detail * fresnel;
+          #endif
+          #ifdef STAR_PORT
+            // Ripples scatter the two neon rims around the actual bearing of the pier.
+            vec2 pier = vec2(-225.0, -560.0) - waterPos.xz;
+            float along = dot(pier, R.xz);
+            float crossRay = dot(pier, vec2(-R.z, R.x));
+            float rim = length(vec2(crossRay, along * R.y - 88.0));
+            float wheel = (1.0 - smoothstep(1.0, 8.0, abs(rim - 72.0))) * step(0.0, along);
+            float az = atan(R.z, -R.x);
+            float lines = pow(0.5 + 0.5 * sin(87.0 * az + 3.1 * cos(18.0 * az)), 12.0);
+            vec3 neon = mix(vec3(1.0, 0.022, 0.31), vec3(0.015, 0.59, 0.93), smoothstep(-0.5, 0.5, sin(19.0 * az)));
+            water += (neon * 0.32 * lines * fresnel + vec3(0.58, 0.18, 0.49) * wheel) * detail;
+          #endif
           #ifdef BAY
             float sunset = pow(max(0.0, dot(normalize(-V.xz), normalize(sunDir.xz))), 6.0);
             water += vec3(0.35, 0.124, 0.031) * sunset * fresnel;

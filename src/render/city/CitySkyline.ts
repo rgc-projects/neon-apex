@@ -37,23 +37,23 @@ const profiles: Record<CityProfile, Profile> = {
     styles: [Financial, Twins, Residential, Office, Hotel], occupancy: 0.43,
   },
   'neo-tokyo': {
-    glass: 0x374769, warm: 0xffab80, cool: 0x70dbff, accent: 0xff459c,
+    glass: 0x374769, warm: 0xffab80, cool: 0x70dbff, accent: 0x47dfff,
     styles: [Financial, Twins, Office, Hotel, Twins], occupancy: 0.58,
   },
   'monaco-harbor': {
-    glass: 0x69727c, warm: 0xffd59e, cool: 0xcce4ff, accent: 0xffb468,
-    styles: [Residential, Hotel, Office, Residential], occupancy: 0.55,
+    glass: 0xe5c49b, warm: 0xffbc6d, cool: 0xffe7c2, accent: 0x43efbe,
+    styles: [Residential, Hotel, Hotel, Residential], occupancy: 0.55,
   },
   'sub-zero-industrial': {
     glass: 0x435467, warm: 0xff9945, cool: 0x97e3ff, accent: 0xff7026,
     styles: [Office, Twins, Office, Financial], occupancy: 0.29,
   },
   'aurora-village': {
-    glass: 0x536070, warm: 0xffbb71, cool: 0x8fe1dc, accent: 0x7dfaca,
-    styles: [Residential, Hotel, Residential], occupancy: 0.39,
+    glass: 0xb35432, warm: 0xffab42, cool: 0xffda84, accent: 0xffb44b,
+    styles: [Residential, Hotel, Residential], occupancy: 0.76,
   },
   'coaster-harbor': {
-    glass: 0x514c70, warm: 0xffaf82, cool: 0x98baff, accent: 0x58ffdf,
+    glass: 0x514c70, warm: 0xffaf82, cool: 0x98baff, accent: 0x12ebff,
     styles: [Twins, Residential, Hotel, Financial], occupancy: 0.5,
   },
 };
@@ -69,6 +69,8 @@ export interface CitySkylineOptions {
 
 /** Three opaque batches. The caller owns their meshes, materials and geometries. */
 export function buildCitySkyline(opts: CitySkylineOptions) {
+  const village = opts.profile === 'aurora-village';
+  const harbor = opts.profile === 'coaster-harbor';
   const profile = { ...profiles[opts.profile], ...opts.palette };
   const walls: THREE.Matrix4[] = [], roofs: THREE.Matrix4[] = [], lights: THREE.Matrix4[] = [];
   const dimensions: number[] = [], attributes: number[] = [], colors: THREE.Color[] = [];
@@ -82,7 +84,9 @@ export function buildCitySkyline(opts: CitySkylineOptions) {
     const style = profile.styles[Math.floor(random() * profile.styles.length)];
     const occupancy = profile.occupancy + (random() - 0.5) * 0.34;
     const podium = Math.min(h * 0.2, 8 + random() * 6);
-    const accent = style === Hotel ? profile.warm : profile.accent;
+    const accent = harbor ? (seed < 0.52 ? 0xff238e : profile.accent)
+      : style === Hotel || (opts.profile === 'neo-tokyo' && style === Office)
+      ? profile.warm : profile.accent;
     // Width, depth and horizontal offsets are fractions of the approved footprint.
     function box(batch: THREE.Matrix4[], base: number, height: number, width: number,
       depth: number, dx = 0, dz = 0) {
@@ -96,9 +100,9 @@ export function buildCitySkyline(opts: CitySkylineOptions) {
       attributes.push(style, seed, occupancy, role);
     }
     function roof(top: number, width: number, depth: number, dx = 0, dz = 0) {
-      const strip = style === Hotel ? 1.15 : 0.52;
+      const strip = harbor ? 1.35 : style === Hotel ? 1.15 : 0.52;
       box(lights, top, strip, width, depth, dx, dz);
-      colors.push(new THREE.Color(accent).multiplyScalar(style === Hotel ? 1.85 : 0.92));
+      colors.push(new THREE.Color(accent).multiplyScalar(harbor ? 2.85 : style === Hotel ? 1.85 : 0.92));
       box(roofs, top + strip, 0.78, width, depth, dx, dz);
       box(roofs, top + strip + 0.78, 4.22 - strip, width * 0.57, depth * 0.55, dx, dz);
       if (top === h && (site.antenna ?? h > 180)) {
@@ -108,7 +112,48 @@ export function buildCitySkyline(opts: CitySkylineOptions) {
       }
     }
 
+    if (village) {
+      wall(CityRole.Podium, 0, h, 1, 1);
+      box(roofs, h, w * 0.32, 1.08, 1.08);
+      // Amber lamps beneath the eaves, outside the timber facade.
+      for (const side of [-1, 1]) {
+        box(lights, h - 0.36, 0.18, 0.76, 0.018, 0, 0.509 * side);
+        colors.push(new THREE.Color(profile.accent).multiplyScalar(2.15));
+      }
+      continue;
+    }
     wall(CityRole.Podium, 0, podium, 1, 1);
+    if (opts.profile === 'sub-zero-industrial') {
+      // Service galleries project beyond the ribbed shaft. The same three
+      // batches carry the flared cooling head, paired vents and stack caps.
+      const gallery = (base: number, span: number) => {
+        box(roofs, base, 1.6, span, span);
+        box(lights, base + 1.6, 0.62, span, span);
+        colors.push(new THREE.Color(seed < 0.38 ? profile.cool : profile.accent).multiplyScalar(1.55));
+        return base + 2.22;
+      };
+      const waist = h * (style === Twins ? 0.38 : 0.53);
+      wall(CityRole.Shaft, podium, waist, 0.84, 0.84);
+      const upper = gallery(waist, 0.94);
+      if (style === Office) {
+        wall(CityRole.Shaft, upper, h * 0.82, 0.56, 0.56);
+        wall(CityRole.Crown, h * 0.82, h, 0.68, 0.68);
+        const top = gallery(h, 0.74);
+        for (const side of [-1, 1]) box(roofs, top, 4, 0.22, 0.48, side * 0.16);
+      } else {
+        wall(CityRole.Shaft, upper, h * 0.66, 0.72, 0.66);
+        const top = gallery(h * 0.66, 0.78);
+        for (const side of [-1, 1]) {
+          const dx = side * 0.19;
+          const end = side < 0 ? h : h * (style === Twins ? 1 : 0.91);
+          box(roofs, top, end - top, 0.13, 0.13, dx);
+          box(lights, end, 1.3, 0.145, 0.145, dx);
+          colors.push(new THREE.Color(0xff3922).multiplyScalar(2.8));
+          box(roofs, end + 1.3, 2, 0.15, 0.15, dx);
+        }
+      }
+      continue;
+    }
     switch (style) {
       case Financial:
         wall(CityRole.Shaft, podium, h * 0.67, 0.92, 0.94);
@@ -144,6 +189,9 @@ export function buildCitySkyline(opts: CitySkylineOptions) {
   }
 
   const facade = new CurtainWallMaterial(opts.aerial, profile, opts.entryMobile);
+  if (village) facade.defines.TIMBER = 1;
+  if (opts.profile === 'monaco-harbor') facade.defines.LIMESTONE = 1;
+  if (opts.profile === 'sub-zero-industrial') facade.defines.UTILITY = 1;
   const metal = new THREE.MeshStandardMaterial({ color: 0x435268, metalness: 0.65, roughness: 0.39 });
   applyAerialPerspective(metal, opts.aerial, undefined, 'city_roof_v1');
   const emission = new THREE.MeshBasicMaterial();
@@ -159,6 +207,31 @@ export function buildCitySkyline(opts: CitySkylineOptions) {
   glass.geometry.setAttribute('aBldgDim', new THREE.InstancedBufferAttribute(new Float32Array(dimensions), 3));
   glass.geometry.setAttribute('aBldgSeed', new THREE.InstancedBufferAttribute(new Float32Array(attributes), 4));
   const accents = batch('lights', lights, emission);
+  if (opts.profile === 'sub-zero-industrial') {
+    // Light the service-deck fascia, keeping the steel walking surface dark.
+    const n = accents.geometry.getAttribute('normal');
+    const tint = new Float32Array(3 * n.count);
+    for (let i = 0; i < n.count; i++) tint.fill(n.getY(i) ? 0.035 : 1, i * 3, i * 3 + 3);
+    accents.geometry.setAttribute('color', new THREE.BufferAttribute(tint, 3));
+    emission.vertexColors = true;
+  }
   colors.forEach((color, i) => accents.setColorAt(i, color));
-  return [glass, batch('roofs', roofs, metal), accents] as const;
+  const tops = batch('roofs', roofs, metal);
+  if (village) {
+    // Fold the two long roof faces up to one ridge. Retain the box's split
+    // corners so the timber gables have hard edges against the snow.
+    const geo = tops.geometry, pos = geo.getAttribute('position');
+    const tint = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      if (pos.getY(i) > 0) pos.setX(i, pos.getX(i) * 0.018);
+      new THREE.Color(geo.getAttribute('normal').getX(i) ? 0xddeafa : 0x81442b).toArray(tint, 3 * i);
+    }
+    geo.computeVertexNormals();
+    geo.setAttribute('color', new THREE.BufferAttribute(tint, 3));
+    metal.color.set(0xffffff);
+    metal.roughness = 0.88;
+    metal.metalness = 0;
+    metal.vertexColors = true;
+  }
+  return [glass, tops, accents] as const;
 }

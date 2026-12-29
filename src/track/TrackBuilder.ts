@@ -62,6 +62,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
 
   // 1. Photorealistic PBR Wet-Asphalt Road Ribbon + Concrete Viaduct Deck + Jersey Barriers + Steel W-Beam Guardrails
   const rural = cfg.theme === 'manx' || cfg.theme === 'nujiang';
+  const urban = cfg.theme === 'city' || cfg.theme === 'tunnel';
   const entry = getHardwareCapabilities().entryMobile;
   const concreteTex = createConcreteTexture();
   concreteTex.repeat.set(80, 1);
@@ -1035,7 +1036,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     for (const side of [-1, 1] as const) {
       // Pole sitting outside barrier
       dummy.position.copy(f.pos).addScaledVector(f.right, side * (halfW + (rural ? 1.08 : 0.9)))
-        .addScaledVector(f.up, rural ? 5.49 : 5.6);
+        .addScaledVector(f.up, rural ? 5.49 : urban ? 5.565 : 5.6);
       dummy.quaternion.copy(q);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
@@ -1237,7 +1238,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
       const polePos = f.pos
         .clone()
         .addScaledVector(f.right, outSign * (halfW + 0.72))
-        .addScaledVector(f.up, rural ? 1.40 : 1.5);
+        .addScaledVector(f.up, rural ? 1.40 : urban ? 1.472 : 1.5);
       const normalIn = f.right.clone().multiplyScalar(-outSign);
       const planeX = f.tangent.clone().multiplyScalar(outSign > 0 ? 1 : -1);
       basisMat.makeBasis(planeX, f.up, normalIn);
@@ -1259,7 +1260,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
       chevronInst.setMatrixAt(idx, dummy.matrix);
 
       dummy.position.copy(b.polePos);
-      if (!rural) dummy.quaternion.identity();
+      if (!rural && !urban) dummy.quaternion.identity();
       dummy.updateMatrix();
       stakeInst.setMatrixAt(idx, dummy.matrix);
     });
@@ -1291,17 +1292,22 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     for (const distBack of [150, 100, 50]) {
       const f = spline.getFrameAtDistance(entryS - distBack);
       if (Math.abs(f.curvature) > 0.008) continue; // skip if inside another corner
+      // Smaller boards on the tunnel maintenance ledge clear both cable trays.
+      const enclosed = urban && spline.isInTunnel(f.t);
       dummy.position
         .copy(f.pos)
-        .addScaledVector(f.right, outSign * (halfW + (rural ? 1.05 : 1.5)))
+        .addScaledVector(f.right, outSign * (halfW + (enclosed ? 0.65 : rural ? 1.05 : 1.5)))
         .addScaledVector(f.up, 2.4);
       basisMat.makeBasis(f.right, f.up, f.tangent.clone().negate());
       dummy.quaternion.setFromRotationMatrix(basisMat);
-      dummy.scale.set(1, 1, 1);
+      dummy.scale.setScalar(enclosed ? 0.42 : 1);
       dummy.updateMatrix();
       distMatrices[distBack].push(dummy.matrix.clone());
-      if (rural) {
-        dummy.position.addScaledVector(f.up, -1);
+      if (rural || urban) {
+        // Match the two slopes of RoadsideGeometry's concrete verge.
+        const foot = enclosed ? -0.035 * 0.65 / 0.9 : -0.035 - 0.515 * 0.6 / 2.7;
+        dummy.position.addScaledVector(f.up, rural ? -1 : foot - 0.9);
+        dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         distPosts.push(dummy.matrix.clone());
       }

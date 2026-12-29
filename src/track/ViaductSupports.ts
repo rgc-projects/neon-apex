@@ -9,11 +9,11 @@ export const GROUND_Y: Record<TrackTheme, number> = {
   nujiang: 4, fjord: 0, akina: -14, canyon: -12, dune: -12, sakura: -10, coaster: -2,
 };
 
-/** Standard twin piers. The coaster uses its own tube/helix layout; tunnels have no piers. */
+/** Standard twin piers. The coaster uses its own tube/helix layout; skip the enclosed sections of the industrial basin. */
 export function createViaductSupports(spline: TrackSpline, material: () => THREE.Material,
   manxModel = spline.config.theme === 'manx' ? createManxTerrainModel(spline) : undefined) {
   const { theme } = spline.config;
-  if (theme === 'coaster' || theme === 'tunnel') return null;
+  if (theme === 'coaster') return null;
   const floorY = GROUND_Y[theme];
   const pierList: {
     pos: THREE.Vector3;
@@ -30,6 +30,9 @@ export function createViaductSupports(spline: TrackSpline, material: () => THREE
 
   for (let i = 0; i < spline.sampleCount; i += 32) {
     if (theme === 'manx' && manxModel && manxModel.townGradeAt(i) > 0.65) continue;
+    if (theme === 'tunnel' && spline.config.tunnelZones.some(zone =>
+      i / spline.sampleCount >= zone.tStart - 3 / spline.totalLength &&
+      i / spline.sampleCount <= zone.tEnd + 3 / spline.totalLength)) continue;
     const f = spline.samples[i];
     // Exact underside elevation of the banked concrete box-girder at left & right pier column anchor points
     const leftColTopY = f.pos.y + f.right.y * -colOffset - f.up.y * 4.35;
@@ -38,6 +41,7 @@ export function createViaductSupports(spline: TrackSpline, material: () => THREE
       const negTan = f.tangent.clone().negate();
       basis.makeBasis(f.right, f.up, negTan);
       const bankQuat = new THREE.Quaternion().setFromRotationMatrix(basis);
+      if (theme === 'city' || theme === 'tunnel') negTan.crossVectors(f.flatRight, flatUp);
       basis.makeBasis(f.flatRight, flatUp, negTan);
       const flatQuat = new THREE.Quaternion().setFromRotationMatrix(basis);
       pierList.push({
@@ -55,7 +59,8 @@ export function createViaductSupports(spline: TrackSpline, material: () => THREE
   if (!pierList.length) return null;
   const pierMat = material();
   const colGeo = new THREE.BoxGeometry(3.4, 1, 3.4);
-  const capGeo = new THREE.BoxGeometry(spline.roadWidth * 0.66, 2.0, 4.0);
+  // Reach the -3.2 m girder underside even at the center of a graded span.
+  const capGeo = new THREE.BoxGeometry(spline.roadWidth * 0.66, theme === 'city' || theme === 'tunnel' ? 2.4 : 2.0, 4.0);
   const colInst = new THREE.InstancedMesh(colGeo, pierMat, pierList.length * 2);
   const capInst = new THREE.InstancedMesh(capGeo, pierMat, pierList.length);
   const dummy = new THREE.Object3D();

@@ -92,6 +92,16 @@ const facade = `
   float lobby = 1.0 - step(0.5, vBuilding.w);
   float residential = float(style == 2.0 || style == 4.0);
   vec2 pitch = vec2(1.6 + 0.8 * fract(seed * 13.7), 3.2 + seed);
+  #ifdef LIMESTONE
+    pitch.x *= 1.6;
+  #endif
+  #ifdef UTILITY
+    pitch = vec2(2.6, 5.8);
+  #endif
+  #ifdef TIMBER
+    pitch = vec2(vWallSize.x / max(1.0, floor(vWallSize.x / 3.2)), vWallSize.y / 2.0);
+    pitch.x = max(pitch.x, 1.0);
+  #endif
   vec2 grid = vWallMeters / pitch;
   vec2 footprint = max(fwidth(grid), vec2(0.0001));
   float pixels = 1.0 / max(footprint.x, footprint.y);
@@ -114,8 +124,20 @@ const facade = `
     // mullions disappear. Filter each axis before averaging whole suites.
     vec2 border = 0.5 - abs(fract(grid) - 0.5);
     vec2 line = vec2(0.045, spandrel);
+    #ifdef LIMESTONE
+      line = vec2(0.10, 0.19);
+    #endif
+    #ifdef UTILITY
+      line.y = 0.33;
+    #endif
+    #ifdef TIMBER
+      line = vec2(0.19, 0.21);
+    #endif
     vec2 pane = clamp((border - line) / footprint + 0.5, 0.0, 1.0);
     float coverage = 0.91 * mix(pane.y, 1.0 - 2.0 * spandrel, smoothstep(0.28, 0.58, footprint.y));
+    #if defined(LIMESTONE) || defined(UTILITY) || defined(TIMBER)
+      coverage = (1.0 - 2.0 * line.x) * mix(pane.y, 1.0 - 2.0 * line.y, smoothstep(0.28, 0.58, footprint.y));
+    #endif
     glazing = coverage;
     vec3 glow = mix(uCool, uWarm, warm) * (coverage * density * 0.82);
     #ifndef CITY_ENTRY
@@ -150,6 +172,27 @@ const facade = `
     roughnessFactor = mix(0.54, 0.16 + 0.07 * seed, glazing);
     metalnessFactor = mix(0.32, 0.59, glazing);
     diffuseColor.rgb *= mix(vec3(0.42), vec3(0.76 + 0.38 * seed), glazing);
+    #ifdef LIMESTONE
+      // Cream slab fronts and a narrow brass rail across each recessed balcony.
+      float balcony = 1.0 - smoothstep(0.012, 0.012 + footprint.y, abs(fract(grid.y) - 0.31));
+      balcony *= resolved * (1.0 - lobby);
+      glow *= 1.0 - 0.76 * balcony;
+      totalEmissiveRadiance += vec3(0.14, 0.071, 0.026) *
+        (0.24 * (1.0 - glazing) + 0.65 * balcony + 0.42 * (1.0 - wall));
+    #endif
+    #ifdef UTILITY
+      float rib = 0.5 + 0.5 * cos(grid.x * 18.84956);
+      diffuseColor.rgb *= 1.0 + (rib - 0.5) * resolved;
+      totalEmissiveRadiance += vec3(0.022, 0.044, 0.072) * (0.6 + rib * resolved) *
+        (1.0 - smoothstep(0.0, 9.0, edge.y));
+    #endif
+    #ifdef TIMBER
+      float plank = cos(vWallMeters.x * 23.0);
+      diffuseColor.rgb *= 1.0 + 0.31 * plank * smoothstep(9.0, 25.0, pixels);
+      diffuseColor.rgb = mix(vec3(0.13, 0.15, 0.17), diffuseColor.rgb, smoothstep(0.45, 0.55, vWallMeters.y));
+      metalnessFactor *= glazing;
+      glow *= 2.45;
+    #endif
     totalEmissiveRadiance += glow * wall * (0.58 + 0.45 * lobby) * (1.0 - 0.87 * fresnel);
   }
 `;

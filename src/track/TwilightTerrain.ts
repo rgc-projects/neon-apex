@@ -31,7 +31,7 @@ function offsetPoint(spline: TrackSpline, t: number, d: number) {
 }
 
 // Warp in plan view, then erode the flanks with successively finer folded ridges.
-function ridges(x: number, z: number) {
+export function ridges(x: number, z: number) {
   let u = x + 67 * Math.sin(z * 0.008 + Math.cos(x * 0.007)) + 15 * Math.cos(z * 0.029);
   let v = z + 51 * Math.sin(x * 0.012 - z * 0.004) + 10 * Math.sin(u * 0.04);
   let h = 0, weight = 0.64;

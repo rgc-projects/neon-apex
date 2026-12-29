@@ -1,3 +1,7 @@
+import { buildAuroraFjordWorld, buildCoasterHarbor } from './SpectacleScenery';
+import { installNightSky } from '../render/world/NightSky';
+import { buildUrbanScenery } from './UrbanScenery';
+import { buildUrbanTunnel } from './UrbanTunnel';
 import { buildSuperAkinaWorld, buildRealisticMountainPass, buildGrandIslandWorld, buildRealisticSuspensionBridge } from './TwilightScenery';
 import { kasagi } from './TwilightLandmarks';
 export { buildSuperAkinaWorld, buildRealisticMountainPass, buildGrandIslandWorld, buildRealisticSuspensionBridge };
@@ -10,7 +14,7 @@ import { createManxSurfaceSampler, createManxTerrainModel, createPlaneSampler, f
 import * as THREE from 'three';
 import { getHardwareCapabilities, isMobileDevice, QualityPreset, settingsManager } from '../settings/SettingsManager';
 import { createWaveNormal, WaterMaterial } from '../render/world/WaterMaterial';
-import { getTrackLighting, isDaytimeTrack } from '../render/lighting/WorldLighting';
+import { getTrackLighting, isDaytimeTrack, urbanSkyGrade } from '../render/lighting/WorldLighting';
 import { applyAerialPerspective, AerialPerspectiveConfig } from '../render/world/AerialPerspective';
 import { loadWorldTexture, remapGeometryUvBand } from '../render/world/WorldMaterialLibrary';
 import { SceneryLOD } from '../render/world/SceneryLOD';
@@ -19,7 +23,6 @@ import { TrackSpline } from './TrackSpline';
 import { createViaductSupports, GROUND_Y } from './ViaductSupports';
 import { createCoasterSupports, HELIX_X, HELIX_Z } from './CoasterSupports';
 import {
-  createBuildingPBRTextures,
   createConcreteTexture,
   createRealisticSkyTexture,
 } from '../utils/textures';
@@ -48,7 +51,7 @@ export interface SceneryBuildResult {
 
 /**
  * Modern Photorealistic Scenery Builder for all circuits:
- * - city: Multi-tier architectural glass skyscrapers, concrete viaduct piers & Tokyo Bay dark water
+ * - city: Tokyo financial district and terraced Monaco waterfront
  * - bridge: Animated normal-mapped golden-dusk ocean, tiered concrete/steel cable-stayed towers & harbor skyline
  * - tunnel: Curved concrete arch highway tunnel vault, ceiling linear LEDs & jet ventilation fans
  * - mountain: Volcanic ridges, 520 instanced cedar trees & vermilion Torii gates
@@ -83,7 +86,7 @@ export function* buildScenerySteps(spline: TrackSpline, msaa = false, preset = s
   // 1. Photorealistic Atmospheric Sky Dome (natural clouds, twilight scattering, sunlit daytime & subtle stars)
   const isMegaSea = cfg.theme === 'island' || cfg.theme === 'manx' || cfg.theme === 'fjord';
   const isDaytime = isDaytimeTrack(cfg.theme);
-  const isDusk = cfg.theme === 'bridge' || cfg.theme === 'island' || cfg.theme === 'fjord';
+  const isDusk = cfg.theme === 'bridge' || cfg.theme === 'island';
   const skyTex = createRealisticSkyTexture(
     cfg.skyTopHex,
     cfg.skyMidHex,
@@ -103,6 +106,14 @@ export function* buildScenerySteps(spline: TrackSpline, msaa = false, preset = s
     depthWrite: false,
     depthTest: false,
   });
+  if (cfg.theme === 'city' || cfg.theme === 'tunnel') {
+    skyMat.onBeforeCompile = shader => {
+      shader.fragmentShader = urbanSkyGrade + shader.fragmentShader.replace('#include <map_fragment>',
+        '#include <map_fragment>\ndiffuseColor.rgb = urbanSky(diffuseColor.rgb, vMapUv.y);');
+    };
+    skyMat.customProgramCacheKey = () => 'urban_sky';
+  }
+  const skyClock = cfg.theme === 'fjord' || cfg.theme === 'coaster' ? installNightSky(skyMat, cfg.theme) : null;
   // The procedural sky stays visible until either the panorama or legacy horizon decodes.
   let disposed = false;
   let water: WaterMaterial | undefined;
@@ -130,13 +141,13 @@ export function* buildScenerySteps(spline: TrackSpline, msaa = false, preset = s
     disposables.push(panorama);
   }
   const skyDome = new THREE.Mesh(skyGeo, skyMat);
-  skyDome.renderOrder = -10;
+  skyDome.renderOrder = skyClock ? 10 : -10;
   skyDome.frustumCulled = false;
   group.add(skyDome);
   disposables.push(skyTex, skyGeo, skyMat);
 
   const sceneryLod = new SceneryLOD(preset);
-  const compact = ['canyon', 'dune', 'sakura', 'akina', 'mountain', 'bridge', 'island'].includes(cfg.theme);
+  const compact = ['canyon', 'dune', 'sakura', 'akina', 'mountain', 'bridge', 'island', 'fjord'].includes(cfg.theme);
   const kits = new EnvironmentKitLoader(group, sceneryLod, () => !disposed, msaa, compact);
   const fullTerrain = (quality: QualityPreset) =>
     !getHardwareCapabilities().entryMobile && quality !== 'low' && quality !== 'medium';
@@ -154,7 +165,7 @@ export function* buildScenerySteps(spline: TrackSpline, msaa = false, preset = s
   groundGeo.rotateX(-Math.PI / 2);
 
   let groundMat: THREE.Material;
-  if (cfg.theme === 'bridge' || cfg.theme === 'city' || isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'coaster') {
+  if (cfg.theme === 'bridge' || cfg.id === 'monaco-harbor' || isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'coaster') {
     const normal = createWaveNormal();
     disposables.push(normal);
     water = new WaterMaterial(cfg.theme, normal, skyMat.map!);
@@ -184,15 +195,17 @@ export function* buildScenerySteps(spline: TrackSpline, msaa = false, preset = s
   const groundPlane = new THREE.Mesh(groundGeo, groundMat);
   groundPlane.position.set(
     isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'canyon' || cfg.theme === 'dune' || cfg.theme === 'sakura' || cfg.theme === 'coaster' ? trackCenterX : 0,
-    GROUND_Y[cfg.theme],
+    GROUND_Y[cfg.theme] - (cfg.id === 'neo-tokyo' || cfg.id === 'sub-zero' ? 1 : 0),
     isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'canyon' || cfg.theme === 'dune' || cfg.theme === 'sakura' || cfg.theme === 'coaster' ? trackCenterZ : 0
   );
+  if (skyClock) groundPlane.renderOrder = 9;
   group.add(groundPlane);
   disposables.push(groundGeo, groundMat);
 
   // 3. Concrete Highway Arch Tunnel Vaults (for tunnel zones!)
   if (cfg.tunnelZones.length > 0) {
-    buildRealisticConcreteTunnel(spline, group, disposables);
+    if (cfg.theme === 'city' || cfg.theme === 'tunnel') buildUrbanTunnel(spline, group, disposables);
+    else buildRealisticConcreteTunnel(spline, group, disposables);
   }
 
   // 4. Concrete viaduct piers and bank-aligned crossbeams.
@@ -204,6 +217,8 @@ export function* buildScenerySteps(spline: TrackSpline, msaa = false, preset = s
     return material;
   }, manxModel);
   if (viaduct) {
+    viaduct.columns.name = 'viaduct_columns';
+    viaduct.caps.name = 'viaduct_caps';
     addShadowCasters(group, viaduct.columns, viaduct.caps);
     disposables.push(viaduct.columns.geometry, viaduct.caps.geometry);
   }
@@ -212,13 +227,11 @@ export function* buildScenerySteps(spline: TrackSpline, msaa = false, preset = s
   // construction can be dropped without keeping a reference to any kit.
   yield;
   // 5. Theme-Specific Photorealistic World Architecture
-  const animatedFans: THREE.Object3D[] = [];
   const animatedBeacons: THREE.Object3D[] = [];
-  const animatedAuroras: { mesh: THREE.Mesh; baseY: number; phase: number }[] = [];
   const animatedUpdaters: ((dt: number, elapsed: number) => void)[] = [];
 
-  if (cfg.theme === 'city') {
-    buildRealisticCitySkyline(spline, group, disposables, rand, groundPlane.position.y);
+  if (cfg.theme === 'city' || cfg.theme === 'tunnel') {
+    buildUrbanScenery(spline, group, disposables, getHardwareCapabilities().entryMobile);
   } else if (cfg.theme === 'bridge') {
     yield* buildRealisticSuspensionBridge(spline, group, disposables, rand, groundPlane.position.y,
       sceneryLod, kits, fullTerrain(preset), groundGeo);
@@ -233,15 +246,8 @@ export function* buildScenerySteps(spline: TrackSpline, msaa = false, preset = s
   } else if (cfg.theme === 'nujiang') {
     yield* buildNujiangGorgeWorld(spline, group, disposables, rand, groundPlane.position.y, animatedUpdaters, sceneryLod, kits, fullTerrain(preset));
   } else if (cfg.theme === 'fjord') {
-    buildAuroraFjordWorld(
-      spline,
-      group,
-      disposables,
-      rand,
-      groundPlane.position.y,
-      animatedBeacons,
-      animatedAuroras
-    );
+    yield* buildAuroraFjordWorld(spline, group, disposables, rand, groundPlane.position.y,
+      animatedBeacons, sceneryLod, kits, fullTerrain(preset), getHardwareCapabilities().entryMobile);
   } else if (cfg.theme === 'akina') {
     yield* buildSuperAkinaWorld(spline, group, disposables, rand, groundPlane.position.y,
       sceneryLod, kits, fullTerrain(preset), water!);
@@ -256,8 +262,6 @@ export function* buildScenerySteps(spline: TrackSpline, msaa = false, preset = s
       sceneryLod, kits, fullTerrain(preset), water!, animatedUpdaters);
   } else if (cfg.theme === 'coaster') {
     buildApexCoasterWorld(spline, group, disposables, rand, groundPlane.position.y, animatedUpdaters);
-  } else {
-    buildRealisticSubterraneanCavern(spline, group, disposables, rand, animatedFans);
   }
 
   // Smart spatial chunk frustum culling: ONLY split triangle-heavy map-wide InstancedMeshes
@@ -299,17 +303,10 @@ export function* buildScenerySteps(spline: TrackSpline, msaa = false, preset = s
       for (const fn of animatedUpdaters) {
         fn(dt, elapsed);
       }
-      for (const fan of animatedFans) {
-        fan.rotation.z += dt * 7.5;
-      }
       for (const beacon of animatedBeacons) {
         beacon.rotation.y += dt * 0.85;
       }
-      for (const aur of animatedAuroras) {
-        aur.mesh.position.y = aur.baseY + Math.sin(elapsed * 0.45 + aur.phase) * 18;
-        const mat = aur.mesh.material as THREE.MeshBasicMaterial;
-        mat.opacity = 0.65 + 0.18 * Math.sin(elapsed * 0.85 + aur.phase);
-      }
+      if (skyClock) skyClock.value = elapsed;
     },
     dispose: () => {
       disposed = true;
@@ -568,187 +565,6 @@ function buildRealisticConcreteTunnel(
 
   group.add(archInst, fixL, fixR, fanInst);
   disposables.push(archGeo, concreteTex, archMat, fixtureGeo, fixtureMat, fanHousingGeo, fanMat);
-}
-
-/** Realistic Tokyo Bayshore Multi-Tier Glass Skyscraper Skyline */
-function buildRealisticCitySkyline(
-  spline: TrackSpline,
-  group: THREE.Group,
-  disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[],
-  rand: () => number,
-  floorY: number
-): void {
-  const bldgPBR = createBuildingPBRTextures();
-  const bldgGeo = new THREE.BoxGeometry(1, 1, 1);
-  const bldgMat = new THREE.MeshStandardMaterial({
-    map: bldgPBR.map,
-    emissive: 0xffe4b5,
-    emissiveMap: bldgPBR.emissiveMap,
-    emissiveIntensity: 0.95,
-    roughness: 0.22,
-    metalness: 0.72,
-    envMapIntensity: 1.4,
-  });
-
-  const roofCapMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    roughness: 0.6,
-    metalness: 0.45,
-  });
-  const beaconGeo = new THREE.SphereGeometry(0.95, 8, 8);
-  const beaconMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(0xef4444).multiplyScalar(1.9),
-    toneMapped: false,
-  });
-  const spireGeo = new THREE.CylinderGeometry(0.18, 0.45, 22, 6);
-
-  disposables.push(bldgPBR.map, bldgPBR.emissiveMap, bldgGeo, bldgMat, roofCapMat, beaconGeo, beaconMat, spireGeo);
-
-  const placements: { x: number; z: number; w: number; d: number; h: number; tall: boolean }[] = [];
-  let attempts = 0;
-  while (placements.length < 220 && attempts < 2200) {
-    attempts++;
-    const x = -520 + rand() * 1950;
-    const z = -1150 + rand() * 2250;
-    const dist = spline.minHorizontalDistanceToTrack(x, z);
-    const w = 26 + rand() * 48;
-    const d = 26 + rand() * 48;
-    const clearance = spline.halfWidth + Math.max(w, d) * 0.75 + 18;
-    if (dist < clearance) continue;
-
-    const h = dist > 150 ? 95 + rand() * 240 : 52 + rand() * 135;
-    placements.push({ x, z, w, d, h, tall: h > 165 });
-  }
-
-  const mainInst = new THREE.InstancedMesh(bldgGeo, bldgMat, placements.length);
-  const setbackInst = new THREE.InstancedMesh(bldgGeo, bldgMat, placements.length);
-  const mechInst = new THREE.InstancedMesh(bldgGeo, roofCapMat, placements.length);
-  const spireInst = new THREE.InstancedMesh(spireGeo, roofCapMat, placements.length);
-  const beaconInst = new THREE.InstancedMesh(beaconGeo, beaconMat, placements.length);
-
-  const dummy = new THREE.Object3D();
-  let sCount = 0;
-
-  placements.forEach((b, i) => {
-    // Base skyscraper shaft
-    dummy.position.set(b.x, floorY + b.h * 0.5, b.z);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(b.w, b.h, b.d);
-    dummy.updateMatrix();
-    mainInst.setMatrixAt(i, dummy.matrix);
-
-    // Architectural stepped upper setback tier (authentic modern high-rise silhouette!)
-    const tierH = b.h * 0.24;
-    dummy.position.set(b.x, floorY + b.h + tierH * 0.5, b.z);
-    dummy.scale.set(b.w * 0.68, tierH, b.d * 0.68);
-    dummy.updateMatrix();
-    setbackInst.setMatrixAt(i, dummy.matrix);
-
-    // Rooftop mechanical penthouse
-    dummy.position.set(b.x, floorY + b.h + tierH + 3.2, b.z);
-    dummy.scale.set(b.w * 0.36, 6.4, b.d * 0.36);
-    dummy.updateMatrix();
-    mechInst.setMatrixAt(i, dummy.matrix);
-
-    if (b.tall) {
-      const topY = floorY + b.h + tierH + 6.4;
-      dummy.position.set(b.x, topY + 11, b.z);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      spireInst.setMatrixAt(sCount, dummy.matrix);
-
-      dummy.position.set(b.x, topY + 22.5, b.z);
-      dummy.updateMatrix();
-      beaconInst.setMatrixAt(sCount, dummy.matrix);
-      sCount++;
-    }
-  });
-  spireInst.count = sCount;
-  beaconInst.count = sCount;
-  group.add(mainInst, setbackInst, mechInst, spireInst, beaconInst);
-}
-
-/** Realistic Concrete Subterranean Cavern & Industrial Infrastructure */
-function buildRealisticSubterraneanCavern(
-  spline: TrackSpline,
-  group: THREE.Group,
-  disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[],
-  rand: () => number,
-  animatedFans: THREE.Object3D[]
-): void {
-  const concreteTex = createConcreteTexture();
-  const pillarGeo = new THREE.BoxGeometry(1, 1, 1);
-  const pillarMat = new THREE.MeshStandardMaterial({
-    map: concreteTex,
-    color: 0x334155,
-    roughness: 0.78,
-    metalness: 0.2,
-  });
-  const stripGeo = new THREE.BoxGeometry(1.04, 0.5, 1.04);
-  const stripMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(0xf59e0b).multiplyScalar(1.3),
-    toneMapped: false,
-  });
-  disposables.push(concreteTex, pillarGeo, pillarMat, stripGeo, stripMat);
-
-  const monos: { x: number; y: number; z: number; w: number; h: number }[] = [];
-  for (let i = 0; i < 1200 && monos.length < 140; i++) {
-    const x = -1100 + rand() * 1450;
-    const z = -950 + rand() * 1850;
-    const d = spline.minHorizontalDistanceToTrack(x, z);
-    if (d < spline.halfWidth + 24) continue;
-    const w = 16 + rand() * 28;
-    const h = 85 + rand() * 165;
-    monos.push({ x, y: -56 + h * 0.5, z, w, h });
-  }
-
-  const monoInst = new THREE.InstancedMesh(pillarGeo, pillarMat, monos.length);
-  const stripInst = new THREE.InstancedMesh(stripGeo, stripMat, monos.length);
-  const dummy = new THREE.Object3D();
-
-  monos.forEach((m, idx) => {
-    dummy.position.set(m.x, m.y, m.z);
-    dummy.rotation.set(0, rand() * Math.PI * 0.25, 0);
-    dummy.scale.set(m.w, m.h, m.w);
-    dummy.updateMatrix();
-    monoInst.setMatrixAt(idx, dummy.matrix);
-
-    dummy.position.set(m.x, m.y + m.h * 0.14, m.z);
-    dummy.scale.set(m.w, 1.4, m.w);
-    dummy.updateMatrix();
-    stripInst.setMatrixAt(idx, dummy.matrix);
-  });
-  group.add(monoInst, stripInst);
-
-  // Giant spinning industrial ventilation turbines mounted cleanly HIGH overhead in the cavern
-  const ringGeo = new THREE.TorusGeometry(21, 1.1, 10, 32);
-  const bladeGeo = new THREE.BoxGeometry(38, 2.0, 0.5);
-  const steelMat = new THREE.MeshStandardMaterial({
-    color: 0x475569,
-    metalness: 0.8,
-    roughness: 0.3,
-  });
-  disposables.push(ringGeo, bladeGeo, steelMat);
-
-  for (const t of [0.30, 0.72]) {
-    const f = spline.getFrameAtDistance(t * spline.totalLength);
-    const hub = new THREE.Group();
-    hub.position.copy(f.pos).addScaledVector(f.up, 44);
-    const basis = new THREE.Matrix4().makeBasis(f.right, f.up, f.tangent.clone().negate());
-    hub.quaternion.setFromRotationMatrix(basis);
-
-    const frameRing = new THREE.Mesh(ringGeo, steelMat);
-    const rotor = new THREE.Group();
-    const b1 = new THREE.Mesh(bladeGeo, steelMat);
-    const b2 = new THREE.Mesh(bladeGeo, steelMat);
-    b2.rotation.z = Math.PI / 3;
-    const b3 = new THREE.Mesh(bladeGeo, steelMat);
-    b3.rotation.z = (Math.PI * 2) / 3;
-    rotor.add(b1, b2, b3);
-    hub.add(frameRing, rotor);
-    group.add(hub);
-    animatedFans.push(rotor);
-  }
 }
 
 /**
@@ -1905,408 +1721,6 @@ transformed.y += abs(flagSwing) * 0.12;`
   }
 }
 
-/**
- * 极光星湾 24 弯迷宫 // AURORA FJORD ARCHIPELAGO (20.8 km Radial Starfish Drift Labyrinth):
- * - Sculpted 220x220 dark volcanic basalt sea-peninsulas rising out of shimmering sapphire Arctic fjords,
- *   with a towering 210m snow-crowned central caldera volcano and zero-clipping multi-sample roadbed carving (>= 9.5m).
- * - 3 animated emerald-cyan-violet Aurora Borealis curtains shimmering softly across the Nordic night sky!
- * - Instanced Nordic red-timber Rorbuer coastal cabins with warm glowing windows, snow-dusted spruce pines,
- *   dark basalt sea stacks jutting out of the fjord inlets, and a rotating headland lighthouse!
- */
-function buildAuroraFjordWorld(
-  spline: TrackSpline,
-  group: THREE.Group,
-  disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[],
-  rand: () => number,
-  waterY: number,
-  animatedBeacons: THREE.Object3D[],
-  animatedAuroras: { mesh: THREE.Mesh; baseY: number; phase: number }[]
-): void {
-  // 1. Fast 90m local spatial grid over all spline samples (stride 2) for strict zero-clipping peninsula carving!
-  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  for (const s of spline.samples) {
-    if (s.pos.x < minX) minX = s.pos.x;
-    if (s.pos.x > maxX) maxX = s.pos.x;
-    if (s.pos.z < minZ) minZ = s.pos.z;
-    if (s.pos.z > maxZ) maxZ = s.pos.z;
-  }
-
-  const cellSize = 90;
-  const gridMap = new Map<number, number[]>();
-  for (let i = 0; i < spline.sampleCount; i += 2) {
-    const p = spline.samples[i].pos;
-    const gx = Math.floor(p.x / cellSize);
-    const gz = Math.floor(p.z / cellSize);
-    const key = ((gx + 2048) << 12) | (gz + 2048);
-    let b = gridMap.get(key);
-    if (!b) {
-      b = [];
-      gridMap.set(key, b);
-    }
-    b.push(i);
-  }
-
-  const hw = spline.halfWidth;
-  const queryRoadEnvelope = (wx: number, wz: number) => {
-    const gx = Math.floor(wx / cellSize);
-    const gz = Math.floor(wz / cellSize);
-    let minDistSq = Infinity;
-    let nearestY = 30;
-    let strictSafeFloor = Infinity;
-    const hardRadiusSq = (hw + 24) * (hw + 24);
-    for (let ox = -1; ox <= 1; ox++) {
-      for (let oz = -1; oz <= 1; oz++) {
-        const bucket = gridMap.get(((gx + ox + 2048) << 12) | (gz + oz + 2048));
-        if (!bucket) continue;
-        for (let k = 0; k < bucket.length; k++) {
-          const s = spline.samples[bucket[k]];
-          const dx = s.pos.x - wx;
-          const dz = s.pos.z - wz;
-          const dSq = dx * dx + dz * dz;
-          if (dSq < minDistSq) {
-            minDistSq = dSq;
-            nearestY = s.pos.y;
-          }
-          if (dSq < hardRadiusSq) {
-            const bankDrop = hw * Math.sin(Math.abs(s.bank));
-            const floor = s.pos.y - bankDrop - 9.5;
-            if (floor < strictSafeFloor) strictSafeFloor = floor;
-          }
-        }
-      }
-    }
-    return {
-      minDist: minDistSq === Infinity ? 999 : Math.sqrt(minDistSq),
-      strictSafeFloor,
-      nearestY,
-    };
-  };
-
-  // 2. Sculpted 220x220 Basalt Fjord Archipelago + Central Snow-Crowned Caldera Volcano
-  const margin = 520;
-  const widthX = maxX - minX + margin * 2;
-  const depthZ = maxZ - minZ + margin * 2;
-  const centerX = (minX + maxX) * 0.5;
-  const centerZ = (minZ + maxZ) * 0.5;
-  const segs = 220;
-
-  const terrGeo = new THREE.PlaneGeometry(widthX, depthZ, segs, segs);
-  terrGeo.rotateX(-Math.PI / 2);
-  const posAttr = terrGeo.attributes.position as THREE.BufferAttribute;
-  const colors = new Float32Array(posAttr.count * 3);
-  const terrHeights = new Float32Array((segs + 1) * (segs + 1));
-
-  const cSeabed = new THREE.Color(0x0c1520);
-  const cBasalt = new THREE.Color(0x1f2835);
-  const cNordicMoss = new THREE.Color(0x26443a);
-  const cGlacialSlate = new THREE.Color(0x475a72);
-  const cSnow = new THREE.Color(0xe2eefc);
-  const tmpColor = new THREE.Color();
-
-  // Central snow-crowned caldera summit sits safely inside the ring of inner valleys around (-120, -240)
-  const hubX = -120;
-  const hubZ = -240;
-
-  for (let i = 0; i < posAttr.count; i++) {
-    const wx = posAttr.getX(i) + centerX;
-    const wz = posAttr.getZ(i) + centerZ;
-    const env = queryRoadEnvelope(wx, wz);
-
-    const fbm =
-      Math.sin(wx * 0.0036) * Math.cos(wz * 0.0034) * 32 +
-      Math.sin(wx * 0.0092 + 1.1) * Math.sin(wz * 0.0088 + 0.6) * 14 +
-      Math.cos((wx - wz) * 0.017) * 6;
-
-    // Central caldera volcanic massif rising majestically between the 11 starfish fingers!
-    const distHub = Math.hypot(wx - hubX, wz - hubZ);
-    const hubPeak = Math.exp(-(distHub * distHub) / (340 * 340)) * 225;
-
-    // Distant fjord mountain ring framing the northern/eastern/western horizon across the water
-    const distEdge = Math.hypot((wx - centerX) / (widthX * 0.44), (wz - centerZ) / (depthZ * 0.44));
-    const outerFjordRim = smoothstep(0.92, 1.24, distEdge) * (155 + Math.max(0, fbm * 1.4));
-
-    // Sea inlets naturally stay submerged (below waterY=0) between fingers unless near central caldera or fjord rim,
-    // while gentle rocky shelves rise modestly beneath peninsula road corridors!
-    const peninsulaShelf =
-      env.minDist < 120 ? (1 - smoothstep(32, 120, env.minDist)) * Math.max(0, env.nearestY - 12) : 0;
-
-    let h = waterY - 10 + hubPeak + outerFjordRim + peninsulaShelf + fbm * 0.42;
-
-    // Strict multi-sample zero-clipping road corridor carve (>= 9.5m below every road deck!)
-    const clearInner = hw + 15;
-    const clearOuter = hw + 58;
-    if (env.minDist < clearOuter) {
-      const targetFloor = env.strictSafeFloor < Infinity ? env.strictSafeFloor : env.nearestY - 12.5;
-      const blend = smoothstep(clearInner, clearOuter, env.minDist);
-      h = Math.min(h, targetFloor + (Math.max(h, targetFloor) - targetFloor) * blend);
-    }
-    if (env.strictSafeFloor < Infinity) {
-      h = Math.min(h, env.strictSafeFloor);
-    }
-
-    posAttr.setY(i, h);
-    terrHeights[i] = h;
-
-    const mossMix = 0.5 + 0.5 * Math.sin(wx * 0.014 + wz * 0.011);
-    if (h < 4) {
-      tmpColor.copy(cSeabed).lerp(cBasalt, clamp((h + 8) / 12, 0, 1));
-    } else if (h < 56) {
-      tmpColor.copy(cBasalt).lerp(cNordicMoss, mossMix * 0.65);
-    } else if (h < 122) {
-      tmpColor.copy(cNordicMoss).lerp(cGlacialSlate, clamp((h - 56) / 66, 0, 1));
-    } else {
-      tmpColor.copy(cGlacialSlate).lerp(cSnow, clamp((h - 122) / 48, 0, 1));
-    }
-    colors[i * 3] = tmpColor.r;
-    colors[i * 3 + 1] = tmpColor.g;
-    colors[i * 3 + 2] = tmpColor.b;
-  }
-
-  terrGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  terrGeo.computeVertexNormals();
-  const terrMat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.9,
-    metalness: 0.08,
-  });
-  const terrMesh = new THREE.Mesh(terrGeo, terrMat);
-  terrMesh.position.set(centerX, 0, centerZ);
-  group.add(terrMesh);
-  disposables.push(terrGeo, terrMat);
-
-  const sampleMeshY = (wx: number, wz: number): number => {
-    const fx = ((wx - (centerX - widthX * 0.5)) / widthX) * segs;
-    const fz = ((wz - (centerZ - depthZ * 0.5)) / depthZ) * segs;
-    const ix = clamp(Math.floor(fx), 0, segs - 1);
-    const iz = clamp(Math.floor(fz), 0, segs - 1);
-    const tx = clamp(fx - ix, 0, 1);
-    const tz = clamp(fz - iz, 0, 1);
-    const stride = segs + 1;
-    const h00 = terrHeights[iz * stride + ix];
-    const h10 = terrHeights[iz * stride + ix + 1];
-    const h01 = terrHeights[(iz + 1) * stride + ix];
-    const h11 = terrHeights[(iz + 1) * stride + ix + 1];
-    return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
-  };
-
-  // 3. Animated Shimmering Aurora Borealis Sky Curtains (Soft Gaussian-feathered vertical rays -> ZERO hard plane edges!)
-  const aurCanvas = document.createElement('canvas');
-  aurCanvas.width = 512;
-  aurCanvas.height = 256;
-  const aurCtx = aurCanvas.getContext('2d')!;
-  aurCtx.fillStyle = '#000000';
-  aurCtx.fillRect(0, 0, 512, 256);
-  // Draw soft vertical aurora ray curtains tapering cleanly to 0 at all 4 canvas edges
-  for (let x = 24; x < 488; x += 5) {
-    const u = x / 512;
-    const hMask = Math.pow(Math.sin(u * Math.PI), 2.4);
-    const rayNoise = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(x * 0.13) * Math.cos(x * 0.047 + 1.2));
-    const alpha = hMask * rayNoise * 0.52;
-    if (alpha < 0.01) continue;
-    const g = aurCtx.createLinearGradient(0, 256, 0, 0);
-    g.addColorStop(0.0, 'rgba(0,0,0,0)');
-    g.addColorStop(0.18, `rgba(0, 255, 175, ${(alpha * 0.95).toFixed(3)})`);
-    g.addColorStop(0.42, `rgba(0, 220, 255, ${(alpha * 0.72).toFixed(3)})`);
-    g.addColorStop(0.72, `rgba(147, 51, 234, ${(alpha * 0.36).toFixed(3)})`);
-    g.addColorStop(1.0, 'rgba(0,0,0,0)');
-    aurCtx.fillStyle = g;
-    aurCtx.fillRect(x, 0, 6, 256);
-  }
-  const aurTex = new THREE.CanvasTexture(aurCanvas);
-  aurTex.colorSpace = THREE.SRGBColorSpace;
-  disposables.push(aurTex);
-
-  const aurConfigs = [
-    { x: centerX - 180, y: 460, z: centerZ - 1650, rotY: 0.12, span: 3400, height: 420, phase: 0.0 },
-    { x: centerX + 780, y: 520, z: centerZ - 1150, rotY: -0.58, span: 3000, height: 380, phase: 2.1 },
-    { x: centerX - 1020, y: 490, z: centerZ - 520, rotY: 0.78, span: 2900, height: 370, phase: 4.3 },
-  ];
-
-  for (const ac of aurConfigs) {
-    const aSegs = 48;
-    const aGeo = new THREE.PlaneGeometry(ac.span, ac.height, aSegs, 8);
-    const aPos = aGeo.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < aPos.count; i++) {
-      const lx = aPos.getX(i);
-      const u = lx / ac.span + 0.5;
-      // Gentle, broad sky-curtain undulation (no sharp self-folding creases)
-      const waveZ = Math.sin(u * Math.PI * 2.5 + ac.phase) * 110 + Math.cos(u * Math.PI * 4.5) * 35;
-      aPos.setZ(i, waveZ);
-    }
-    const aMat = new THREE.MeshBasicMaterial({
-      map: aurTex,
-      transparent: true,
-      opacity: 0.78,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      fog: false,
-    });
-    const aMesh = new THREE.Mesh(aGeo, aMat);
-    aMesh.position.set(ac.x, ac.y, ac.z);
-    aMesh.rotation.y = ac.rotY;
-    group.add(aMesh);
-    disposables.push(aGeo, aMat);
-    animatedAuroras.push({ mesh: aMesh, baseY: ac.y, phase: ac.phase });
-  }
-
-  // 4. Instanced Basalt Sea Stacks, Frost-Dusted Nordic Spruce Trees & Red-Timber Rorbuer Cabins
-  const stackGeo = new THREE.CylinderGeometry(3.2, 6.2, 26, 6);
-  const stackMat = new THREE.MeshStandardMaterial({ color: 0x1b232e, roughness: 0.88, metalness: 0.14 });
-  const pineTrunkGeo = new THREE.CylinderGeometry(0.45, 0.72, 4.5, 6);
-  const pineCrown1Geo = new THREE.ConeGeometry(3.4, 8.5, 7);
-  const pineCrown2Geo = new THREE.ConeGeometry(2.5, 6.5, 7);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.92 });
-  const spruceMat = new THREE.MeshStandardMaterial({ color: 0x1e3f38, roughness: 0.86 });
-  const frostTipMat = new THREE.MeshStandardMaterial({ color: 0xbcd4e6, roughness: 0.8 });
-
-  const cabinWallGeo = new THREE.BoxGeometry(8.5, 5.2, 11.0);
-  const cabinRoofGeo = new THREE.ConeGeometry(7.6, 3.8, 4);
-  cabinRoofGeo.rotateY(Math.PI / 4);
-  const cabinWinGeo = new THREE.BoxGeometry(8.7, 1.5, 6.2);
-  const cabinRedMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.75 });
-  const cabinRoofMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 });
-  const cabinWinMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(0xffd27d).multiplyScalar(1.6),
-    toneMapped: false,
-  });
-
-  disposables.push(
-    stackGeo,
-    stackMat,
-    pineTrunkGeo,
-    pineCrown1Geo,
-    pineCrown2Geo,
-    trunkMat,
-    spruceMat,
-    frostTipMat,
-    cabinWallGeo,
-    cabinRoofGeo,
-    cabinWinGeo,
-    cabinRedMat,
-    cabinRoofMat,
-    cabinWinMat
-  );
-
-  const stacks: { x: number; z: number; sx: number; sy: number; sz: number }[] = [];
-  const pines: { x: number; y: number; z: number; s: number }[] = [];
-  const cabins: { x: number; y: number; z: number; rotY: number }[] = [];
-
-  for (let i = 0; i < 4200 && (stacks.length < 130 || pines.length < 400 || cabins.length < 75); i++) {
-    const wx = minX - 320 + rand() * (maxX - minX + 640);
-    const wz = minZ - 320 + rand() * (maxZ - minZ + 640);
-    const env = queryRoadEnvelope(wx, wz);
-    if (env.minDist < hw + 22) continue;
-    const wy = sampleMeshY(wx, wz);
-
-    if (wy < waterY + 1 && env.minDist > hw + 44 && stacks.length < 130) {
-      stacks.push({
-        x: wx,
-        z: wz,
-        sx: 0.9 + rand() * 2.4,
-        sy: 0.65 + rand() * 2.1,
-        sz: 0.9 + rand() * 2.4,
-      });
-    } else if (wy > waterY + 6 && wy < 118 && pines.length < 400 && rand() < 0.72) {
-      pines.push({ x: wx, y: wy - 0.5, z: wz, s: 0.8 + rand() * 1.15 });
-    } else if (wy > waterY + 4 && wy < 62 && env.minDist > hw + 28 && env.minDist < hw + 130 && cabins.length < 75) {
-      cabins.push({ x: wx, y: wy - 0.4, z: wz, rotY: rand() * Math.PI * 2 });
-    }
-  }
-
-  const dummy = new THREE.Object3D();
-  if (stacks.length > 0) {
-    const inst = new THREE.InstancedMesh(stackGeo, stackMat, stacks.length);
-    stacks.forEach((st, idx) => {
-      dummy.position.set(st.x, waterY + 6 * st.sy, st.z);
-      dummy.rotation.set(0, rand() * Math.PI, 0);
-      dummy.scale.set(st.sx, st.sy, st.sz);
-      dummy.updateMatrix();
-      inst.setMatrixAt(idx, dummy.matrix);
-    });
-    group.add(inst);
-  }
-
-  if (pines.length > 0) {
-    const tInst = new THREE.InstancedMesh(pineTrunkGeo, trunkMat, pines.length);
-    const c1Inst = new THREE.InstancedMesh(pineCrown1Geo, spruceMat, pines.length);
-    const c2Inst = new THREE.InstancedMesh(pineCrown2Geo, frostTipMat, pines.length);
-    pines.forEach((p, idx) => {
-      dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-      dummy.scale.setScalar(p.s);
-      dummy.position.set(p.x, p.y + 2.2 * p.s, p.z);
-      dummy.updateMatrix();
-      tInst.setMatrixAt(idx, dummy.matrix);
-      dummy.position.set(p.x, p.y + 7.0 * p.s, p.z);
-      dummy.updateMatrix();
-      c1Inst.setMatrixAt(idx, dummy.matrix);
-      dummy.position.set(p.x, p.y + 11.4 * p.s, p.z);
-      dummy.updateMatrix();
-      c2Inst.setMatrixAt(idx, dummy.matrix);
-    });
-    addShadowCasters(group, tInst, c1Inst, c2Inst);
-  }
-
-  if (cabins.length > 0) {
-    const wInst = new THREE.InstancedMesh(cabinWallGeo, cabinRedMat, cabins.length);
-    const rInst = new THREE.InstancedMesh(cabinRoofGeo, cabinRoofMat, cabins.length);
-    const gInst = new THREE.InstancedMesh(cabinWinGeo, cabinWinMat, cabins.length);
-    cabins.forEach((c, idx) => {
-      dummy.rotation.set(0, c.rotY, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.position.set(c.x, c.y + 2.6, c.z);
-      dummy.updateMatrix();
-      wInst.setMatrixAt(idx, dummy.matrix);
-      dummy.position.set(c.x, c.y + 7.0, c.z);
-      dummy.updateMatrix();
-      rInst.setMatrixAt(idx, dummy.matrix);
-      dummy.position.set(c.x, c.y + 2.8, c.z);
-      dummy.updateMatrix();
-      gInst.setMatrixAt(idx, dummy.matrix);
-    });
-    addShadowCasters(group, wInst, rInst, gInst);
-  }
-
-  // 5. Rotating Arctic Headland Lighthouse on the tall North-East Spire overlooking the entire fjord!
-  const lhGlassMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(0x9be7ff).multiplyScalar(2.4),
-    toneMapped: false,
-  });
-  const lhBeamMat = new THREE.MeshBasicMaterial({
-    color: 0x38bdf8,
-    transparent: true,
-    opacity: 0.16,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
-  const lhTowerGeo = new THREE.CylinderGeometry(3.4, 5.6, 52, 16);
-  const lhLanternGeo = new THREE.CylinderGeometry(2.8, 2.8, 5.0, 14);
-  const lhBeamGeo = new THREE.ConeGeometry(16, 260, 16, 1, true);
-  lhBeamGeo.translate(0, -130, 0);
-  lhBeamGeo.rotateX(Math.PI / 2);
-  disposables.push(lhGlassMat, lhBeamMat, lhTowerGeo, lhLanternGeo, lhBeamGeo);
-
-  const lhPos = new THREE.Vector3(hubX, sampleMeshY(hubX, hubZ) - 4, hubZ);
-  if (queryRoadEnvelope(lhPos.x, lhPos.z).minDist > hw + 45) {
-    const lhGroup = new THREE.Group();
-    lhGroup.position.copy(lhPos);
-    const tower = new THREE.Mesh(lhTowerGeo, cabinRedMat);
-    tower.position.y = 26;
-    const lantern = new THREE.Mesh(lhLanternGeo, lhGlassMat);
-    lantern.position.y = 54.5;
-    const pivot = new THREE.Group();
-    pivot.position.y = 54.5;
-    const b1 = new THREE.Mesh(lhBeamGeo, lhBeamMat);
-    const b2 = new THREE.Mesh(lhBeamGeo, lhBeamMat);
-    b2.rotation.y = Math.PI;
-    pivot.add(b1, b2);
-    animatedBeacons.push(pivot);
-    lhGroup.add(tower, lantern, pivot);
-    group.add(lhGroup);
-  }
-}
-
 // Keep road-spanning landmarks fixed in world space on both variants.
 function landmarkFrame(spline: TrackSpline, t: number) {
   const f = spline.getFrameAtDistance(forwardT(spline, t) * spline.totalLength);
@@ -3099,6 +2513,7 @@ function buildApexCoasterWorld(
 
   // 4. GIANT ANIMATED ROTATING NEON FERRIS WHEEL (162m tall overlooking the 360° Loop & Bay!)
   const ferrisGroup = new THREE.Group();
+  ferrisGroup.name = 'coaster_ferris';
   ferrisGroup.position.set(-225, waterY, -560);
   ferrisGroup.rotation.y = 0.42;
 
@@ -3180,85 +2595,5 @@ function buildApexCoasterWorld(
     group.add(portal);
   }
 
-  // 6. Distant Starlight Theme-Park Harbor Towers (1 InstancedMesh + glowing crown strips)
-  const bldgPbr = createBuildingPBRTextures();
-  const bldgMat = new THREE.MeshStandardMaterial({
-    map: bldgPbr.map,
-    emissive: 0xffffff,
-    emissiveMap: bldgPbr.emissiveMap,
-    emissiveIntensity: 0.9,
-    roughness: 0.42,
-    metalness: 0.48,
-  });
-  const bldgGeo = new THREE.BoxGeometry(1, 1, 1);
-  const crownGeo = new THREE.BoxGeometry(1, 2.4, 1);
-  disposables.push(bldgPbr.map, bldgPbr.emissiveMap, bldgMat, bldgGeo, crownGeo);
-
-  const towers: { x: number; z: number; w: number; h: number; d: number; isCyan: boolean }[] = [];
-  for (let k = 0; k < 220 && towers.length < 78; k++) {
-    const angle = (k / 220) * Math.PI * 2 + rand() * 0.14;
-    const dist = 760 + rand() * 580;
-    const tx = 440 + Math.cos(angle) * dist;
-    const tz = -420 + Math.sin(angle) * dist;
-    if (spline.minHorizontalDistanceToTrack(tx, tz) < hw + 55) continue;
-    if (Math.hypot(tx + 225, tz + 560) < 120) continue; // Keep Ferris wheel bay clear
-    towers.push({
-      x: tx,
-      z: tz,
-      w: 24 + rand() * 28,
-      h: 55 + rand() * 145,
-      d: 24 + rand() * 28,
-      isCyan: rand() > 0.5,
-    });
-  }
-  if (towers.length > 0) {
-    const tInst = new THREE.InstancedMesh(bldgGeo, bldgMat, towers.length);
-    const cCyan = new THREE.InstancedMesh(crownGeo, cyanGlowMat, towers.length);
-    const cMag = new THREE.InstancedMesh(crownGeo, magentaGlowMat, towers.length);
-    const dummy = new THREE.Object3D();
-    let cc = 0;
-    let cm = 0;
-    towers.forEach((b, idx) => {
-      dummy.position.set(b.x, waterY + b.h * 0.5, b.z);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(b.w, b.h, b.d);
-      dummy.updateMatrix();
-      tInst.setMatrixAt(idx, dummy.matrix);
-
-      dummy.position.set(b.x, waterY + b.h + 1.4, b.z);
-      dummy.scale.set(b.w * 0.92, 1, b.d * 0.92);
-      dummy.updateMatrix();
-      if (b.isCyan) cCyan.setMatrixAt(cc++, dummy.matrix);
-      else cMag.setMatrixAt(cm++, dummy.matrix);
-    });
-    cCyan.count = cc;
-    cMag.count = cm;
-    group.add(tInst, cCyan, cMag);
-  }
-
-  // 7. Crisp Midnight Sky-Park Starfield Dome (1 single Points draw call, fog: false)
-  const starCount = 360;
-  const starPos = new Float32Array(starCount * 3);
-  for (let i = 0; i < starCount; i++) {
-    const theta = rand() * Math.PI * 2;
-    const phi = rand() * Math.PI * 0.44;
-    const r = 1650 + rand() * 450;
-    starPos[i * 3] = 360 + Math.sin(phi) * Math.cos(theta) * r;
-    starPos[i * 3 + 1] = 160 + Math.cos(phi) * r * 0.58;
-    starPos[i * 3 + 2] = -420 + Math.sin(phi) * Math.sin(theta) * r;
-  }
-  const starGeo = new THREE.BufferGeometry();
-  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
-  const starMat = new THREE.PointsMaterial({
-    color: 0xe2e8f0,
-    size: 7.5,
-    sizeAttenuation: true,
-    transparent: true,
-    opacity: 0.85,
-    fog: false,
-  });
-  const stars = new THREE.Points(starGeo, starMat);
-  stars.frustumCulled = false;
-  group.add(stars);
-  disposables.push(starGeo, starMat);
+  buildCoasterHarbor(spline, group, disposables, rand, waterY, getHardwareCapabilities().entryMobile);
 }

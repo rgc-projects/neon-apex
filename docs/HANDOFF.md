@@ -19,8 +19,8 @@
 | **多端统一底座** | `@rgc/game-kit v0.1.3`（`rgc.config.ts` 统一管理 `web / taptap / android` 三端构建与裁剪门禁） |
 | **存档与离线合规** | 当前 Android / Windows 发布包为**纯单机离线构建**（`cloud: 'local'`，无 TapSDK / TapADN / OkHttp 联网依赖，无自有域名外链），完整保留本地双槽原子存档 + `NAP2` 离线存档码 + `.neonapex` 文件导出/导入（未来若办理工信部 APP 备案，可从 Git 历史一键恢复 TapSDK 云存档） |
 | **玩法与资产规模** | **14 条原创主题赛道 / 36 条可玩路线**（14 标准 + 10 逆向 + 11 单人分段计时 + 1 驾照考证）、**5 台离线 Draco `.glb` 超跑**、**深度改装车间 2.0（真实 3D 离屏棚拍配件缩略图 + 5 阶机械图标 + 10 款实时配色拉花卡 + 9 款动态材质球 + 每车 6 槽实车 3D 涂装方案与赛前一键换装）**、**专属车行 + 动态改装分级车库 + 18 项成就 + 6 级 Rank/PI + 4 档 PI 匹配 AI**、**20:9 全面屏触屏 HUD 布局与编辑器**、**100% 离线字体与资产** |
-| **三端裁剪与兼容门禁** | `npm run check:strip` 全绿（独立端 `512 MB` 预算，当前 `dist ≈ 35.29 MiB`，含 8 首主题 BGM + 5 图 Poly Haven CC0 写实 HDRI/PBR/Draco 外景资产，`0 src/dev` 泄漏）+ `node scripts/check_webview_compat.mjs` `0` 问题（Chrome 70 / ES2018 兼容） |
-| **本轮交接状态** | 已完成 5 张核心自然风光赛道（马恩岛 / 怒江 72 拐 / 烈日红岩峡谷 / 未来沙海 / 花见云海山道）现代 3D PBR 写实升级 + 3A 三层光影/泛光管线（Tokuyoshi–Kaplanyan 几何高光 AA + Jimenez 2014 Karis `MipmapBloomPass` + HDRI `16→32` 柔膝钳位）+ `PHANTOM-X` 轮毂原厂冗余卡钳剥离 + 双轨 AAA 性能基准测试系统；RTX 4070 Ti Ultra 全图稳锁 **S 级 165.0 FPS（0 卡顿，单泛光 GPU -17%）**，全部 26 组单测（含 5,760 组 GLB 挂点 + 5 图正反向射线校验）与多视口实拍均已验收通过 |
+| **三端裁剪与兼容门禁** | `npm run check:strip` 全绿（独立端 `512 MB` 预算，当前 `dist ≈ 38.50 MiB`，含 8 首主题 BGM + 全 14 图 Poly Haven CC0 写实 HDRI/PBR/Draco 外景资产，`0 src/dev` 泄漏）+ `node scripts/check_webview_compat.mjs` `0` 问题（Chrome 70 / ES2018 兼容） |
+| **本轮交接状态** | 已完成**全部 14 张赛道**（Pilot 2 图 + Wave 1 晴昼 3 图 + Wave 2 暗夜山道/黄昏海湾 4 图 + Wave 3 都市/海港/隧道/极光/过山车 5 图）现代 3D PBR 写实外景全面升级，同步落地 3A 三层光影泛光管线（Specular AA + `MipmapBloomPass` + HDRI `16→32` 柔膝钳位）、纹素标定 `normalBias` 与棚拍/展台高密阴影视锥、零点光源 IES 路灯/隧道顶灯路面光斑与湿滑 GGX 高光带、以及可复用 1–3 DrawCall 视差室内窗现代夜城套件（`src/render/city/`）；RTX 4070 Ti 1600×900 Ultra 全图稳锁 **S 级 165.0 FPS（0 卡顿，GPU 3.14–3.50 ms）**，全套单测与多视口实机审图均已验收通过 |
 
 ---
 

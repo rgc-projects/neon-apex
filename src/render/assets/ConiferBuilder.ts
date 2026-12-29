@@ -11,7 +11,7 @@ import type { SceneryLOD } from '../world/SceneryLOD';
 import { applyAerialPerspective } from '../world/AerialPerspective';
 
 // One atlas for the ridged bark strip and the alternating sprays of needles.
-function boughAtlas() {
+function boughAtlas(arctic: boolean) {
   if (typeof document === 'undefined') return new THREE.Texture();
   const canvas = document.createElement('canvas'), random = createSeededRandom(315);
   canvas.width = canvas.height = 1024;
@@ -32,6 +32,7 @@ function boughAtlas() {
   }
   stroke(605, 1024, 0, -995, 13, '#493c26');
   const greens = ['#142a22', '#203c31', '#2b4f3a', '#36583e', '#416b49', '#688758'];
+  if (arctic) greens.splice(0, 6, '#10232a', '#183238', '#214748', '#346060', '#789da8', '#c2dfeb');
   for (let k = 0; k < 41; k++) {
     const y = 1024 - k * 24, side = k % 2 ? 1 : -1;
     const dx = side * (1 - (1 - y / 1024) ** 1.55) * (147 + random() * 216);
@@ -79,8 +80,9 @@ function cedarGeometry() {
 }
 
 export function plantCedars(spline: TrackSpline, group: THREE.Group, resources: WorldResources,
-  land: TwilightSurface, lod: SceneryLOD, kits: EnvironmentKitLoader, rand: () => number, count: number) {
-  const geo = cedarGeometry(), map = boughAtlas();
+  land: Pick<TwilightSurface, 'aerial' | 'sample' | 'clear'>, lod: SceneryLOD, kits: EnvironmentKitLoader, rand: () => number, count: number) {
+  const arctic = spline.config.theme === 'fjord';
+  const geo = cedarGeometry(), map = boughAtlas(arctic);
   const mat = new THREE.MeshStandardMaterial({ map, side: THREE.DoubleSide, roughness: 0.82, alphaTest: 0.28 });
   const depth = new THREE.MeshDepthMaterial({ map, alphaTest: mat.alphaTest, side: THREE.DoubleSide,
     depthPacking: THREE.RGBADepthPacking });
@@ -96,10 +98,10 @@ export function plantCedars(spline: TrackSpline, group: THREE.Group, resources: 
     const x = f.pos.x + f.flatRight.x * d, z = f.pos.z + f.flatRight.z * d;
     const h = 16 + rand() * 17, w = h * (0.77 + rand() * 0.3);
     const ground = land.sample(x, z);
-    if (!ground || ground.slope > 1.18 || !land.clear(x, z, w * 0.34)) continue;
+    if (!ground || ground.slope > (arctic ? 0.36 : 1.18) || !land.clear(x, z, w * 0.34)) continue;
     if (trees.some(m => (m.elements[12] - x) ** 2 + (m.elements[14] - z) ** 2 < 4.5 ** 2)) continue;
     trees.push(new THREE.Matrix4().makeRotationY(rand() * Math.PI * 2)
-      .scale(new THREE.Vector3(w, h, w)).setPosition(x, ground.y - 0.1, z));
+      .scale(new THREE.Vector3(w, h, w)).setPosition(x, arctic ? ground.y : ground.y - 0.1, z));
   }
   for (const tier of ['near', 'mid'] as const) {
     const matrices = trees.filter((_, i) => (i % 3 === 0) === (tier === 'near'));

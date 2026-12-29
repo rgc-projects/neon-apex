@@ -37,8 +37,20 @@ export class CityGroundMaterial extends THREE.MeshStandardMaterial {
             float spill = exp(-0.47 * dist) * (0.24 + 0.76 * contact);
             float horizon = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
             float detail = 1.0 - smoothstep(3.0, 14.0, max(aa.x, aa.y));
+            #ifdef SERVICE_GRID
+              // Crisp curb lines, loading bays and staggered service-lane reflectors.
+              vec2 curb = 1.0 - smoothstep(vec2(0.085), vec2(0.085) + aa, abs(street - 2.65));
+              vec2 mark = 1.0 - smoothstep(vec2(0.09), vec2(0.09) + aa, street);
+              vec2 dash = step(vec2(0.6), fract(vParcel.yx / 4.0));
+              float lane = max(road.x, road.y);
+              float stripe = dot(mark, dash) + 0.53 * (curb.x + curb.y);
+              float lines = stripe * (1.0 - smoothstep(0.16, 1.2, max(aa.x, aa.y)));
+              totalEmissiveRadiance += vec3(0.43, 0.69, 1.0) * (0.012 + 0.065 * lines)
+                + uStreetLamp * (0.011 + 0.046 * lane + 0.10 * spill + 0.46 * pool) * detail;
+            #else
             totalEmissiveRadiance += uStreetLamp * (0.025 + 0.045 * horizon +
               mix(0.07, 0.65 * pool + 0.38 * spill, detail));
+            #endif
           } else {
             diffuseColor.rgb *= 0.48;
           }`);
