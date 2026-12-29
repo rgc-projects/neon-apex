@@ -32,6 +32,9 @@ All real-world HDRI environment maps, scanned road/shoulder PBR textures, and ph
 | `public/world/env/sakura.hdr`, `sakura-sky.webp` | `sunflowers_puresky` | CC0 1.0 | Sakura Cloudline spring alpine daylight IBL & sky dome |
 | `public/world/canyon-rock.webp`, `canyon-rock-norm.webp` | `cliff_side` | CC0 1.0 | 1K eroded sedimentary red-sandstone cliff albedo & normal |
 | `public/world/dune-sand.webp`, `dune-sand-norm.webp` | `sand_03` | CC0 1.0 | 1K silky desert dune sand albedo & normal |
+| `public/world/env/touge-night.hdr`, `touge-night-sky.webp` | `qwantani_moonrise_puresky` | CC0 1.0 | Super Akina & Shadow Pine Pass moonlit starry night IBL & sky dome |
+| `public/world/env/sunset-bay.hdr`, `sunset-bay-sky.webp` | `belfast_sunset_puresky` | CC0 1.0 | Hyperion Bay Bridge & Apex Grand Island golden-hour twilight sunset IBL & sky dome |
+| `public/world/basalt-rock.webp`, `basalt-rock-norm.webp` | `aerial_rocks_04` | CC0 1.0 | 1K mossy volcanic basalt mountain cliff albedo & normal |
 | `public/world/road/asphalt-track-*.webp` | `asphalt_track` | CC0 1.0 | 2K scanned racetrack asphalt albedo, normal & ORM |
 | `public/world/road/asphalt-mountain-*.webp` | `asphalt_02` | CC0 1.0 | 2K scanned mountain road asphalt albedo, normal & ORM |
 | `public/world/road/shoulder-gravel-*.webp` | `gravel_road` | CC0 1.0 | 1K scanned gravel shoulder verge albedo, normal & ORM |

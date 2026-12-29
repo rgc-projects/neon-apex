@@ -243,7 +243,6 @@ export class GameEngine {
   // Dynamic Realistic World Lighting
   private readonly worldLighting: WorldLighting;
   private readonly sunShadows: SunShadowController;
-  private readonly showcaseForward = new THREE.Vector3();
   private disposed = false;
   private baseExposure = 1.24;
 
@@ -1560,6 +1559,8 @@ export class GameEngine {
       const player = this.playerRacer;
       if (player) this.sunShadows.update(player.worldPos, player.worldForward);
       else this.updateShowcaseShadows();
+    } else {
+      this.showroomStage.syncShadowFrustum();
     }
 
     if (this.showroomStage.getMode() === 'track' && !(import.meta.env.DEV && document.body.classList.contains('devlab-open'))) {
@@ -1805,9 +1806,9 @@ export class GameEngine {
     this.showcaseRingMesh = new THREE.Mesh(ringGeo, ringMat);
     this.showcaseRingMesh.position.y = 0.255;
 
-    const studioKey = new THREE.PointLight(0xfff4e6, 2.2, 20, 1.4);
+    const studioKey = new THREE.PointLight(0xfff4e6, 1.35, 20, 1.4);
     studioKey.position.set(2.4, 5.2, 2.8);
-    const studioRim = new THREE.PointLight(0xbfdbfe, 1.8, 18, 1.5);
+    const studioRim = new THREE.PointLight(0xbfdbfe, 1.15, 18, 1.5);
     studioRim.position.set(-3.2, 3.4, -3.5);
     this.studioPointLights.push(studioKey, studioRim);
 
@@ -2260,7 +2261,7 @@ export class GameEngine {
     this.trackBuild?.setCountdownState(0);
     this.showcaseGroup.visible = true;
     this.studioPointLights.forEach((l, i) => {
-      l.intensity = i === 0 ? 2.2 : 1.8;
+      l.intensity = i === 0 ? 1.35 : 1.15;
     });
     this.positionShowcaseOnTrack();
     this.cameraController.snapMenuShowcase(this.showcaseOrigin, this.showcaseGroup.quaternion);
@@ -3408,8 +3409,7 @@ export class GameEngine {
   }
 
   private updateShowcaseShadows(): void {
-    this.showcaseForward.set(0, 0, -1).applyQuaternion(this.showcaseGroup.quaternion);
-    this.sunShadows.update(this.showcaseOrigin, this.showcaseForward);
+    this.sunShadows.updateShowcase(this.showcaseOrigin);
   }
 
   private updateMenuState(dt: number): void {

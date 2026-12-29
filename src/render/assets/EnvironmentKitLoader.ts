@@ -202,6 +202,14 @@ export class EnvironmentKitLoader {
 
   update(elapsed: number): void { this.time.value = elapsed; }
 
+  // Procedural conifers share the same wind clock and MSAA transitions.
+  registerFoliage(mat: THREE.MeshStandardMaterial, depth?: THREE.MeshDepthMaterial): void {
+    mat.alphaToCoverage = this.msaa;
+    this.leaves.push(mat);
+    wind(mat, this.time);
+    if (depth) wind(depth, this.time);
+  }
+
   setMSAA(enabled: boolean): void {
     if (this.msaa === enabled) return;
     this.msaa = enabled;
@@ -270,15 +278,12 @@ export class EnvironmentKitLoader {
           mat.depthWrite = true;
           mat.side = THREE.DoubleSide;
           mat.alphaTest = 0.42;
-          mat.alphaToCoverage = this.msaa;
-          this.leaves.push(mat);
-          wind(mat, this.time);
           if (castsShadow) {
             depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking,
               map: mat.map, alphaTest: mat.alphaTest, side: THREE.DoubleSide });
-            wind(depth, this.time);
             this.releases.push(() => depth!.dispose());
           }
+          this.registerFoliage(mat, depth);
         }
         if (this.compact) {
           const batch = new THREE.InstancedMesh(part.reduced ?? part.geometry, mat, matrices.length);

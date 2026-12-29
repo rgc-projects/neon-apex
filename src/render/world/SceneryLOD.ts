@@ -36,6 +36,7 @@ export class SceneryLOD {
     mesh: THREE.InstancedMesh; tier: SceneryLodTier; matrices: THREE.Matrix4[];
     spheres: THREE.Sphere[]; active: Uint8Array; order: Int32Array; shadowCount: number;
   }[] = [];
+  private terrain?: { geometry: THREE.PlaneGeometry; strips: THREE.Box3[]; indicesPerStrip: number };
   private readonly frustum = new THREE.Frustum();
   private readonly projection = new THREE.Matrix4();
   private detailDist: number;
@@ -75,6 +76,24 @@ export class SceneryLOD {
     }
   }
 
+  // For a world-space, non-shadow-casting heightfield, the visible rows form
+  // a conservative contiguous draw range. Keep the original indices and one
+  // draw call even on hairpins. Adjacent strips share their boundary row.
+  public addTerrain(geometry: THREE.PlaneGeometry): void {
+    const { widthSegments: width, heightSegments: height } = geometry.parameters;
+    const positions = geometry.getAttribute('position');
+    const rows = 8;
+    const strips: THREE.Box3[] = [];
+    const v = new THREE.Vector3();
+    for (let row = 0; row < height; row += rows) {
+      const box = new THREE.Box3();
+      const end = (Math.min(height, row + rows) + 1) * (width + 1);
+      for (let i = row * (width + 1); i < end; i++) box.expandByPoint(v.fromBufferAttribute(positions, i));
+      strips.push(box.expandByScalar(2));
+    }
+    this.terrain = { geometry, strips, indicesPerStrip: rows * width * 6 };
+  }
+
   // Dense kits benefit from finer rejection than a cell-sized bounding sphere.
   // Compact into a fixed buffer, uploading only when membership changes.
   public addBatch(mesh: THREE.InstancedMesh, matrices: THREE.Matrix4[], tier: SceneryLodTier): void {
@@ -97,9 +116,17 @@ export class SceneryLOD {
   }
 
   public updateVisibility(camera: THREE.Camera): void {
-    if (!this.batches.length) return;
+    if (!this.batches.length && !this.terrain) return;
     this.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.projection);
+    if (this.terrain) {
+      const { geometry, strips, indicesPerStrip } = this.terrain;
+      let first = 0, end = strips.length;
+      while (first < end && !this.frustum.intersectsBox(strips[first])) first++;
+      while (end > first && !this.frustum.intersectsBox(strips[end - 1])) end--;
+      const start = first * indicesPerStrip;
+      geometry.setDrawRange(start, Math.max(0, Math.min(geometry.index!.count, end * indicesPerStrip) - start));
+    }
     for (let b = 0; b < this.batches.length; b++) {
       const { mesh, matrices, tier, spheres, active, order } = this.batches[b];
       const range = tier === 'detail' ? this.detailDist : tier === 'near' ? this.nearDist : this.midDist;

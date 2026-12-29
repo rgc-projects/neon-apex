@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { StreetLightStyle } from '../lighting/StreetLightLayout';
 import { TrackSpline } from '../../track/TrackSpline';
 import { buildSpatialInstancedBuckets } from '../../track/spatial/InstanceBuckets';
 
@@ -71,7 +72,26 @@ export function buildRoadsideRibbon(
       }
     }
   }
-  return { geometry, indicesPerSeg };
+  return { geometry, indicesPerSeg, stride };
+}
+
+// One normalized byte per vertex. The existing PBR pass keeps the curb paint
+// and rolled steel's vertex occlusion visible under the passing light.
+export function applyRoadsideSpill(
+  geometry: THREE.BufferGeometry, material: THREE.MeshStandardMaterial,
+  spill: Uint8Array, style: StreetLightStyle
+): void {
+  geometry.setAttribute('lampSpill', new THREE.BufferAttribute(spill, 1, true));
+  material.userData.preserveShader = true;
+  material.customProgramCacheKey = () => 'roadside_spill_v1';
+  material.onBeforeCompile = shader => {
+    shader.uniforms.uLampSpill = { value: new THREE.Color(style.color).multiplyScalar(0.27 * style.diffuseIntensity) };
+    shader.vertexShader = 'attribute float lampSpill;\nvarying float vLampSpill;\n' + shader.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLampSpill = lampSpill;');
+    shader.fragmentShader = 'uniform vec3 uLampSpill;\nvarying float vLampSpill;\n' + shader.fragmentShader
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+reflectedLight.directDiffuse += uLampSpill * vLampSpill * material.diffuseColor;`);
+  };
 }
 
 export function addRailPosts(spline: TrackSpline, parent: THREE.Group, offset: number, material: THREE.Material) {

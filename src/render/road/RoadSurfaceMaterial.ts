@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { StreetLightStyle } from '../lighting/StreetLightLayout';
 import { isDaytimeTrack } from '../lighting/WorldLighting';
 import type { TrackConfig, TrackTheme } from '../../types';
 
@@ -130,8 +131,56 @@ export function createShoulderMaterial(theme: TrackTheme, entry = false): THREE.
   return material;
 }
 
-export function createRoadSurfaceMaterial(cfg: TrackConfig, entry = false): THREE.MeshStandardMaterial {
+// The vectors to the two physical lenses interpolate exactly in view space
+// on each triangle, even on banked turns. No texture lookup or light list.
+function addRoadLamps(shader: THREE.WebGLProgramParametersWithUniforms, style: StreetLightStyle) {
+  shader.uniforms.uLampColor = { value: new THREE.Color(style.color) };
+  shader.uniforms.uLampParams = { value: new THREE.Vector2(style.diffuseIntensity, style.specIntensity) };
+  const varyings = `
+varying vec4 vLampLeft;
+varying vec4 vLampRight;
+`;
+  shader.vertexShader = varyings + `
+attribute vec4 lampLeft;
+attribute vec4 lampRight;
+` + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+vLampLeft = vec4(mat3(modelViewMatrix) * (lampLeft.xyz - position), lampLeft.w);
+vLampRight = vec4(mat3(modelViewMatrix) * (lampRight.xyz - position), lampRight.w);`);
+  shader.fragmentShader = varyings + `
+uniform vec3 uLampColor;
+uniform vec2 uLampParams;
+` + shader.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+{
+  float ds = vLampLeft.w;
+  // Bound the interpolation tail on triangles straddling the 24 m limit.
+  float mask = min(vLampRight.w, 1.0 - smoothstep(16.0, 24.0, abs(ds)));
+  if (mask > 0.0) {
+    vec3 axis = normalize(vLampRight.xyz - vLampLeft.xyz);
+    vec3 V = geometryViewDir;
+    PhysicalMaterial film = material;
+    film.roughness = mix(0.29, 0.40, smoothstep(12.0, 85.0, length(vViewPosition)));
+    float sheen = uLampParams.y * (1.0 - paint * 0.78);
+    for (int head = 0; head < 2; ++head) {
+      vec3 delta = head == 0 ? vLampLeft.xyz : vLampRight.xyz;
+      vec3 L = normalize(delta);
+      float lateralM = dot(delta, axis);
+      float radius2 = pow2(lateralM / 7.5) + pow2(ds / 12.0);
+      vec3 incident = uLampColor * (mask * saturate(dot(normal, L)));
+      reflectedLight.directDiffuse += incident * material.diffuseColor * uLampParams.x * exp(-radius2);
+      // The damp film reflects the source further down the road than the
+      // diffuse footprint. GGX positions the streak relative to the viewer.
+      reflectedLight.directSpecular += incident * BRDF_GGX(L, V, normal, film) * sheen * exp(-0.35 * radius2);
+    }
+  }
+}`);
+}
+
+export function createRoadSurfaceMaterial(
+  cfg: TrackConfig, entry = false, lamps?: StreetLightStyle
+): THREE.MeshStandardMaterial {
+  const activeLamps = lamps?.enabled && !isDaytimeTrack(cfg.theme) ? lamps : undefined;
   const mountain = ['nujiang', 'mountain', 'akina', 'canyon', 'sakura'].includes(cfg.theme);
+  const touge = cfg.theme === 'akina' || cfg.theme === 'mountain';
   const wet = cfg.theme === 'manx';
   const material = scannedSurface(mountain ? 'asphalt-mountain' : 'asphalt-track', entry);
   // Match the two scans' different reflectances in linear space. Leave envMap
@@ -140,9 +189,9 @@ export function createRoadSurfaceMaterial(cfg: TrackConfig, entry = false): THRE
   else if (isDaytimeTrack(cfg.theme)) material.color.setRGB(0.46, 0.49, 0.54);
   else material.color.setRGB(0.54, 0.58, 0.65);
   material.normalScale.setScalar(wet ? 0.64 : 0.52);
-  material.roughness = wet ? 0.68 : mountain ? 0.84 : 0.69;
+  material.roughness = touge ? 0.62 : wet ? 0.68 : mountain ? 0.84 : 0.69;
   material.onBeforeCompile = shader => {
-    shader.uniforms.uRoad = { value: new THREE.Vector3(cfg.roadWidth * 0.5, wet ? 1 : 0, mountain ? 1 : 0) };
+    shader.uniforms.uRoad = { value: new THREE.Vector3(cfg.roadWidth * 0.5, wet || touge ? 1 : 0, mountain ? 1 : 0) };
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform vec3 uRoad;
@@ -165,10 +214,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.55, 0.025), yellow * 0.94)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 float grain = texelRoughness.g - 0.8;
 float dryR = roughness + grain * 0.14;
-float wetR = clamp(roughness + grain * 0.12, 0.62, 0.74);
+float wetR = uRoad.z > 0.5 ? clamp(roughness + grain * 0.1, 0.58, 0.65)
+                          : clamp(roughness + grain * 0.12, 0.62, 0.74);
 roughnessFactor = mix(mix(dryR, clamp(dryR, 0.76, 0.88), uRoad.z), wetR, uRoad.y);
 roughnessFactor = mix(roughnessFactor, 0.72, paint);`);
+    if (activeLamps) addRoadLamps(shader, activeLamps);
   };
-  material.customProgramCacheKey = () => 'metric_road_v3';
+  material.customProgramCacheKey = () => activeLamps ? 'metric_road_v4_lamps' : 'metric_road_v4';
   return material;
 }

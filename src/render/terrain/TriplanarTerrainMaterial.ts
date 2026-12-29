@@ -18,7 +18,10 @@ vec3 p = vTerrainWorldPos / 14.0;
   p.y += 0.16 * sin(p.x * 1.9 + p.z) + 0.13 * cos(p.z * 2.1 - p.x);
   p.y += 0.038 * sin(dot(p, vec3(7.2, 3.2, 5.7)));
   // Macro-scale domain-warped coordinates (~78m tile) so 300-1000m canyon walls keep crisp crags & strata instead of blurring to smooth clay!
-  #ifdef CANYON
+  #ifdef VOLCANIC
+    vec3 pm = vTerrainWorldPos / 74.0;
+    pm.xz += vec2(sin(pm.z * 1.76 + pm.y), cos(pm.x * 1.32 - pm.y)) * 0.14;
+  #elif defined(CANYON)
     vec3 pm = vTerrainWorldPos / 72.0;
   #else
     vec3 pm = vTerrainWorldPos / 78.0;
@@ -33,7 +36,7 @@ vec2 uvY = vec2(axisSign.y * p.x, -p.z);
 vec2 uvZ = vec2(axisSign.z * p.x, p.y);
 float steep = 1.0 - smoothstep(0.42, 0.84, abs(nWorld.y));
 vec3 ground = texture2D(map, uvY).rgb;
-#if defined(MANX_MEADOW) || defined(SAKURA)
+#if defined(MANX_MEADOW) || defined(SAKURA) || defined(VOLCANIC)
   ground = mix(ground, texture2D(uRock, uvY).rgb, steep);
 #endif
 #ifdef FULL_TERRAIN
@@ -41,11 +44,17 @@ vec3 ground = texture2D(map, uvY).rgb;
   weights /= dot(weights, vec3(1.0));
   vec3 surface = texture2D(uRock, uvX).rgb * weights.x + ground * weights.y
                + texture2D(uRock, uvZ).rgb * weights.z;
+  #ifdef VOLCANIC
+    // Weathered basalt pockets break up the paler, exposed cliff scan.
+    vec3 weathered = texture2D(map, uvX).rgb * weights.x + ground * weights.y
+                   + texture2D(map, uvZ).rgb * weights.z;
+    surface = mix(weathered, surface, 0.42 * steep);
+  #endif
   #ifndef MANX_MEADOW
     vec3 macroSurf = texture2D(uRock, mUvX).rgb * weights.x
                    + texture2D(uRock, mUvY).rgb * weights.y
                    + texture2D(uRock, mUvZ).rgb * weights.z;
-    #ifdef SAKURA
+    #if defined(SAKURA) || defined(VOLCANIC)
       macroSurf += weights.y * (1.0 - steep) *
         (texture2D(map, mUvY).rgb - texture2D(uRock, mUvY).rgb);
       surface = mix(surface, macroSurf, 0.42);
@@ -74,7 +83,22 @@ vec3 ground = texture2D(map, uvY).rgb;
     surface = mix(surface, vec3(dot(surface, vec3(0.30, 0.59, 0.11))), 0.32) * 0.74;
   #endif
 #endif
-#ifdef CANYON
+#ifdef VOLCANIC
+  float luma = dot(surface, vec3(0.27, 0.61, 0.12));
+  vec3 basalt = (surface + 0.023) * vec3(0.43, 0.50, 0.62);
+  vec3 cedar = (luma + 0.054) * vec3(0.22, 0.49, 0.34);
+  #ifdef ISLAND
+    float elevation = vTerrainWorldPos.y + 2.0;
+    float summit = smoothstep(112.0, 202.0, elevation + 38.0 * luma);
+    vec3 reef = (surface + 0.08) * vec3(1.05, 0.84, 0.63);
+    surface = mix(reef, mix(cedar, basalt, max(steep, summit)), smoothstep(1.0, 19.0, elevation));
+  #else
+    float fleck = smoothstep(0.14, 0.74, luma);
+    vec3 slate = basalt * vec3(0.39, 0.51, 0.67) * (0.59 + 0.66 * fleck);
+    surface = mix(cedar * 0.6, slate, steep);
+    surface += vec3(0.007, 0.012, 0.025) * smoothstep(85.0, 340.0, vTerrainWorldPos.y);
+  #endif
+#elif defined(CANYON)
   // Broad, organically warped sandstone mineral variation + scanned crag depth (no periodic contour stripes).
   float warp = 12.0 * sin(vTerrainWorldPos.x * 0.011 + vTerrainWorldPos.z * 0.008)
              + 7.5 * cos(vTerrainWorldPos.z * 0.019 - vTerrainWorldPos.x * 0.014);
@@ -112,7 +136,11 @@ const normals = `
     vec2 mnx = texture2D(uRockNormal, mUvX).xy * 2.0 - 1.0;
     vec2 mny = texture2D(uRockNormal, mUvY).xy * 2.0 - 1.0;
     vec2 mnz = texture2D(uRockNormal, mUvZ).xy * 2.0 - 1.0;
-    #ifdef SAKURA
+    #ifdef VOLCANIC
+      nx = mix(texture2D(uGroundNormal, uvX).xy * 2.0 - 1.0, nx, 0.42 * steep);
+      nz = mix(texture2D(uGroundNormal, uvZ).xy * 2.0 - 1.0, nz, 0.42 * steep);
+    #endif
+    #if defined(SAKURA) || defined(VOLCANIC)
       ny = mix(ny, texture2D(uRockNormal, uvY).xy * 2.0 - 1.0, steep);
       mny = mix(texture2D(uGroundNormal, mUvY).xy * 2.0 - 1.0, mny, steep);
     #endif
@@ -147,17 +175,20 @@ const normals = `
 export class TriplanarTerrainMaterial extends THREE.MeshStandardMaterial {
   readonly textures: readonly THREE.Texture[];
 
-  constructor(theme: 'nujiang' | 'manx' | 'canyon' | 'dune' | 'sakura', aerial: AerialPerspectiveConfig, full: boolean) {
+  constructor(theme: 'nujiang' | 'manx' | 'canyon' | 'dune' | 'sakura' | 'akina' | 'mountain' | 'island', aerial: AerialPerspectiveConfig, full: boolean) {
     const manx = theme === 'manx';
+    const volcanic = theme === 'akina' || theme === 'mountain' || theme === 'island';
     const meadow = manx || theme === 'sakura';
     const id = theme === 'dune' ? 'dune-sand' : theme === 'canyon' ? 'canyon-rock' : 'nujiang-rock';
     const quality = theme === 'nujiang' || manx ? undefined : { anisotropy: 2 };
     const rock = loadWorldTexture(id, quality);
     const rockNormal = loadWorldTexture(`${id}-norm`, quality);
-    const ground = meadow ? loadWorldTexture('manx-terrain', quality) : rock;
-    const groundNormal = meadow ? loadWorldTexture('manx-terrain-norm', quality) : rockNormal;
-    super({ map: ground, vertexColors: true, roughness: 0.91 });
-    this.textures = meadow ? [rock, rockNormal, ground, groundNormal] : [rock, rockNormal];
+    const floor = volcanic ? 'basalt-rock' : meadow ? 'manx-terrain' : null;
+    const ground = floor ? loadWorldTexture(floor, quality) : rock;
+    const groundNormal = floor ? loadWorldTexture(`${floor}-norm`, quality) : rockNormal;
+    super({ map: ground, vertexColors: true, roughness: volcanic ? 0.76 : 0.91 });
+    if (volcanic) this.defines.VOLCANIC = 1;
+    this.textures = floor ? [rock, rockNormal, ground, groundNormal] : [rock, rockNormal];
     this.addEventListener('dispose', () => {
       for (const tex of this.textures) tex.dispose();
     });

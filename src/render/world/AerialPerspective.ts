@@ -153,7 +153,11 @@ varying vec3 vTerrainWorldNormal;`
   // Subtle multi-frequency macro variation eliminates visible UV tiling across giant valleys
   float macroA = sin( vTerrainWorldPos.x * 0.011 + vTerrainWorldPos.z * 0.009 );
   float macroB = cos( vTerrainWorldPos.x * 0.029 - vTerrainWorldPos.z * 0.023 + vTerrainWorldPos.y * 0.06 );
-  float strata = 0.5 + 0.5 * sin( vTerrainWorldPos.y * 0.34 + macroA * 2.2 );
+  #ifdef VOLCANIC
+    float strata = 0.5 + 0.5 * macroA * macroB;
+  #else
+    float strata = 0.5 + 0.5 * sin( vTerrainWorldPos.y * 0.34 + macroA * 2.2 );
+  #endif
   float macroMul = 1.0 + ( macroA * 0.55 + macroB * 0.45 ) * uSlopeParams.y;
   vec3 slopeTint = mix( uSlopeFlatTint, uSlopeCliffTint * ( 0.88 + 0.24 * strata ), cliffMask );
   diffuseColor.rgb *= slopeTint * macroMul;

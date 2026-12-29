@@ -1,5 +1,10 @@
 import * as THREE from 'three';
+import { computeShadowBiases } from '../render/lighting/SunShadowController';
 import { createAutomotiveStudioEnvMap, ShowroomEnvVariant } from '../utils/textures';
+
+const STUDIO_SHADOW_COVERAGE = 11;
+const STUDIO_SHADOW_NEAR = 126;
+const STUDIO_SHADOW_FAR = 154;
 
 export type ShowroomBackdropMode = 'track' | 'bay' | 'dark' | 'light';
 
@@ -44,6 +49,7 @@ export class ShowroomStage {
   private savedHemi = { color: 0xffffff, ground: 0x000000, intensity: 1.5 };
   private readonly savedKeyTarget = new THREE.Vector3();
   private savedKey = { color: 0xffffff, intensity: 2.0, pos: new THREE.Vector3() };
+  private savedKeyShadow = { left: -32, right: 32, top: 32, bottom: -32, near: 5, far: 280, bias: -0.00015, normalBias: 0.06 };
   private savedRim = { color: 0xffffff, intensity: 0.7, pos: new THREE.Vector3() };
   private savedPointIntensities: number[] = [];
 
@@ -103,6 +109,7 @@ export class ShowroomStage {
     this.host.dirKeyLight.target.updateMatrixWorld();
     this.host.dirKeyLight.position.copy(keyWorld).sub(origin).normalize().multiplyScalar(140).add(origin);
     this.host.dirRimLight.position.copy(rimWorld).sub(origin).normalize().multiplyScalar(180);
+    this.syncShadowFrustum();
 
     if (next === 'bay') {
       const bgHex = 0x131b29;
@@ -178,6 +185,7 @@ export class ShowroomStage {
       roughness: isBay ? 0.38 : isDark ? 0.28 : 0.66,
     });
     const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.receiveShadow = true;
     floor.position.y = 0.015;
     g.add(floor);
     this.disposables.push(floorGeo, floorMat);
@@ -311,6 +319,26 @@ export class ShowroomStage {
     this.host.showcaseGroup.add(g);
   }
 
+  /** Fits the key light's shadow frustum tightly around the turntable car for studio-grade acne-free shadows. */
+  public syncShadowFrustum(): void {
+    const shadow = this.host.dirKeyLight.shadow;
+    const cam = shadow.camera;
+    const half = STUDIO_SHADOW_COVERAGE / 2;
+    cam.left = cam.bottom = -half;
+    cam.right = cam.top = half;
+    cam.near = STUDIO_SHADOW_NEAR;
+    cam.far = STUDIO_SHADOW_FAR;
+    cam.updateProjectionMatrix();
+    const biases = computeShadowBiases(
+      STUDIO_SHADOW_COVERAGE,
+      shadow.mapSize.x,
+      STUDIO_SHADOW_NEAR,
+      STUDIO_SHADOW_FAR
+    );
+    shadow.bias = biases.bias;
+    shadow.normalBias = biases.normalBias;
+  }
+
   private captureWorldState(): void {
     this.savedVisibility = Object.values(this.host.getTrackWorldGroups()).map((g) => !!g?.visible);
     this.savedBg = this.host.scene.background;
@@ -328,6 +356,18 @@ export class ShowroomStage {
       color: this.host.dirKeyLight.color.getHex(),
       intensity: this.host.dirKeyLight.intensity,
       pos: this.host.dirKeyLight.position.clone(),
+    };
+    const keyShadow = this.host.dirKeyLight.shadow;
+    const keyCam = keyShadow.camera;
+    this.savedKeyShadow = {
+      left: keyCam.left,
+      right: keyCam.right,
+      top: keyCam.top,
+      bottom: keyCam.bottom,
+      near: keyCam.near,
+      far: keyCam.far,
+      bias: keyShadow.bias,
+      normalBias: keyShadow.normalBias,
     };
     this.savedRim = {
       color: this.host.dirRimLight.color.getHex(),
@@ -357,6 +397,17 @@ export class ShowroomStage {
     this.host.dirKeyLight.position.copy(this.savedKey.pos);
     this.host.dirKeyLight.target.position.copy(this.savedKeyTarget);
     this.host.dirKeyLight.target.updateMatrixWorld();
+    const keyShadow = this.host.dirKeyLight.shadow;
+    const keyCam = keyShadow.camera;
+    keyCam.left = this.savedKeyShadow.left;
+    keyCam.right = this.savedKeyShadow.right;
+    keyCam.top = this.savedKeyShadow.top;
+    keyCam.bottom = this.savedKeyShadow.bottom;
+    keyCam.near = this.savedKeyShadow.near;
+    keyCam.far = this.savedKeyShadow.far;
+    keyCam.updateProjectionMatrix();
+    keyShadow.bias = this.savedKeyShadow.bias;
+    keyShadow.normalBias = this.savedKeyShadow.normalBias;
     this.host.dirRimLight.color.setHex(this.savedRim.color);
     this.host.dirRimLight.intensity = this.savedRim.intensity;
     this.host.dirRimLight.position.copy(this.savedRim.pos);

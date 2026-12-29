@@ -1,7 +1,8 @@
 import { finishBuild } from './BuildSteps';
-import { isDaytimeTrack } from '../render/lighting/WorldLighting';
+import { attachRoadLampAttributes, buildStreetLightLayout } from '../render/lighting/StreetLightLayout';
+import { createStreetLightHaloMaterial } from '../render/lighting/StreetLightHaloMaterial';
 import { createRoadSurfaceMaterial, createShoulderMaterial } from '../render/road/RoadSurfaceMaterial';
-import { buildRoadsideRibbon, addRailPosts } from '../render/road/RoadsideGeometry';
+import { buildRoadsideRibbon, addRailPosts, applyRoadsideSpill } from '../render/road/RoadsideGeometry';
 import { getHardwareCapabilities } from '../settings/SettingsManager';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -18,7 +19,6 @@ import {
   createDistanceBoardTexture,
   createHighwaySignTexture,
   createHyperZoneGateTexture,
-  createParticleGlowTexture,
   createRampTexture,
   createStartFinishTexture,
 } from '../utils/textures';
@@ -58,6 +58,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   const cfg = spline.config;
   const halfW = spline.halfWidth;
   const N = spline.sampleCount;
+  const lamps = buildStreetLightLayout(spline);
 
   // 1. Photorealistic PBR Wet-Asphalt Road Ribbon + Concrete Viaduct Deck + Jersey Barriers + Steel W-Beam Guardrails
   const rural = cfg.theme === 'manx' || cfg.theme === 'nujiang';
@@ -298,6 +299,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     if (Math.abs(spline.samples[i].curvature) >= 0.005) curbSegCount++;
   }
   const curbVertCount = curbSegCount * 8;
+  const curbSpill = lamps.spill && new Uint8Array(curbVertCount);
   const curbPos = new Float32Array(curbVertCount * 3);
   const curbNormals = new Float32Array(curbVertCount * 3);
   const curbUvs = new Float32Array(curbVertCount * 2);
@@ -331,6 +333,10 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
         vScr2.copy(f1.pos).addScaledVector(f1.right, innerD).addScaledVector(f1.up, 0.04);
         vScr3.copy(f1.pos).addScaledVector(f1.right, outerD).addScaledVector(f1.up, 0.15);
 
+        if (curbSpill && lamps.spill) {
+          curbSpill.fill(lamps.spill[i], b, b + 2);
+          curbSpill.fill(lamps.spill[i + 1], b + 2, b + 4);
+        }
         curbPos[cp] = vScr0.x;
         curbPos[cp + 1] = vScr0.y;
         curbPos[cp + 2] = vScr0.z;
@@ -424,7 +430,8 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   roadGeo.setAttribute('uv', new THREE.BufferAttribute(roadUvs, 2));
   roadGeo.setIndex(new THREE.BufferAttribute(roadIndices, 1));
 
-  attachChunkedLayer(roadGeo, createRoadSurfaceMaterial(cfg, entry), 6, 'track_road');
+  attachRoadLampAttributes(roadGeo, lamps);
+  attachChunkedLayer(roadGeo, createRoadSurfaceMaterial(cfg, entry, lamps.road ? lamps.style : undefined), 6, 'track_road');
   yield;
   const verge = buildRoadsideRibbon(spline, false);
   const shoulder = createShoulderMaterial(cfg.theme, entry);
@@ -443,6 +450,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
       polygonOffset: true,
       polygonOffsetFactor: -1,
     });
+    if (curbSpill) applyRoadsideSpill(curbGeo, curbMat, curbSpill, lamps.style);
     attachChunkedLayer(curbGeo, curbMat, 0, 'track_curb', true);
   }
 
@@ -495,6 +503,11 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   const steelMat = new THREE.MeshStandardMaterial({
     color: 0xc4cbd2, roughness: 0.38, metalness: 0.68, vertexColors: true, side: THREE.DoubleSide,
   });
+  if (lamps.spill) {
+    const railSpill = new Uint8Array(rail.geometry.getAttribute('position').count);
+    for (let i = 0; i <= N; i++) railSpill.fill(lamps.spill[i], i * rail.stride, (i + 1) * rail.stride);
+    applyRoadsideSpill(rail.geometry, steelMat, railSpill, lamps.style);
+  }
   attachChunkedLayer(rail.geometry, steelMat, rail.indicesPerSeg, 'track_steel');
   yield;
   const postMat = new THREE.MeshStandardMaterial({ color: 0x939faa, roughness: 0.46, metalness: 0.64 });
@@ -983,30 +996,6 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   const basisMat = new THREE.Matrix4();
   const q = new THREE.Quaternion();
 
-  const lampInterval = 26; // every ~65m along highway
-  const lampSamples: number[] = [];
-  for (let i = 18; i < N - 18; i += lampInterval) {
-    const t = i / N;
-    if (spline.isInTunnel(t)) continue;
-    // Skip streetlamps on steep/inverted 360° vertical coaster loops so no poles poke inside the loop!
-    if (spline.samples[i].up.y < 0.78) continue;
-    // Authentic Isle of Man TT & Nujiang G318: streetlamps only at towns/overlooks/bridges so wild cliffs stay dramatic!
-    if (cfg.theme === 'manx') {
-      const routeT = cfg.isReverseVariant ? 1 - t : t;
-      const inTown =
-        routeT < 0.052 || (routeT > 0.328 && routeT < 0.402) || (routeT > 0.558 && routeT < 0.590) || routeT > 0.962;
-      if (!inTown) continue;
-    } else if (cfg.theme === 'nujiang') {
-      const routeT = cfg.isReverseVariant ? 1 - t : t;
-      const inZone = t < 0.048 || (routeT > 0.485 && routeT < 0.545 && (routeT < 0.501 || routeT > 0.527)) || t > 0.955;
-      if (!inZone) continue;
-    } else if (cfg.theme === 'canyon' || cfg.theme === 'dune' || cfg.theme === 'sakura') {
-      // Sparse daylight highway poles only near start/finish plaza & overlook
-      if (t > 0.045 && t < 0.945) continue;
-    }
-    lampSamples.push(i);
-  }
-
   const poleGeo = new THREE.CylinderGeometry(0.16, 0.24, 11.2, 8);
   const armGeo = new THREE.BoxGeometry(4.6, 0.2, 0.22);
   const headGeo = new THREE.BoxGeometry(1.5, 0.22, 0.58);
@@ -1015,38 +1004,31 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     metalness: 0.78,
     roughness: 0.34,
   });
-  const daytime = isDaytimeTrack(cfg.theme);
-  const isWarmLamp = ['mountain', 'bridge', 'island', 'akina'].includes(cfg.theme);
-  const lampLensMat = daytime
+  const lampLensMat = !lamps.style.enabled
     ? new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.35 })
     : new THREE.MeshBasicMaterial({
-        color: new THREE.Color(isWarmLamp ? 0xffd28a : 0xe0f2fe).multiplyScalar(1.6),
+        color: new THREE.Color(lamps.style.lensColor).multiplyScalar(1.6),
         toneMapped: false,
       });
   disposables.push(poleGeo, armGeo, headGeo, lampPoleMat, lampLensMat);
-  const totalLamps = lampSamples.length * 2;
+  const totalLamps = lamps.stations.length * 2;
   const poleInst = new THREE.InstancedMesh(poleGeo, lampPoleMat, totalLamps);
   const armInst = new THREE.InstancedMesh(armGeo, lampPoleMat, totalLamps);
   const headInst = new THREE.InstancedMesh(headGeo, lampLensMat, totalLamps);
   headInst.name = 'streetlight_lenses';
   let haloInst: THREE.InstancedMesh | undefined;
-  if (!daytime && totalLamps > 0) {
-    const map = createParticleGlowTexture();
-    const geometry = new THREE.PlaneGeometry(5.2, 5.2).rotateX(Math.PI * 0.18);
-    const material = new THREE.MeshBasicMaterial({
-      map, color: isWarmLamp ? 0xffc978 : 0x7dd3fc,
-      transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending,
-      depthWrite: false, side: THREE.DoubleSide,
-    });
-    disposables.push(map, geometry, material);
+  if (lamps.style.enabled && totalLamps > 0) {
+    const geometry = new THREE.PlaneGeometry(8, 8);
+    const material = createStreetLightHaloMaterial(lamps.style);
+    disposables.push(geometry, material);
     haloInst = new THREE.InstancedMesh(geometry, material, totalLamps);
     haloInst.name = 'streetlight_halos';
     group.add(haloInst);
   }
 
   let lIdx = 0;
-  for (const sIdx of lampSamples) {
-    const f = spline.samples[sIdx];
+  for (const station of lamps.stations) {
+    const f = spline.samples[station.sample];
     basisMat.makeBasis(f.right, f.up, f.tangent.clone().negate());
     q.setFromRotationMatrix(basisMat);
 
@@ -1065,15 +1047,10 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
       armInst.setMatrixAt(lIdx, dummy.matrix);
 
       // The lens stays reflective in daylight.
-      dummy.position.copy(f.pos).addScaledVector(f.right, side * (halfW - 3.2)).addScaledVector(f.up, 10.85);
+      dummy.position.copy(side < 0 ? station.left : station.right);
       dummy.updateMatrix();
       headInst.setMatrixAt(lIdx, dummy.matrix);
-      if (haloInst) {
-        dummy.position.addScaledVector(f.up, -0.35);
-        dummy.updateMatrix();
-        haloInst.setMatrixAt(lIdx, dummy.matrix);
-      }
-
+      haloInst?.setMatrixAt(lIdx, dummy.matrix);
       lIdx++;
     }
   }

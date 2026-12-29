@@ -3,6 +3,8 @@ import * as THREE from 'three';
 export type WorldTextureId =
   | 'nujiang-horizon'
   | 'manx-horizon'
+  | 'basalt-rock'
+  | 'basalt-rock-norm'
   | 'nujiang-rock'
   | 'nujiang-rock-norm'
   | 'manx-terrain'
@@ -23,6 +25,8 @@ interface WorldTextureSpec {
 const WORLD_TEXTURES: Record<WorldTextureId, WorldTextureSpec> = {
   'nujiang-horizon': { path: './world/nujiang-horizon.webp', srgb: true, wrapRepeat: false },
   'manx-horizon': { path: './world/manx-horizon.webp', srgb: true, wrapRepeat: false },
+  'basalt-rock': { path: './world/basalt-rock.webp', srgb: true, wrapRepeat: true },
+  'basalt-rock-norm': { path: './world/basalt-rock-norm.webp', srgb: false, wrapRepeat: true },
   'nujiang-rock': { path: './world/nujiang-rock.webp', srgb: true, wrapRepeat: true },
   'nujiang-rock-norm': { path: './world/nujiang-rock-norm.webp', srgb: false, wrapRepeat: true },
   'manx-terrain': { path: './world/manx-terrain.webp', srgb: true, wrapRepeat: true },

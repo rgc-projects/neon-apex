@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { clampIblRadiance, getTrackLighting, isDaytimeTrack, WorldLighting } from '../src/render/lighting/WorldLighting';
 import { MipmapBloomPass } from '../src/render/post/MipmapBloomPass';
-import { SunShadowController } from '../src/render/lighting/SunShadowController';
+import { computeShadowBiases, SunShadowController } from '../src/render/lighting/SunShadowController';
 
 // No DOM, GL context or image fetches required.
 const scene = new THREE.Scene();
@@ -58,6 +58,10 @@ for (const theme of Object.keys(values) as (keyof typeof values)[]) {
     const camera = shadow.camera;
     assert.deepEqual([camera.left, camera.right, camera.bottom, camera.top, camera.near, camera.far],
       [-coverage / 2, coverage / 2, -coverage / 2, coverage / 2, 5, 280]);
+    const texel = coverage / size;
+    assert.ok(shadow.normalBias >= texel * 2.2 && shadow.normalBias <= texel * 2.3 + 1e-6,
+      `normalBias ${shadow.normalBias} must cover PCFSoftShadowMap 2.12-texel kernel for texel=${texel}`);
+    assert.ok(shadow.bias < 0 && shadow.bias >= -0.0004);
 
     // At 360 km/h even a distant fixed world point must move by whole shadow texels.
     pos.set(5300, 320, -7500);
@@ -76,6 +80,49 @@ for (const theme of Object.keys(values) as (keyof typeof values)[]) {
     }
   }
 }
+
+for (const theme of ['akina', 'mountain', 'bridge', 'island'] as const) {
+  const profile = getTrackLighting(theme);
+  const nightTouge = theme === 'akina' || theme === 'mountain';
+  const asset = nightTouge ? 'touge-night' : 'sunset-bay';
+  assert.ok(profile.hdriPath?.endsWith('world/env/' + asset + '.hdr'));
+  assert.ok(profile.skyPath?.endsWith('world/env/' + asset + '-sky.webp'));
+  assert.ok(readFileSync('public/world/env/' + asset + '-sky.webp').length > 0);
+  const bytes = readFileSync('public/world/env/' + asset + '.hdr');
+  const { data, width } = new RGBELoader().setDataType(THREE.FloatType).parse(bytes.buffer);
+  let peak = 0, pixel = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const luma = data[i] * 0.2126 + data[i + 1] * 0.7152 + data[i + 2] * 0.0722;
+    if (luma > peak) { peak = luma; pixel = i / 4; }
+  }
+  const azimuth = ((pixel % width + 0.5) / width - 0.5) * Math.PI * 2;
+  assert.ok(Math.abs(azimuth - Math.atan2(profile.sunDir.z, profile.sunDir.x)) < Math.PI / width);
+  assert.ok(profile.sunDir.y >= 0.34 && profile.sunDir.y <= 0.45);
+  if (nightTouge) {
+    assert.ok(profile.sunIntensity <= 1.05 && profile.hemiIntensity <= 0.42);
+    assert.ok(profile.envIntensity <= 0.34 && profile.exposure <= 1.02);
+  } else {
+    assert.ok(profile.sunIntensity <= 1.25 && profile.hemiIntensity <= 0.45);
+    assert.ok(profile.envIntensity >= 0.28 && profile.envIntensity <= 0.36);
+    assert.ok(profile.exposure >= 0.95 && profile.exposure <= 1.02);
+  }
+  world.apply(profile);
+  shadows.setDirection(profile.sunDir);
+  shadows.configure('ultra', false, isDaytimeTrack(theme));
+  assert.deepEqual(sun.shadow.mapSize.toArray(), [1024, 1024]);
+  assert.equal(sun.shadow.camera.right - sun.shadow.camera.left, 64);
+  // Showcase mode tightens frustum for closeup hood/turntable shadows, then restores cleanly on race update.
+  shadows.updateShowcase(new THREE.Vector3(10, 0, -20));
+  assert.equal(sun.shadow.camera.right - sun.shadow.camera.left, 30);
+  assert.ok(sun.shadow.normalBias >= (30 / 1024) * 2.2 && sun.shadow.normalBias < 0.08);
+  shadows.update(new THREE.Vector3(10, 0, -20), forward);
+  assert.equal(sun.shadow.camera.right - sun.shadow.camera.left, 64);
+  assert.ok(sun.shadow.normalBias >= (64 / 1024) * 2.2);
+}
+
+const studioBiases = computeShadowBiases(11, 1024, 126, 154);
+assert.ok(studioBiases.normalBias >= studioBiases.texelSize * 2.2 && studioBiases.normalBias < 0.03);
+assert.ok(studioBiases.bias < 0 && studioBiases.bias >= -0.0004);
 
 for (const theme of ['bridge', 'island', 'mountain', 'tunnel', 'akina', 'city', 'coaster', 'fjord'] as const) {
   assert.equal(isDaytimeTrack(theme), false);
@@ -97,7 +144,7 @@ world.dispose();
 assert.equal(scene.children.length, 0);
 
 // Verify HDRI sun-disc firefly clamping on real HalfFloat HDRIs (incl. 109k+ radiance in dune.hdr).
-for (const theme of ['manx', 'nujiang', 'canyon', 'dune', 'sakura'] as const) {
+for (const theme of ['manx', 'nujiang', 'canyon', 'dune', 'sakura', 'touge-night', 'sunset-bay'] as const) {
   const bytes = readFileSync('public/world/env/' + theme + '.hdr');
   const parsed = new RGBELoader().setDataType(THREE.HalfFloatType).parse(bytes.buffer);
   const tex = new THREE.DataTexture(parsed.data, parsed.width, parsed.height, THREE.RGBAFormat, THREE.HalfFloatType);
@@ -112,7 +159,8 @@ for (const theme of ['manx', 'nujiang', 'canyon', 'dune', 'sakura'] as const) {
     }
   }
   assert.ok(maxClamped <= 32.1, `${theme} clamped peak ${maxClamped}`);
-  if (theme !== 'manx') assert.ok(maxClamped > 31, theme + ' lost sun energy');
+  if (theme === 'sunset-bay') assert.ok(maxClamped > 18 && maxClamped <= 32.1);
+  else if (theme !== 'manx') assert.ok(maxClamped > 31, theme + ' lost sun energy');
   tex.dispose();
 }
 

@@ -27,14 +27,16 @@ function envPath(file: string): string {
 // the overcast Manx key above the horizon for legible road shadows.
 const profiles: Record<TrackTheme, TrackLightingProfile> = {
   bridge: {
-    sunDir: new THREE.Vector3(220, 125, 160).normalize(), sunColor: 0xffbc78, sunIntensity: 2.3,
-    skyColor: 0xffd6ad, groundColor: 0x344359, hemiIntensity: 1.52,
-    rimColor: 0x98c9fd, rimIntensity: 0.68, exposure: 1.21, envIntensity: 1.0,
+    sunDir: new THREE.Vector3(0.78978, 0.40, 0.61246).normalize(), sunColor: 0xff9a4d, sunIntensity: 1.18,
+    skyColor: 0x354b7a, groundColor: 0x131b2b, hemiIntensity: 0.38,
+    rimColor: 0x6ba6eb, rimIntensity: 0.38, exposure: 0.98, envIntensity: 0.30,
+    hdriPath: envPath('sunset-bay.hdr'), skyPath: envPath('sunset-bay-sky.webp'),
   },
   island: {
-    sunDir: new THREE.Vector3(260, 140, 180).normalize(), sunColor: 0xffc280, sunIntensity: 2.26,
-    skyColor: 0xffd3aa, groundColor: 0x2c4458, hemiIntensity: 1.54,
-    rimColor: 0x82d8fc, rimIntensity: 0.72, exposure: 1.21, envIntensity: 1.0,
+    sunDir: new THREE.Vector3(0.78978, 0.40, 0.61246).normalize(), sunColor: 0xff9e54, sunIntensity: 1.15,
+    skyColor: 0x384e7d, groundColor: 0x141d2e, hemiIntensity: 0.40,
+    rimColor: 0x70abf0, rimIntensity: 0.40, exposure: 0.98, envIntensity: 0.32,
+    hdriPath: envPath('sunset-bay.hdr'), skyPath: envPath('sunset-bay-sky.webp'),
   },
   nujiang: {
     sunDir: new THREE.Vector3(0.481, 0.803, 0.352).normalize(), sunColor: 0xffe8be, sunIntensity: 2.25,
@@ -59,9 +61,10 @@ const profiles: Record<TrackTheme, TrackLightingProfile> = {
     rimColor: 0x38bdf8, rimIntensity: 0.92, exposure: 1.24, envIntensity: 1.05,
   },
   akina: {
-    sunDir: new THREE.Vector3(180, 160, 140).normalize(), sunColor: 0xffd8aa, sunIntensity: 2.08,
-    skyColor: 0xb0ccec, groundColor: 0x293832, hemiIntensity: 1.52,
-    rimColor: 0x9bc0ee, rimIntensity: 0.72, exposure: 1.26, envIntensity: 1.0,
+    sunDir: new THREE.Vector3(0.78502, 0.42, 0.57109).normalize(), sunColor: 0x9ec4ff, sunIntensity: 0.96,
+    skyColor: 0x263f73, groundColor: 0x0c1422, hemiIntensity: 0.36,
+    rimColor: 0x7cb6ff, rimIntensity: 0.46, exposure: 0.98, envIntensity: 0.28,
+    hdriPath: envPath('touge-night.hdr'), skyPath: envPath('touge-night-sky.webp'),
   },
   tunnel: {
     sunDir: new THREE.Vector3(80, 200, 90).normalize(), sunColor: 0xfff4cf, sunIntensity: 1.82,
@@ -69,9 +72,10 @@ const profiles: Record<TrackTheme, TrackLightingProfile> = {
     rimColor: 0xbfe8ff, rimIntensity: 0.58, exposure: 1.27, envIntensity: 1.0,
   },
   mountain: {
-    sunDir: new THREE.Vector3(160, 155, 130).normalize(), sunColor: 0xffd8aa, sunIntensity: 2.06,
-    skyColor: 0xb0ccec, groundColor: 0x2c3c35, hemiIntensity: 1.52,
-    rimColor: 0x9bc0ee, rimIntensity: 0.7, exposure: 1.25, envIntensity: 1.0,
+    sunDir: new THREE.Vector3(0.78502, 0.42, 0.57109).normalize(), sunColor: 0x9ec4ff, sunIntensity: 0.90,
+    skyColor: 0x243b6b, groundColor: 0x0b1220, hemiIntensity: 0.34,
+    rimColor: 0x78b0ff, rimIntensity: 0.44, exposure: 0.96, envIntensity: 0.26,
+    hdriPath: envPath('touge-night.hdr'), skyPath: envPath('touge-night-sky.webp'),
   },
   canyon: {
     sunDir: new THREE.Vector3(0.59077, 0.68285, 0.42978).normalize(), sunColor: 0xfff0cc, sunIntensity: 2.18,

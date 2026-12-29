@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { TRACK_CONFIGS } from '../src/config/tracks';
+import { buildTrackMesh } from '../src/track/TrackBuilder';
+import { buildStreetLightLayout } from '../src/render/lighting/StreetLightLayout';
 import { TrackSpline } from '../src/track/TrackSpline';
 import { createTrackVariant } from '../src/track/TrackVariant';
 import { createSeededRandom } from '../src/utils/math';
@@ -9,11 +11,142 @@ import { createRoadSurfaceMaterial, createShoulderMaterial, disposeRoadTextures,
 import { TriplanarTerrainMaterial } from '../src/render/terrain/TriplanarTerrainMaterial';
 import { EnvironmentKitLoader } from '../src/render/assets/EnvironmentKitLoader';
 import { createWaveNormal, WaterMaterial } from '../src/render/world/WaterMaterial';
+import { buildCitySkyline, CityRole } from '../src/render/city/CitySkyline';
+import { CurtainWallMaterial } from '../src/render/city/CurtainWallMaterial';
+import { CityGroundMaterial } from '../src/render/city/CityGroundMaterial';
 import { SceneryLOD } from '../src/render/world/SceneryLOD';
-import { buildIsleOfManWorld, buildNujiangGorgeWorld, buildSolarDuneWorld, buildRedrockCanyonWorld, buildSakuraCloudlineWorld } from '../src/track/SceneryBuilder';
+import { buildSuperAkinaWorld, buildRealisticMountainPass, buildRealisticSuspensionBridge, buildGrandIslandWorld,
+  buildIsleOfManWorld, buildNujiangGorgeWorld, buildSolarDuneWorld, buildRedrockCanyonWorld, buildSakuraCloudlineWorld } from '../src/track/SceneryBuilder';
 import { createManxTerrainModel, forwardT } from '../src/track/PilotRoadside';
 import { createViaductSupports, GROUND_Y } from '../src/track/ViaductSupports';
 import { finishBuild } from '../src/track/BuildSteps';
+
+// Exercise the real instanced lenses and pooled geometry. Only Canvas2D
+// rasterization for the unrelated signs and track textures is stubbed.
+function auditStreetLights(spline: TrackSpline) {
+  const { config, sampleCount: n } = spline;
+  const { style, stations } = buildStreetLightLayout(spline);
+  const daytime = ['manx', 'nujiang', 'canyon', 'dune', 'sakura'].includes(config.theme);
+  assert.equal(style.enabled, !daytime);
+  assert.ok(stations.length > 0);
+  const track = buildTrackMesh(spline);
+  const lenses = track.group.getObjectByName('streetlight_lenses') as THREE.InstancedMesh;
+  const halos = track.group.getObjectByName('streetlight_halos') as THREE.InstancedMesh | undefined;
+  const roads: THREE.Mesh[] = [];
+  let disposed = 0;
+  track.group.traverse(obj => {
+    assert.ok(!(obj instanceof THREE.PointLight));
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (obj.name.startsWith('track_road')) {
+      roads.push(obj);
+      obj.geometry.addEventListener('dispose', () => disposed++);
+    }
+    if (/^track_(steel|curb)/.test(obj.name)) {
+      assert.equal(obj.geometry.hasAttribute('lampSpill'), !daytime);
+    }
+  });
+  const geometry = roads[0].geometry;
+  const left = geometry.getAttribute('lampLeft'), right = geometry.getAttribute('lampRight');
+  const material = roads[0].material as THREE.MeshStandardMaterial;
+  const shader = { ...THREE.ShaderLib.standard, uniforms: {} } as THREE.WebGLProgramParametersWithUniforms;
+  material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+  assert.equal('uLampColor' in shader.uniforms, !daytime);
+  if (!daytime) {
+    assert.deepEqual(shader.uniforms.uLampParams.value.toArray(), [style.diffuseIntensity, style.specIntensity]);
+    assert.match(shader.fragmentShader, /BRDF_GGX\(L, V, normal, film\)/);
+  }
+  assert.equal(lenses.count, 2 * stations.length);
+  assert.equal(Boolean(halos), !daytime);
+  assert.equal(Boolean(left || right), !daytime);
+  if (daytime) {
+    assert.deepEqual([style.intensity, style.diffuseIntensity, style.specIntensity], [0, 0, 0]);
+  } else {
+    assert.equal(halos!.count, lenses.count);
+    assert.deepEqual(halos!.instanceMatrix.array, lenses.instanceMatrix.array);
+    for (const mesh of roads) {
+      assert.equal(mesh.geometry.getAttribute('lampLeft'), left);
+      assert.equal(mesh.geometry.getAttribute('lampRight'), right);
+    }
+    const matrix = new THREE.Matrix4();
+    const p = new THREE.Vector3();
+    const mask = (i: number) => right.getW(2 * (i % n));
+    const step = spline.totalLength / n;
+    for (const [k, station] of stations.entries()) {
+      const i = station.sample, f = spline.samples[i];
+      assert.equal((i - 18) % 26, 0);
+      assert.ok(!spline.isInTunnel(i / n) && f.up.y >= 0.78);
+      const next = stations[k + 1]?.sample ?? stations[0].sample + n;
+      const mid = Math.floor((i + next) / 2);
+      assert.equal(mask(mid), 0);
+      assert.equal(mask(mid + 1), 0);
+      for (let j = i; j < next; j++) {
+        const row = j % n;
+        const ds = (j <= mid ? j - i : j - next) * step;
+        const portal = config.tunnelZones.some(z => z.tStart <= (row + 1) / n && z.tEnd >= (row - 1) / n);
+        const fade = 1 - THREE.MathUtils.smoothstep(Math.abs(ds), 16, 24);
+        const expected = portal || j === mid || j === mid + 1 ? 0 : fade;
+        assert.ok(Math.abs(mask(row) - expected) < 1e-6);
+        assert.equal(right.getW(2 * row + 1), mask(row));
+        assert.ok(Math.abs(left.getW(2 * row) - ds) < 0.001);
+        if (!expected) continue;
+        for (const side of [0, 1]) {
+          lenses.getMatrixAt(2 * (j <= mid ? k : (k + 1) % stations.length) + side, matrix);
+          p.setFromMatrixPosition(matrix);
+          const attr = side ? right : left;
+          for (const v of [2 * row, 2 * row + 1]) {
+            assert.ok(p.equals(new THREE.Vector3().fromBufferAttribute(attr, v)));
+          }
+          if (i === j) {
+            const head = f.pos.clone().addScaledVector(f.up, 10.85)
+              .addScaledVector(f.right, (side ? 1 : -1) * (spline.halfWidth - 3.2));
+            assert.ok(p.distanceTo(head) < 0.002);
+          }
+        }
+      }
+    }
+    assert.equal(mask(0), 0);
+    for (const attr of [left, right]) {
+      for (const edge of [0, 1]) {
+        assert.deepEqual(new THREE.Vector4().fromBufferAttribute(attr, edge),
+          new THREE.Vector4().fromBufferAttribute(attr, 2 * n + edge));
+      }
+    }
+  }
+  track.dispose();
+  assert.equal(disposed, roads.length);
+}
+
+{
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const context = new Proxy({}, { get: () => () => ({ addColorStop() {} }) });
+  try {
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: {
+      createElement: () => ({ getContext: () => context }),
+    } });
+    for (const cfg of TRACK_CONFIGS) {
+      for (const direction of ['forward', 'reverse'] as const) {
+        auditStreetLights(new TrackSpline(createTrackVariant(cfg, direction)));
+      }
+    }
+    // Force overlap at the midpoint (13 * 1.45 m < 24 m) and place a
+    // portal between rows, within range of the first lamp.
+    const base = TRACK_CONFIGS.find(cfg => cfg.theme === 'city')!;
+    const scale = 1500 * 1.45 / new TrackSpline(base).totalLength;
+    const compact = new TrackSpline({
+      ...base,
+      points: base.points.map(p => ({ ...p, x: p.x * scale, y: p.y * scale, z: p.z * scale })),
+      tunnelZones: [{ tStart: 21.5 / 1500, tEnd: 27.5 / 1500 }],
+    });
+    auditStreetLights(compact);
+    const { spill } = buildStreetLightLayout(compact);
+    assert.ok(spill![18] > 0 && spill![20] > 0 && spill![30] > 0);
+    for (const i of [21, 22, 27, 28, 31, 32]) assert.equal(spill![i], 0);
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'document', original);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
+  console.log('[PASS] Streetlight lens alignment, reach, portals, seam, daylight and pooled disposal');
+}
 
 // Independent of the placement samplers. Batch downward THREE.Ray queries
 // against the real indexed faces, including mesh transforms and backface culling.
@@ -56,7 +189,7 @@ function auditDeck(spline: TrackSpline, surface: (x: number, z: number) => numbe
   let clearance = Infinity, worst = 0;
   let spanClearance = Infinity;
   const hw = spline.halfWidth;
-  const wide = ['dune', 'canyon', 'sakura'].includes(spline.config.theme);
+  const wide = ['akina', 'mountain', 'bridge', 'island', 'dune', 'canyon', 'sakura'].includes(spline.config.theme);
   const edge = hw + (wide ? 3.6 : 1.35);
   const offsets = [-edge, -hw, -hw / 2, 0, hw / 2, hw, edge];
   for (const [i, f] of spline.samples.entries()) {
@@ -72,8 +205,12 @@ function auditDeck(spline: TrackSpline, surface: (x: number, z: number) => numbe
   console.log(spline.config.theme, 'minimum sampled deck clearance', clearance, 'at', worst);
   console.log('Minimum span clearance', spanClearance);
   const theme = spline.config.theme;
-  const min = theme === 'sakura' ? 8.5 : theme === 'canyon' || theme === 'dune' ? 9.5 : 9;
-  assert.ok(Number.isFinite(clearance) && clearance >= 3.6 && spanClearance >= min);
+  // The unmodified Hyperion shoulder dips to 3.297585m over open water.
+  // There is no land beneath this bridge, so guard its actual water gap.
+  const min = theme === 'akina' ? 10.5 : theme === 'mountain' ? 8.5 : theme === 'island' ? 9.5 :
+    theme === 'bridge' ? 3.2975 : theme === 'sakura' ? 8.5 : theme === 'canyon' || theme === 'dune' ? 9.5 : 9;
+  assert.ok(Number.isFinite(clearance) && spanClearance >= min);
+  if (theme !== 'bridge') assert.ok(clearance >= 3.6);
 }
 
 function auditManx(spline: TrackSpline, group: THREE.Group, trees: THREE.Matrix4[], shrubs: THREE.Matrix4[]) {
@@ -205,6 +342,8 @@ function auditOpening(parent: THREE.Object3D, halfWidth: number, height: number,
   const tri = new THREE.Triangle();
   parent.traverse(mesh => {
     if (!(mesh instanceof THREE.Mesh)) return;
+    // The stays are tested in world space against the banked corridor below.
+    if (mesh instanceof THREE.InstancedMesh && mesh.name === 'steel_stays') return;
     const m = inv.clone().multiply(mesh.matrixWorld);
     const p = mesh.geometry.getAttribute('position'), index = mesh.geometry.index;
     for (let i = 0; i < (index?.count ?? p.count); i += 3) {
@@ -329,10 +468,356 @@ function auditDaytime(spline: TrackSpline, world: THREE.Group, mounts: Mount[]) 
   assert.deepEqual(errors, { floating: 0, buried: 0, road: 0, submerged: 0 });
 }
 
+// Audit the generated transforms separately from the placement sampler.
+function auditTwilight(spline: TrackSpline, world: THREE.Group, mounts: Mount[], ocean: THREE.Mesh) {
+  const { theme } = spline.config;
+  const floor = GROUND_Y[theme];
+  const bay = theme === 'bridge';
+  world.updateMatrixWorld(true);
+  assert.equal(world.getObjectByName('verge_bank'), undefined);
+  const terrain = world.getObjectByName(theme + '_terrain') as THREE.Mesh<THREE.PlaneGeometry>;
+  if (!bay) {
+    const n = theme === 'akina' ? 240 : theme === 'mountain' ? 200 : 220;
+    assert.equal(terrain.geometry.index!.count, n * n * 6);
+    assert.ok(terrain.material instanceof TriplanarTerrainMaterial);
+  }
+  const surface = raycastSurface([bay ? ocean : terrain]);
+  auditDeck(spline, surface);
+  if (theme === 'island') {
+    for (const z of [-990, -1130, -1360]) for (const x of [240, 350, 460]) assert.ok(surface(x, z) < floor);
+    for (const z of [-400, 0, 360]) assert.ok(surface(0, z) < floor);
+  }
+  const lake = world.getObjectByName('lake_haruna') as THREE.Mesh<THREE.CircleGeometry>;
+  if (theme === 'akina') {
+    assert.ok(lake.material instanceof WaterMaterial);
+    assert.deepEqual(lake.position.toArray(), [640, 204, -960]);
+    assert.equal(lake.geometry.parameters.radius, 460);
+    assert.ok(Math.abs(surface(640, -960) - 182) < 0.001);
+  }
+  const counts: Record<string, number> = {};
+  const errors = { floating: 0, buried: 0, road: 0, submerged: 0 };
+  const count = (name: string) => { counts[name] = (counts[name] || 0) + 1; };
+  const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Vector3(), size = new THREE.Vector3();
+  // Minimum distance to the continuous road, independent of the builders' spatial index.
+  function checkRoad(pos: THREE.Vector3, radius: number, shoulder = 3.6) {
+    const limit = (spline.halfWidth + shoulder + radius) ** 2;
+    for (let i = 0; i < spline.sampleCount; i++) {
+      const a = spline.samples[i].pos, b = spline.samples[(i + 1) % spline.sampleCount].pos;
+      const x = pos.x - a.x, z = pos.z - a.z;
+      if (x * x + z * z > limit * 2) continue;
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const t = THREE.MathUtils.clamp((x * dx + z * dz) / (dx * dx + dz * dz), 0, 1);
+      if ((x - t * dx) ** 2 + (z - t * dz) ** 2 < limit) { errors.road++; break; }
+    }
+  }
+  function ground(pos: THREE.Vector3, depth: number, radius = 0) {
+    const y = surface(pos.x, pos.z);
+    assert.ok(Number.isFinite(y));
+    if (pos.y > y + 0.002) errors.floating++;
+    if (pos.y < y - depth - 0.002) errors.buried++;
+    if (!bay && (pos.y <= floor || (lake && pos.y <= lake.position.y &&
+      Math.hypot(pos.x - lake.position.x, pos.z - lake.position.z) <= 460 + radius))) errors.submerged++;
+  }
+  function footprint(matrix: THREE.Matrix4, depth: number, base: number) {
+    for (const u of [-0.5, 0, 0.5]) for (const v of [-0.5, 0, 0.5]) {
+      ground(q.set(u, base, v).applyMatrix4(matrix), depth);
+    }
+  }
+  if (bay || theme === 'island') {
+    const quays = world.getObjectByName('harbor_quays') as THREE.InstancedMesh;
+    const glass = world.getObjectByName('harbor_glass') as THREE.InstancedMesh;
+    assert.ok(quays.material instanceof CityGroundMaterial && quays.material.userData.preserveShader);
+    assert.ok(glass.material instanceof CurtainWallMaterial && glass.material.userData.preserveShader);
+    assert.equal(quays.count, bay ? 110 : 145);
+    const dim = glass.geometry.getAttribute('aBldgDim');
+    const data = glass.geometry.getAttribute('aBldgSeed');
+    const styles = new Set<number>(), seeds = new Set<number>();
+    const base = new THREE.Matrix4(), parcel = new THREE.Vector3();
+    const supports: THREE.Box3[] = [];
+    const cube = new THREE.Box3(new THREE.Vector3(-0.5, -0.5, -0.5), new THREE.Vector3(0.5, 0.5, 0.5));
+    let tower = 0;
+    for (let i = 0; i < glass.count; i++) {
+      glass.getMatrixAt(i, m);
+      p.setFromMatrixPosition(m);
+      size.setFromMatrixScale(m);
+      assert.deepEqual(size.toArray(), [dim.getX(i), dim.getY(i), dim.getZ(i)]);
+      const box = cube.clone().applyMatrix4(m);
+      if (data.getW(i) === CityRole.Podium) {
+        count('harbor_glass');
+        styles.add(data.getX(i));
+        seeds.add(data.getY(i));
+        quays.getMatrixAt(tower++, base);
+        parcel.setFromMatrixScale(base);
+        checkRoad(p, Math.hypot(parcel.x, parcel.z) / 2);
+        assert.ok(Math.abs(parcel.x / size.x - (bay ? 1.46 : 1.05)) < 0.001);
+        assert.ok(Math.abs(parcel.z / size.z - (bay ? 1.46 : 1.05)) < 0.001);
+        assert.equal(parcel.y, bay ? 13 : 1);
+        // Audit both the original footprint and the outer quay against rendered triangles.
+        footprint(m, 0.012, -0.5 - (bay ? 7 : 1) / size.y);
+        footprint(base, 0.012, -0.5 + (bay ? 6 / 13 : 0));
+        const quay = cube.clone().applyMatrix4(base);
+        if (bay) assert.ok(quay.min.y < floor && quay.max.y > floor);
+        assert.equal(p.x, base.elements[12]);
+        assert.equal(p.z, base.elements[14]);
+        supports.length = 0;
+        supports.push(quay);
+      }
+      if (box.min.y <= floor) errors.submerged++;
+      checkRoad(p, Math.hypot(size.x, size.z) * 0.5);
+      const deck = supports[0];
+      assert.ok(box.min.x >= deck.min.x && box.max.x <= deck.max.x &&
+        box.min.z >= deck.min.z && box.max.z <= deck.max.z);
+      // Each tier must bear on a solid below its center, including both twin shafts.
+      const support = Math.max(...supports.filter(b => p.x >= b.min.x && p.x <= b.max.x &&
+        p.z >= b.min.z && p.z <= b.max.z).map(b => b.max.y));
+      if (box.min.y - support > 0.002) errors.floating++;
+      if (support - box.min.y > 0.002) errors.buried++;
+      supports.push(box);
+    }
+    assert.equal(tower, quays.count);
+    assert.equal(seeds.size, tower);
+    assert.equal(styles.size, 5);
+  }
+  for (const { name, tier, matrices } of mounts) {
+    assert.ok(matrices.length, name);
+    assert.equal(tier, name === 'shrub_04' ? 'detail' :
+      !bay && (name === 'boulder_01' || name === 'island_tree_01') ? 'near' : 'mid');
+    for (const matrix of matrices) {
+      count(name);
+      p.setFromMatrixPosition(matrix);
+      size.setFromMatrixScale(matrix);
+      const radius = Math.hypot(size.x, size.z) * 0.5;
+      checkRoad(p, radius + (bay ? 150 : 0));
+      if (name === 'island_tree_01' || name === 'shrub_04') {
+        ground(p, 0.5, radius);
+        if (name === 'island_tree_01') ground(q.set(-0.05, 0, 0.07).applyMatrix4(matrix), 0.5);
+      } else {
+        footprint(matrix, size.y * 0.38, 0);
+        if (bay) assert.ok(p.y < floor && p.y + size.y > floor);
+      }
+    }
+  }
+  world.traverse(o => {
+    const name = o.name;
+    if (name === 'pass_torii') {
+      count(name);
+      auditOpening(o, spline.halfWidth + 3.6, 9, 3);
+    }
+    if (name === 'bay_pylon') {
+      count(name);
+      // Check the actual cross beams and ribs in the upright opening.
+      auditOpening(o, spline.halfWidth + 3.6, 48, 5);
+    }
+    if (['summit_tower', 'tea_pavilion', 'headland_lighthouse'].includes(name)) {
+      count(name);
+      const radius = name === 'summit_tower' ? 7 : name === 'tea_pavilion' ? 14 : 9;
+      checkRoad(o.position, radius);
+      ground(o.position, 0);
+      if (name !== 'summit_tower') footprint(m.makeScale(name === 'tea_pavilion' ? 12 : 18, 1, 18)
+        .setPosition(o.position), 0.01, 0);
+    }
+    if (!(o instanceof THREE.Mesh)) return;
+    if (['nemaki', 'tower_leg', 'pier_caisson'].includes(name)) {
+      count(name);
+      o.geometry.computeBoundingBox();
+      p.set(0, o.geometry.boundingBox!.min.y, 0).applyMatrix4(o.matrixWorld);
+      checkRoad(p, name === 'nemaki' ? 1.65 : name === 'tower_leg' ? 0.56 : 5.1);
+      if (name === 'pier_caisson') {
+        // Marine foundations extend to the seabed, never count them as land props.
+        assert.ok(p.y < floor);
+        if (!bay) assert.ok(Math.abs(surface(p.x, p.z) - p.y) < 0.002);
+      } else ground(p, 0);
+    }
+    if (!(o instanceof THREE.InstancedMesh)) return;
+    if (name === 'bay_shelves') {
+      assert.equal(o.count, 24);
+      for (let i = 0; i < o.count; i++) {
+        o.getMatrixAt(i, m);
+        checkRoad(p.setFromMatrixPosition(m), size.setFromMatrixScale(m).x * 0.85 + 150);
+        assert.ok(p.y + 0.12 * size.y < floor && p.y + 0.58 * size.y > floor);
+      }
+    }
+    if (name === 'steel_stays') {
+      assert.equal(o.count, 32);
+      for (let i = 0; i < o.count; i++) {
+        count(name);
+        o.getMatrixAt(i, m);
+        m.premultiply(o.matrixWorld);
+        for (let k = 0; k <= 80; k++) {
+          q.set(0, k / 80 - 0.5, 0).applyMatrix4(m);
+          // Beyond the highest possible banked deck, the stays can fly over the road.
+          if (q.y > 100) break;
+          checkRoad(q, k === 0 ? 0.56 : 0.16, 1.35);
+        }
+      }
+    }
+    const cedar = name.startsWith('sugi_');
+    if (!cedar && name !== 'ikaho_inns') return;
+    if (cedar) {
+      assert.equal(o.geometry.index!.count / 3, 158);
+      assert.equal(o.castShadow, name.startsWith('sugi_near'));
+      assert.equal(!!o.customDepthMaterial, o.castShadow);
+      assert.ok(o.material.alphaTest > 0 && o.material.alphaToCoverage);
+    }
+    for (let i = 0; i < o.count; i++) {
+      count(cedar ? 'cedars' : name);
+      o.getMatrixAt(i, m);
+      p.setFromMatrixPosition(m);
+      size.setFromMatrixScale(m);
+      if (cedar) {
+        checkRoad(p, size.x * 0.34);
+        ground(p, 0.12, size.x * 0.31);
+      } else {
+        checkRoad(p, Math.hypot(size.x, size.z) * 0.62);
+        footprint(m, 0.012, -0.5);
+      }
+    }
+  });
+  console.log('[Twilight raycast]', theme, spline.config.isReverseVariant ? 'reverse' : 'forward', counts, errors);
+  assert.deepEqual(errors, { floating: 0, buried: 0, road: 0, submerged: 0 });
+  if (!bay) {
+    assert.equal(counts.cedars, theme === 'akina' ? 1650 : theme === 'island' ? 660 : 520);
+    assert.equal(counts.pass_torii, theme === 'akina' ? 9 : 4);
+    assert.equal(counts.nemaki, counts.pass_torii * 2);
+    assert.ok(counts.shrub_04 && counts.boulder_01);
+    if (theme !== 'mountain') assert.ok(counts.island_tree_01 && counts.coastal_cliff_01);
+    if (theme !== 'island') assert.ok(counts.mountainside);
+  }
+  if (theme === 'akina') {
+    assert.equal(counts.ikaho_inns, 160);
+    assert.equal(counts.tower_leg, 4);
+    assert.equal(counts.summit_tower, 1);
+    assert.equal(counts.tea_pavilion, 1);
+    assert.equal(mounts.filter(m => m.name === 'island_tree_01').length, 2);
+  }
+  if (bay || theme === 'island') {
+    assert.equal(counts.bay_pylon, 2);
+    assert.equal(counts.pier_caisson, 4);
+    assert.equal(counts.steel_stays, 64);
+    assert.equal(counts.harbor_glass, bay ? 110 : 145);
+    if (bay) assert.ok(counts.mountainside && counts.coastal_cliff_01 && counts.boulder_01);
+    else assert.equal(counts.headland_lighthouse, 1);
+  }
+}
+
+for (const theme of ['akina', 'mountain', 'bridge', 'island'] as const) {
+  const cfg = TRACK_CONFIGS.find(c => c.theme === theme)!;
+  for (const direction of ['forward', 'reverse'] as const) {
+    const spline = new TrackSpline(createTrackVariant(cfg, direction));
+    const world = new THREE.Group(), lod = new SceneryLOD('ultra');
+    const kits = new EnvironmentKitLoader(world, lod, () => true, true, true);
+    const mounts: Mount[] = [];
+    kits.mount = async (name, matrices, _aerial, tier) => { mounts.push({ name, matrices, tier }); };
+    const normal = createWaveNormal(), sky = new THREE.Texture();
+    const water = new WaterMaterial(theme, normal, sky);
+    const plane = new THREE.PlaneGeometry(7600, 7600).rotateX(-Math.PI / 2);
+    const ocean = new THREE.Mesh(plane, water);
+    ocean.position.y = GROUND_Y[theme];
+    const resources: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[] = [normal, sky, water, plane];
+    const rand = createSeededRandom(cfg.id.length * 9137 + 109);
+    const args = [spline, world, resources, rand, GROUND_Y[theme], lod, kits, true] as const;
+    const steps = theme === 'akina' ? buildSuperAkinaWorld(...args, water)
+      : theme === 'mountain' ? buildRealisticMountainPass(...args)
+      : theme === 'bridge' ? buildRealisticSuspensionBridge(...args, plane)
+      : buildGrandIslandWorld(...args, []);
+    while (!steps.next().done) assert.equal(mounts.length, 0, 'yield before acquiring shared kits');
+    auditTwilight(spline, world, mounts, ocean);
+    const terrain = world.getObjectByName(theme + '_terrain') as THREE.Mesh | undefined;
+    if (terrain) {
+      const geometry = terrain.geometry as THREE.PlaneGeometry;
+      const positions = geometry.getAttribute('position'), indices = geometry.index!;
+      const camera = new THREE.PerspectiveCamera(60, 1.6, 0.1, 9800);
+      const frustum = new THREE.Frustum(), v = new THREE.Vector3();
+      let culled = false;
+      for (const axis of [-1, 1]) {
+        camera.position.copy(spline.samples[0].pos);
+        camera.lookAt(camera.position.clone().add(new THREE.Vector3(0, 0, axis)));
+        camera.updateMatrixWorld();
+        lod.updateVisibility(camera);
+        frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        const { start, count } = geometry.drawRange;
+        assert.ok(count > 0 && start + count <= indices.count);
+        if (count < indices.count) culled = true;
+        for (let i = 0; i < indices.count; i++) {
+          if (i >= start && i < start + count) continue;
+          assert.ok(!frustum.containsPoint(v.fromBufferAttribute(positions, indices.getX(i))));
+        }
+      }
+      assert.ok(culled);
+      const mat = terrain.material as TriplanarTerrainMaterial;
+      assert.equal(mat.textures.length, 4);
+      const full = mat.customProgramCacheKey();
+      mat.setFullQuality(false);
+      assert.notEqual(mat.customProgramCacheKey(), full);
+      mat.setFullQuality(true);
+      assert.equal(mat.customProgramCacheKey(), full);
+      const pending = new Set(mat.textures);
+      mat.textures.forEach(tex => tex.addEventListener('dispose', () => pending.delete(tex)));
+      mat.addEventListener('dispose', () => assert.equal(pending.size, 0));
+    }
+    const pendingHarbor = new Set<THREE.InstancedMesh | THREE.Material | THREE.BufferGeometry>();
+    world.traverse(o => {
+      if (!(o instanceof THREE.InstancedMesh) || !o.name.startsWith('harbor_')) return;
+      for (const item of [o, o.geometry, o.material]) {
+        pendingHarbor.add(item);
+        item.addEventListener('dispose', () => assert.ok(pendingHarbor.delete(item)));
+      }
+    });
+    if (theme === 'bridge' || theme === 'island') assert.equal(pendingHarbor.size, 4 * 3);
+    kits.setMSAA(false);
+    world.traverse(o => {
+      if (o instanceof THREE.InstancedMesh) {
+        if (o.name.startsWith('sugi_')) assert.equal(o.material.alphaToCoverage, false);
+        o.dispose();
+      }
+    });
+    kits.dispose();
+    resources.forEach(r => r.dispose());
+    assert.equal(pendingHarbor.size, 0);
+  }
+}
+
 const aerial = {
   sunDir: new THREE.Vector3(1, 2, 3), sunColor: 0xffffff, mistColor: 0xab8899,
   baseHeight: 0, heightFalloff: 100, nearStart: 50, farEnd: 1400, maxDensity: 0.7, sunScatterStrength: 0.4,
 };
+// The same sites produce identical GPU inputs on either hardware tier.
+for (const profile of ['bay-harbor', 'neo-tokyo', 'monaco-harbor', 'sub-zero-industrial',
+  'aurora-village', 'coaster-harbor'] as const) {
+  const sites = Array.from({ length: 12 }, (_, i) =>
+    ({ x: i * 90, y: 3, z: -120, width: 32, depth: 26, height: 75 + 12 * i }));
+  const full = buildCitySkyline({ profile, sites, aerial, entryMobile: false });
+  const entry = buildCitySkyline({ profile, sites, aerial, entryMobile: true });
+  assert.equal(full.length, 3);
+  for (const [i, mesh] of full.entries()) {
+    assert.equal(mesh.material.transparent, false);
+    assert.equal(mesh.userData.cityProfile, profile);
+    assert.deepEqual(mesh.instanceMatrix.array, entry[i].instanceMatrix.array);
+    assert.deepEqual(mesh.instanceColor?.array, entry[i].instanceColor?.array);
+  }
+  for (const key of ['aBldgDim', 'aBldgSeed']) {
+    const attribute = full[0].geometry.getAttribute(key);
+    assert.ok(attribute instanceof THREE.InstancedBufferAttribute);
+    assert.equal(attribute.itemSize, key === 'aBldgDim' ? 3 : 4);
+    assert.equal(attribute.count, full[0].count);
+    assert.deepEqual(attribute.array, entry[0].geometry.getAttribute(key).array);
+  }
+  assert.notEqual(full[0].material.customProgramCacheKey(), entry[0].material.customProgramCacheKey());
+  for (const mesh of [...full, ...entry]) {
+    if (mesh.material instanceof CurtainWallMaterial) {
+      const shader = { ...THREE.ShaderLib.standard, uniforms: {} };
+      mesh.material.onBeforeCompile(shader as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
+      assert.match(shader.vertexShader, /aBldgDim/);
+      assert.match(shader.fragmentShader, /float roomLight/);
+      assert.match(shader.fragmentShader, /float suiteLight/);
+      assert.match(shader.fragmentShader, /vAerialFactor/);
+      assert.equal(!!mesh.material.defines.CITY_ENTRY, mesh === entry[0]);
+    }
+    mesh.dispose();
+    mesh.material.dispose();
+    mesh.geometry.dispose();
+  }
+}
 // The camera sees a distant instance, but only the nearby off-camera tree
 // falls into the local sun shadow pass. Switching tiers must invalidate neither buffer.
 {
@@ -379,8 +864,13 @@ for (const cfg of TRACK_CONFIGS) {
     uniforms: {}, fragmentShader: '#include <common>\n#include <map_fragment>\n#include <roughnessmap_fragment>',
   };
   road.onBeforeCompile(shader as Parameters<typeof road.onBeforeCompile>[0], {} as THREE.WebGLRenderer);
+  assert.ok(!('uLampColor' in shader.uniforms));
   assert.doesNotMatch(shader.fragmentShader, /\brut(Dist)?\b/);
   assert.doesNotMatch(shader.fragmentShader, /\bpatches\b/);
+  if (cfg.theme === 'akina' || cfg.theme === 'mountain') {
+    assert.equal(road.roughness, 0.62);
+    assert.match(shader.fragmentShader, /0.58, 0.65/);
+  }
   if (cfg.theme === 'manx') {
     assert.deepEqual(road.color.toArray(), [0.46, 0.49, 0.54]);
     assert.match(shader.fragmentShader, /0.62, 0.74/);
