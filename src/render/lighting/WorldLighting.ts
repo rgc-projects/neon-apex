@@ -74,19 +74,22 @@ const profiles: Record<TrackTheme, TrackLightingProfile> = {
     rimColor: 0x9bc0ee, rimIntensity: 0.7, exposure: 1.25, envIntensity: 1.0,
   },
   canyon: {
-    sunDir: new THREE.Vector3(210, 260, -140).normalize(), sunColor: 0xfff0cc, sunIntensity: 2.52,
-    skyColor: 0x9bd2ff, groundColor: 0xb86436, hemiIntensity: 1.66,
-    rimColor: 0xa8d4ff, rimIntensity: 0.68, exposure: 1.05, envIntensity: 1.0,
+    sunDir: new THREE.Vector3(0.59077, 0.68285, 0.42978).normalize(), sunColor: 0xfff0cc, sunIntensity: 2.18,
+    skyColor: 0x9bd2ff, groundColor: 0xb86436, hemiIntensity: 0.56,
+    rimColor: 0xa8d4ff, rimIntensity: 0.24, exposure: 1.04, envIntensity: 0.40,
+    hdriPath: envPath('canyon.hdr'), skyPath: envPath('canyon-sky.webp'),
   },
   dune: {
-    sunDir: new THREE.Vector3(220, 275, -160).normalize(), sunColor: 0xfff4d4, sunIntensity: 2.56,
-    skyColor: 0x9ad8ff, groundColor: 0xc99346, hemiIntensity: 1.68,
-    rimColor: 0x7dd3fc, rimIntensity: 0.72, exposure: 1.05, envIntensity: 1.0,
+    sunDir: new THREE.Vector3(0.61070, 0.65549, 0.44427).normalize(), sunColor: 0xfff4d4, sunIntensity: 2.04,
+    skyColor: 0x9ad8ff, groundColor: 0xc99346, hemiIntensity: 0.52,
+    rimColor: 0x7dd3fc, rimIntensity: 0.22, exposure: 1.03, envIntensity: 0.40,
+    hdriPath: envPath('dune.hdr'), skyPath: envPath('dune-sky.webp'),
   },
   sakura: {
-    sunDir: new THREE.Vector3(190, 265, -180).normalize(), sunColor: 0xfff7e6, sunIntensity: 2.48,
-    skyColor: 0xa8dcff, groundColor: 0x6e9478, hemiIntensity: 1.7,
-    rimColor: 0xfbcfe8, rimIntensity: 0.76, exposure: 1.05, envIntensity: 1.0,
+    sunDir: new THREE.Vector3(0.59077, 0.68285, 0.42978).normalize(), sunColor: 0xfff7e6, sunIntensity: 2.22,
+    skyColor: 0xa8dcff, groundColor: 0x6e9478, hemiIntensity: 0.62,
+    rimColor: 0xfbcfe8, rimIntensity: 0.28, exposure: 1.05, envIntensity: 0.45,
+    hdriPath: envPath('sakura.hdr'), skyPath: envPath('sakura-sky.webp'),
   },
   city: {
     sunDir: new THREE.Vector3(140, 185, 120).normalize(), sunColor: 0xffe0bc, sunIntensity: 2.05,
@@ -103,7 +106,61 @@ export function isDaytimeTrack(theme: TrackTheme): boolean {
   return theme === 'manx' || theme === 'nujiang' || theme === 'canyon' || theme === 'dune' || theme === 'sakura';
 }
 
-/** Probe lifetime follows the GL context. Currently only two profiles use HDRIs. */
+const IBL_KNEE = 16;
+const IBL_MAX = 32;
+const IBL_SPAN = IBL_MAX - IBL_KNEE;
+const IBL_KNEE_HALF = THREE.DataUtils.toHalfFloat(IBL_KNEE);
+
+/**
+ * Soft-compresses extreme sun-disc radiance spikes (65,000–110,000+ in Pure Sky HDRIs)
+ * before PMREM integration. Preserve corona radiance and chromaticity while
+ * leaving the direct solar highlight to the directional light.
+ */
+export function clampIblRadiance(texture: THREE.DataTexture): void {
+  const raw: unknown = texture.image?.data;
+  const isHalf = texture.type === THREE.HalfFloatType && raw instanceof Uint16Array;
+  const isFloat = texture.type === THREE.FloatType && raw instanceof Float32Array;
+  if (!isHalf && !isFloat) return;
+  const halfData = isHalf ? (raw as Uint16Array) : null;
+  const floatData = isFloat ? (raw as Float32Array) : null;
+  const len = halfData ? halfData.length : floatData!.length;
+
+  for (let i = 0; i < len; i += 4) {
+    if (halfData) {
+      const hr = halfData[i], hg = halfData[i + 1], hb = halfData[i + 2];
+      // Nonnegative binary16 values sort in unsigned bit order.
+      if (hr < IBL_KNEE_HALF && hg < IBL_KNEE_HALF && hb < IBL_KNEE_HALF) continue;
+    }
+    let r = halfData ? THREE.DataUtils.fromHalfFloat(halfData[i]) : floatData![i];
+    let g = halfData ? THREE.DataUtils.fromHalfFloat(halfData[i + 1]) : floatData![i + 1];
+    let b = halfData ? THREE.DataUtils.fromHalfFloat(halfData[i + 2]) : floatData![i + 2];
+
+    if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) {
+      r = Number.isFinite(r) ? Math.min(Math.max(r, 0), IBL_MAX) : IBL_MAX;
+      g = Number.isFinite(g) ? Math.min(Math.max(g, 0), IBL_MAX) : IBL_MAX;
+      b = Number.isFinite(b) ? Math.min(Math.max(b, 0), IBL_MAX) : IBL_MAX;
+    } else {
+      const peak = Math.max(r, g, b);
+      if (peak <= IBL_KNEE) continue;
+      const excess = peak - IBL_KNEE;
+      const scale = (IBL_KNEE + IBL_SPAN * (excess / (excess + IBL_SPAN))) / peak;
+      r *= scale;
+      g *= scale;
+      b *= scale;
+    }
+    if (halfData) {
+      halfData[i] = THREE.DataUtils.toHalfFloat(r);
+      halfData[i + 1] = THREE.DataUtils.toHalfFloat(g);
+      halfData[i + 2] = THREE.DataUtils.toHalfFloat(b);
+    } else {
+      floatData![i] = r;
+      floatData![i + 1] = g;
+      floatData![i + 2] = b;
+    }
+  }
+}
+
+/** Probe lifetime follows the GL context. */
 export class WorldLighting {
   readonly hemisphere = new THREE.HemisphereLight();
   readonly sun = new THREE.DirectionalLight();
@@ -167,6 +224,7 @@ export class WorldLighting {
       }
       source = await new RGBELoader().loadAsync(path);
       if (generation !== this.generation) return;
+      clampIblRadiance(source);
       const target = this.generator.fromEquirectangular(source);
       this.probes.set(path, target);
       // A new track or a studio backdrop may have taken over during decoding.

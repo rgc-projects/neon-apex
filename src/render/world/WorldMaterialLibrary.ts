@@ -7,6 +7,10 @@ export type WorldTextureId =
   | 'nujiang-rock-norm'
   | 'manx-terrain'
   | 'manx-terrain-norm'
+  | 'canyon-rock'
+  | 'canyon-rock-norm'
+  | 'dune-sand'
+  | 'dune-sand-norm'
   | 'shared-trim'
   | 'shared-trim-norm';
 
@@ -23,6 +27,10 @@ const WORLD_TEXTURES: Record<WorldTextureId, WorldTextureSpec> = {
   'nujiang-rock-norm': { path: './world/nujiang-rock-norm.webp', srgb: false, wrapRepeat: true },
   'manx-terrain': { path: './world/manx-terrain.webp', srgb: true, wrapRepeat: true },
   'manx-terrain-norm': { path: './world/manx-terrain-norm.webp', srgb: false, wrapRepeat: true },
+  'canyon-rock': { path: './world/canyon-rock.webp', srgb: true, wrapRepeat: true },
+  'canyon-rock-norm': { path: './world/canyon-rock-norm.webp', srgb: false, wrapRepeat: true },
+  'dune-sand': { path: './world/dune-sand.webp', srgb: true, wrapRepeat: true },
+  'dune-sand-norm': { path: './world/dune-sand-norm.webp', srgb: false, wrapRepeat: true },
   'shared-trim': { path: './world/shared-trim.webp', srgb: true, wrapRepeat: true },
   'shared-trim-norm': { path: './world/shared-trim-norm.webp', srgb: false, wrapRepeat: true },
 };

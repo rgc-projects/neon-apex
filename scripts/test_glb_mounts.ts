@@ -272,6 +272,14 @@ try {
             if (kitId === 'gt-wide') { lip = Math.min(lip, kitY); strip = Math.min(strip, stripY); }
             wheels.children.forEach((pivot, i) => {
               const [spin, brakes] = pivot.children[0].children;
+              if (spec.modelFile === 'phantom-p1.glb') {
+                // Include hidden stock faces when a custom rim is fitted.
+                let carbonMeshes = 0;
+                spin.traverse(node => {
+                  if (node instanceof THREE.Mesh && node.material === materials.carbon) carbonMeshes++;
+                });
+                assert.equal(carbonMeshes, 0, 'PHANTOM-X rotating factory caliper on wheel ' + i + ' (' + rim + ')');
+              }
               const custom = meshes(spin.getObjectByName('custom_rim_slot')!);
               assert.equal(custom.length, rim === 'stock' ? 0 : 1);
               assert.ok(originalFaces[i].length && originalFaces[i].every(m => m.visible === (rim === 'stock')));

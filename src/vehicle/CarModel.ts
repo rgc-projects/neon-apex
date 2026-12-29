@@ -532,6 +532,7 @@ export class CarModel {
         });
 
     this.paint.install(this.paintMat, this.chassis, spec.id);
+    this.paint.installTrim(this.secondaryPaintMat);
     // Dry-Weave Satin Motorsport Carbon Fiber
     this.carbonMat = new THREE.MeshStandardMaterial({
       color: 0x181b24,
@@ -1450,6 +1451,16 @@ export class CarModel {
         wheelNode.removeFromParent();
       } else {
         spinPivot.attach(wheelNode);
+        if (modelFile === 'phantom-p1.glb') {
+          // phantom-p1.glb bakes its dark-grey factory caliper/knuckle (mm_misc -> carbonMat)
+          // inside the wheel mesh. Strip it from spinPivot so it never orbits inside the spokes
+          // alongside the stationary procedural caliper.
+          const staleMisc: THREE.Object3D[] = [];
+          spinPivot.traverse((o) => {
+            if (o instanceof THREE.Mesh && o.material === this.carbonMat) staleMisc.push(o);
+          });
+          for (const m of staleMisc) m.removeFromParent();
+        }
         if (discGeo) {
           const disc = new THREE.Mesh(discGeo, this.brakeDiscMat);
           disc.position.set(side * 0.04, 0, 0);

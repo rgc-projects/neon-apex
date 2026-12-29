@@ -157,7 +157,36 @@ if (apexPattern == 9 && x>.68) {
 diffuseColor.rgb = base;
 `;
 
+// r170 adds geometryRoughness and a PMREM floor to both lobes in
+// lights_physical_fragment. Replace those results before light accumulation
+// so paint gets one variance filter and flat panels keep their authored gloss.
+const filteredPaint = /* glsl */ `
+#include <lights_physical_fragment>
+vec3 dndx = dFdx(nonPerturbedNormal);
+vec3 dndy = dFdy(nonPerturbedNormal);
+float variance = clamp(0.25 * (dot(dndx, dndx) + dot(dndy, dndy)), 0.0, 0.18);
+material.roughness = min(1.0, sqrt(roughnessFactor * roughnessFactor + variance));
+#ifdef USE_CLEARCOAT
+  float clearcoatRoughnessFactor = clearcoatRoughness;
+  #ifdef USE_CLEARCOAT_ROUGHNESSMAP
+    clearcoatRoughnessFactor *= texture2D(clearcoatRoughnessMap, vClearcoatRoughnessMapUv).g;
+  #endif
+  material.clearcoatRoughness = min(1.0, sqrt(clearcoatRoughnessFactor * clearcoatRoughnessFactor + variance));
+#endif
+`;
+
+function filterSpecular(fragment: string): string {
+  return fragment.replace('#include <lights_physical_fragment>', filteredPaint)
+    // Specular peaks on aligned flat mirrors can still exceed the FP16 scene buffer.
+    .replace('#include <opaque_fragment>', 'outgoingLight = min(outgoingLight, vec3(65000.0));\n#include <opaque_fragment>');
+}
+
 export class ChassisPaint {
+  installTrim(mat: THREE.MeshStandardMaterial): void {
+    mat.customProgramCacheKey = () => 'neon-apex-paint-trim-v1';
+    mat.onBeforeCompile = shader => { shader.fragmentShader = filterSpecular(shader.fragmentShader); };
+  }
+
   private readonly uniforms = {
     apexInverse: { value: new THREE.Matrix4() }, apexLength: { value: 1 },
     apexDoor: { value: new THREE.Vector3(-.13, .565, .235) },
@@ -171,7 +200,7 @@ export class ChassisPaint {
     if (carId === 'drift-k') u.apexDoor.value.set(-.23,.63,.245);
     if (carId === 'eclipse-evo') u.apexDoor.value.set(-.34,.62,.205);
     // Batched body, preserved GLB nodes and wing parts have different local origins.
-    mat.customProgramCacheKey = () => 'neon-apex-chassis-paint-v1';
+    mat.customProgramCacheKey = () => 'neon-apex-chassis-paint-v2';
     mat.onBeforeRender = () => { u.apexInverse.value.copy(chassis.matrixWorld).invert(); };
     mat.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, u);
@@ -180,7 +209,7 @@ export class ChassisPaint {
         ` + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
           vChassisPos = ((apexInverse * modelMatrix) * vec4(transformed,1.)).xyz;
           vLongAxis = mat3(viewMatrix) * vec3(apexInverse[0].z,apexInverse[1].z,apexInverse[2].z);`);
-      shader.fragmentShader = declarations + shader.fragmentShader.replace('#include <normal_fragment_maps>',
+      shader.fragmentShader = declarations + filterSpecular(shader.fragmentShader).replace('#include <normal_fragment_maps>',
         '#include <normal_fragment_maps>\n' + surface);
     };
   }

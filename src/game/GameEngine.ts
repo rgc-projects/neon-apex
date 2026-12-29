@@ -6,7 +6,7 @@ import type { VehicleMechanicalLoadout } from '../progression/VehicleMechanicalL
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { MipmapBloomPass } from '../render/post/MipmapBloomPass';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 
@@ -133,7 +133,7 @@ export class GameEngine {
   private readonly renderer: THREE.WebGLRenderer;
   private composer: EffectComposer | null = null;
   private renderTarget: THREE.WebGLRenderTarget | null = null;
-  private bloomPass: UnrealBloomPass | null = null;
+  private bloomPass: MipmapBloomPass | null = null;
   private smaaPass: SMAAPass | null = null;
   private useDirectRender = false;
   private lastPipelineKey = '';
@@ -1499,10 +1499,6 @@ export class GameEngine {
   }
 
   private disposePipeline(): void {
-    if (this.bloomPass) {
-      // Three.js r170 UnrealBloomPass.dispose() omits materialHighPassFilter
-      (this.bloomPass as UnrealBloomPass & { materialHighPassFilter?: THREE.Material }).materialHighPassFilter?.dispose();
-    }
     if (this.composer) {
       for (const pass of this.composer.passes) {
         const disposablePass = pass as { dispose?: () => void };
@@ -1616,6 +1612,8 @@ export class GameEngine {
       this.hud.updateFps(60, 16.6, false);
     }
 
+    // Composer supplies device pixels. Keep bloom at the selected fraction of CSS resolution.
+    const bloomScale = (g.bloom === 'soft' ? 0.5 : mobile ? 0.65 : 1.0) / dpr;
     const useDirect = g.antiAliasing === 'off' && g.bloom === 'off';
     const pipelineKey = `${useDirect ? 'direct' : 'comp'}:${g.antiAliasing}:${g.bloom}`;
 
@@ -1648,14 +1646,10 @@ export class GameEngine {
         this.composer.addPass(new RenderPass(this.scene, this.cameraController.camera));
 
         if (g.bloom !== 'off') {
-          const bloomScale = g.bloom === 'soft' ? 0.5 : mobile ? 0.65 : 1.0;
-          const bloomW = Math.max(1, Math.floor(w * bloomScale));
-          const bloomH = Math.max(1, Math.floor(h * bloomScale));
-          const radius = g.bloom === 'soft' ? 0.28 : 0.34;
-          this.bloomPass = new UnrealBloomPass(new THREE.Vector2(bloomW, bloomH), 0, radius, 1);
+          this.bloomPass = new MipmapBloomPass();
+          this.bloomPass.resolutionScale = bloomScale;
+          this.bloomPass.radius = g.bloom === 'soft' ? 0.28 : 0.34;
           this.composer.addPass(this.bloomPass);
-          // EffectComposer.addPass() calls pass.setSize(w*dpr, h*dpr); re-apply scaled bloom buffer!
-          this.bloomPass.setSize(bloomW, bloomH);
         }
 
         this.composer.addPass(new OutputPass());
@@ -1667,17 +1661,11 @@ export class GameEngine {
         this.sceneCompiled = false;
       }
     } else if (this.composer && sizeChanged) {
+      if (this.bloomPass) this.bloomPass.resolutionScale = bloomScale;
       if (dprChanged) {
         this.composer.setPixelRatio(dpr);
       }
       this.composer.setSize(w, h);
-      if (this.bloomPass) {
-        const bloomScale = g.bloom === 'soft' ? 0.5 : mobile ? 0.65 : 1.0;
-        this.bloomPass.setSize(
-          Math.max(1, Math.floor(w * bloomScale)),
-          Math.max(1, Math.floor(h * bloomScale))
-        );
-      }
     }
     this.syncBloom(g);
     this.sceneryBuild?.setQualityPreset?.(g.qualityPreset, !!this.renderTarget?.samples);
@@ -1752,12 +1740,17 @@ export class GameEngine {
         }
       });
     }
+    const target = this.renderer.getRenderTarget();
     try {
+      // RenderPass shades in linear space. Compiling against the canvas instead
+      // would warm the ACES/sRGB variant and miss the HDR race programs.
+      if (this.composer && !this.useDirectRender) this.renderer.setRenderTarget(this.composer.readBuffer);
       this.renderer.compile(this.scene, this.cameraController.camera);
       this.sceneCompiled = true;
     } catch {
       // Ignore compile failures on restricted drivers
     } finally {
+      this.renderer.setRenderTarget(target);
       for (let i = 0; i < hiddenToRestore.length; i++) {
         hiddenToRestore[i].visible = false;
       }
@@ -1767,6 +1760,7 @@ export class GameEngine {
   private renderScene(): void {
     if (this.recovery.isContextLost) return;
     this.trackBuild?.updateVisibility(this.cameraController.camera);
+    this.sceneryBuild?.updateVisibility?.(this.cameraController.camera);
     this.skidMarks.flush();
     if (this.renderer.info.autoReset) {
       this.renderer.info.autoReset = false;

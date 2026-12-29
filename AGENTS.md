@@ -60,8 +60,8 @@ neon-apex/
     ├── platform/NativeBridge.ts      # Capacitor.isNativePlatform()-guarded StatusBar, Haptics, Orientation, Back Button, TapSDK/TapADN bridges
     ├── game/GameEngine.ts            # Main loop, dynamic WebGL2/Direct render pipeline, shader prewarm, showroom framing & race state machine
     ├── config/                       # cars.ts (5 supercars), tracks.ts (11 circuits), isleOfManTrack, nujiangTrack, auroraFjordTrack, superAkinaTrack, etc.
-    ├── track/                        # TrackSpline.ts, TrackBuilder.ts, SceneryBuilder.ts, TrackVariant.ts, PilotRoadside.ts, ViaductSupports.ts, BuildSteps.ts, spatial/{TrackChunkIndex,VisibleRangePool,TrackVisibility,InstanceBuckets}.ts
-    ├── render/                       # Modular PBR world rendering: lighting/{WorldLighting,SunShadowController}, road/{RoadSurfaceMaterial,RoadsideGeometry}, terrain/TriplanarTerrainMaterial, assets/{EnvironmentKitLoader,Foliage,LocalGLTF}, world/{AerialPerspective,SceneryLOD,WaterMaterial,WorldMaterialLibrary}
+    ├── track/                        # TrackSpline.ts, TrackBuilder.ts, SceneryBuilder.ts, TrackVariant.ts, PilotRoadside.ts, DaytimeTerrain.ts, DaytimeLandmarks.ts, ViaductSupports.ts, BuildSteps.ts, spatial/{TrackChunkIndex,VisibleRangePool,TrackVisibility,InstanceBuckets}.ts
+    ├── render/                       # Modular PBR world rendering: lighting/{WorldLighting,SunShadowController}, post/MipmapBloomPass, road/{RoadSurfaceMaterial,RoadsideGeometry}, terrain/TriplanarTerrainMaterial, assets/{EnvironmentKitLoader,Foliage,LocalGLTF}, world/{AerialPerspective,SceneryLOD,WaterMaterial,WorldMaterialLibrary}
     ├── runtime/                      # FramePacer.ts, RaceFeedbackBus.ts, RuntimeRecovery.ts, FrameDiagnostics.ts, GpuFrameTimer.ts, BenchmarkMetrics.ts, BenchmarkRun.ts
     ├── race/                         # RaceRoute.ts, RaceProgress.ts, GhostSystem.ts (two-pass Fresnel GLB hologram + IndexedDB LRU)
     ├── records/RecordsManager.ts     # Records v2/v3 keyed by track:route:direction:mode:laps:rulesetVersion
@@ -91,7 +91,7 @@ neon-apex/
 
 ### A. Single-Codebase Parity, DEV Stripping & Bundle Budget
 1. **Zero-Byte `src/dev/` Stripping, Standalone Bundle Budget & Chrome 70 WebView Gate (`npm run check:strip` + `check_webview_compat.mjs`)**:
-   - Production builds across `taptap`, `android`, and `web` MUST contain `0` `src/dev` modules and `0` lab symbols. NEON APEX ships as a standalone Android APK / Windows Desktop / Web app (`rgc.config.ts` `maxBundleMB: 512`, current dist `~30.6 MB` including 8 BGM tracks + Poly Haven CC0 2K PBR/HDRI/Draco world assets), while `node scripts/check_webview_compat.mjs` MUST pass with `0` issues (Chrome 70 / ES2018 target, `0` CSS `inset:` / `:has()` / complex `:not(A B)`).
+   - Production builds across `taptap`, `android`, and `web` MUST contain `0` `src/dev` modules and `0` lab symbols. NEON APEX ships as a standalone Android APK / Windows Desktop / Web app (`rgc.config.ts` `maxBundleMB: 512`, current dist `~35.3 MB` including 8 BGM tracks + Poly Haven CC0 2K PBR/HDRI/Draco world assets), while `node scripts/check_webview_compat.mjs` MUST pass with `0` issues (Chrome 70 / ES2018 target, `0` CSS `inset:` / `:has()` / complex `:not(A B)`).
    - **NEVER put `#dev-apex-lab-pill` or `devlab-open` selectors inside `src/style.css`** — keep all Dev Lab CSS injected strictly from `src/dev/DevApexLab.ts` so it strips cleanly in production!
 2. **Zero Handling Drift**: Keep stock vehicle specs in `src/config/cars.ts` and core baseline handling in `src/vehicle/CarPhysics.ts` untouched unless explicitly requested by the user.
 3. **Desktop WebGL2 Fidelity Must Stay Untouched**: On desktop browsers (`!isMobileDevice()`), `SettingsManager.detectRecommendedPreset()` MUST default to `'ultra'` (DPR cap `2.0`, 4× WebGL2 MSAA + HDR `UnrealBloomPass` + `SMAAPass`, `9800m` far plane).
@@ -133,6 +133,11 @@ neon-apex/
    - Use daytime/nighttime tiered texel-snapped directional shadows (`Ultra` daytime `1536² / 84m`, night `1024² / 64m`), and disable `castShadow` / `customDepthMaterial` on dense micro-foliage (`shrub_04`) and distant `'mid'` rock LOD buckets.
    - Keep `precompileScene()` covering all 6 active racers (player + 5 AI) and every unique hidden scenery/kit material so switching vehicles or crossing spatial chunks never triggers 100ms+ shader-compilation hitches.
    - Before and after any rendering, scenery, or lighting change, run `node scripts/benchmark_perf.mjs --label <name> --preset ultra` and compare against baseline (`--baseline`) to verify Avg FPS, 1% Low, Avg CPU/GPU ms, Draw Calls, and Triangles stay regression-free.
+5. **AAA 3-Layer Lighting, Specular AA & Karis Mipmap Bloom Invariants**:
+   - **Never revert to `UnrealBloomPass`**: Keep `src/render/post/MipmapBloomPass.ts` (5-mip Jimenez 2014 13-tap Karis-weighted downsample + 9-tap tent upsample with `NaN/Inf` sanitization) to guarantee circular optical bloom with zero hard-edged square fireflies and ~17% lower GPU cost.
+   - **Preserve Tokuyoshi–Kaplanyan Specular AA** in `src/vehicle/ChassisPaint.ts` (`dFdx`/`dFdy` normal-variance roughness & clearcoatRoughness widening on creases only, keeping broad curved panels mirror-glossy).
+   - **Keep HDRI IBL Firefly Clamp at `16 → 32`** in `src/render/lighting/WorldLighting.ts` (`clampIblRadiance`): prevents FP16 `+Infinity` overflow from 65k–110k Pure Sky sun discs while preserving vibrant sunlit IBL fill across cars, chrome, and roads (never crush back to `3.5 → 7.0`).
+   - **Preserve `phantom-p1.glb` Wheel Strip**: Keep the `carbonMat` (`Vehicle_Exterior_mm_misc`) factory caliper removal inside `CarModel.ts` `spinPivot` and its regression assertion in `scripts/test_glb_mounts.ts`.
 
 ---
 

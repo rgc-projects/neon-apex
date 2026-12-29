@@ -12,6 +12,15 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
   - 全图 13 条赛道起跑/终点龙门架升级为真实镂空 F1/GT 钢结构空间桁架；怒江 72 拐升级多层 `LatheGeometry` 藏式白塔、260×260 域扭曲侵蚀山脊与 78m/14m 双尺度三平面岩石法线，完整保留错综复杂的多层盘山高架体验；
   - 马恩岛彻底移除人造路面粗糙度色斑、悬浮路边土堤与浮空石墙/电线杆，在 4 个平缓城镇居民区（道格拉斯、Braddan/Crosby、Kirk Michael/Ballaugh、Sulby/Ramsey）直接调制岛屿主地形实现街区平地接壤，并配备 ~270m 平滑桥台过渡衔接西岸与斯奈费尔高空高架；230 栋小屋与 2,000+ 棵 3D 阔叶树经精确渲染三角面全量正反向 3D 射线检验（`埋地=0 / 浮空=0 / 泡海=0`）；
   - 新增「追尾镜头距离」设置（`经典 / 电影` 双档，默认保持玩家偏好的经典高速度感视角）。
+- **第一批晴昼自然风光 3 图现代 PBR 写实升级（`redrock-canyon` / `solar-dune` / `sakura-cloudline` · `src/track/DaytimeTerrain.ts`, `src/track/DaytimeLandmarks.ts`, `src/render/assets/EnvironmentKitLoader.ts`, `src/render/world/SceneryLOD.ts`, `public/world/`, `THIRD_PARTY_NOTICES.md`）**：
+  - 接入 Poly Haven CC0 纯天空 HDRI 与 1K PBR 扫描材质（`kloofendal_43d_clear_puresky` + `cliff_side` 红砂岩、`qwantani_afternoon_puresky` + `sand_03` 洁净细沙、`sunflowers_puresky` 晴春积云）；
+  - **烈日红岩峡谷**：220×220 域扭曲红岩地形 + 低频有机铁红/赭石双尺度三平面岩层（无机械等高线横纹）、三平面砂岩巨拱与 24 座阶梯孤峰、3D Draco 岩壁/荒漠灌木/棱纹仙人掌与光伏玻璃塔台；
+  - **未来沙海 · 黄金金字塔**：220×220 新月沙丘 + 坡度调制风吹沙纹法线与微晶石英日光闪光、绿洲镜湖与倒影池升级真实 Fresnel 天空反射水面、弯干羽叶枣椰树与 HDRI 玻璃黄金金字塔（保留 `48m×26m` 贯通中庭）；
+  - **花见云海山道**：低模粉球树全面替换为 410 棵真实 3D 苍劲枝干樱花树（日光背透次表面发光 + GPU 风摆）、放射沟槽立雕富士山与有机雪线、Fresnel 高原碧湖与柔羽渐变云海、反翘笠木鸟居与五重塔，完整保留原版盘山高架；
+  - 引入 `meshoptimizer` 远景/阴影几何简化与实例级视锥剔除，三图正反向射线贴地校验全部 `0` 浮空/`0` 埋山/`0` 穿路/`0` 沉水（固化进 `scripts/test_world_surfaces.ts`）。
+- **3A 级三层光影与泛光管线 + `PHANTOM-X` 轮毂原厂冗余卡钳修复（`src/render/post/MipmapBloomPass.ts`, `src/vehicle/ChassisPaint.ts`, `src/render/lighting/WorldLighting.ts`, `src/vehicle/CarModel.ts`, `src/game/GameEngine.ts`, `scripts/test_glb_mounts.ts`, `scripts/test_world_lighting.ts`）**：
+  - 落地车漆 Tokuyoshi–Kaplanyan 几何高光抗锯齿 + Jimenez SIGGRAPH 2014 5 级 Karis 加权双滤波金字塔泛光（`MipmapBloomPass` 替代 `UnrealBloomPass`，消除低粗糙度清漆/电镀漆的橙/白硬边方块爆闪，单泛光 GPU 耗时降低 **17%**）+ HDRI 太阳光晕 `16 → 32` 柔膝钳位（拦截 FP16 溢出同时保持充沛日光通透度）；RTX 4070 Ti Ultra 三图实测总评 **S 级 · 165.0 FPS · 1% Low 161.2 · 0 卡顿 · 平均 GPU 3.05 ms**；
+  - 修复 `phantom-p1.glb` 车轮节点混入原厂深灰刹车卡钳/羊角（`Vehicle_Exterior_mm_misc`）随轮毂自转穿插的问题，并在 5,760 组 GLB 挂点单测新增防回归断言。
 - **双轨 AAA 性能基准测试系统与 165 FPS 深度减载优化（`src/runtime/GpuFrameTimer.ts`, `src/runtime/BenchmarkMetrics.ts`, `src/runtime/BenchmarkRun.ts`, `src/ui/BenchmarkUI.ts`, `src/track/spatial/`, `scripts/benchmark_perf.mjs`）**：
   - 上线玩家端内置 3 段 6 车同屏过场性能基准测试（设置 → 画质 → 性能基准测试），支持 WebGL2 `EXT_disjoint_timer_query_webgl2` 真实 GPU 耗时采集、实时帧率/帧时间曲线、Avg / 1% Low / 0.1% Low / P95 / P99 / Jank 统计、S/A/B/C 硬件评级与一键推荐画质；同步提供零依赖 Chrome CDP 自动化回归脚本 `scripts/benchmark_perf.mjs`；
   - 落地 600m 赛道空间分块裁剪（马恩岛剔除 >88% 不可见路段）、Ghost/可破坏物/经幡合批、大厅切车/切图缓存预热（缓存切换 4–7ms）、昼夜分级阴影、低矮灌木 `detail` LOD 与去镂空阴影、全车队与隐藏植被材质预编译：RTX 4070 Ti Ultra 平均 GPU 耗时降低 **37.6%**（马恩岛 **-45.1%** / 三角面 **-127 万**，怒江 **-41.0%**），全图稳锁 **165 FPS**，车辆参数与物理手感 0 改动。

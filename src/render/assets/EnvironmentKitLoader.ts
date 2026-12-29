@@ -6,8 +6,16 @@ import { buildSpatialInstancedBuckets } from '../../track/spatial/InstanceBucket
 import type { SceneryLOD, SceneryLodTier } from '../world/SceneryLOD';
 
 export type KitName = 'mountainside' | 'coastal_cliff_01' | 'boulder_01' | 'island_tree_01' | 'shrub_04';
+export interface KitStyle {
+  leafTint?: number;
+  barkTint?: number;
+  translucency?: number;
+  translucencyColor?: number;
+}
+
 interface Primitive {
   geometry: THREE.BufferGeometry;
+  reduced?: THREE.BufferGeometry;
   material: THREE.MeshStandardMaterial;
 }
 interface Template {
@@ -43,7 +51,10 @@ async function decode(name: KitName): Promise<Template> {
   });
   sources.forEach(geo => geo.dispose());
   function dispose() {
-    for (const part of parts) part.geometry.dispose();
+    for (const part of parts) {
+      part.geometry.dispose();
+      part.reduced?.dispose();
+    }
     materials.forEach(mat => mat.dispose());
     const images = new Set<ImageBitmap>();
     textures.forEach(tex => {
@@ -77,7 +88,12 @@ async function decode(name: KitName): Promise<Template> {
   return { parts, dispose };
 }
 
-const cache = new Map<KitName, { refs: number; promise: Promise<Template> }>();
+interface CacheEntry {
+  refs: number;
+  promise: Promise<Template>;
+  ready?: Promise<void>;
+}
+const cache = new Map<KitName, CacheEntry>();
 
 function wind(material: THREE.Material, time: THREE.IUniform<number>): void {
   const compile = material.onBeforeCompile;
@@ -96,6 +112,83 @@ function wind(material: THREE.Material, time: THREE.IUniform<number>): void {
   material.customProgramCacheKey = () => key + '_leaf_wind_v1';
 }
 
+// Reuse the atlas cutout and its veins without multiplying pink petals by green.
+function styleLeaves(mat: THREE.MeshStandardMaterial, style: KitStyle, sunDir: THREE.Vector3): void {
+  const compile = mat.onBeforeCompile;
+  const key = mat.customProgramCacheKey();
+  mat.onBeforeCompile = (shader, renderer) => {
+    compile.call(mat, shader, renderer);
+    shader.uniforms.uLeafSun = { value: sunDir };
+    shader.uniforms.uTransmit = {
+      value: new THREE.Color(style.translucencyColor ?? 0xffffff).multiplyScalar(style.translucency ?? 0),
+    };
+    shader.fragmentShader = 'uniform vec3 uLeafSun, uTransmit;\n' + shader.fragmentShader
+      .replace('#include <map_fragment>', `
+        #ifdef USE_MAP
+          vec4 leaf = texture2D(map, vMapUv);
+          diffuseColor.a *= leaf.a;
+          diffuseColor.rgb *= 0.38 + 0.72 * sqrt(clamp(leaf.g * 3.2, 0.0, 1.0));
+        #endif`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        vec3 toSun = mat3(viewMatrix) * uLeafSun;
+        float backlight = pow(max(dot(-normalize(vViewPosition), toSun), 0.0), 3.0);
+        totalEmissiveRadiance += uTransmit * diffuseColor.rgb * backlight;`);
+  };
+  mat.customProgramCacheKey = () => key + '_tinted_foliage';
+}
+
+// A scanned boulder has 54k triangles. Reindex the decoded mesh once per
+// template, retaining UV seams, vertex normals and the original material maps.
+async function prepareRock(template: Template): Promise<void> {
+  try {
+    const { MeshoptSimplifier } = await import('meshoptimizer');
+    if (!MeshoptSimplifier.supported) return;
+    await MeshoptSimplifier.ready;
+    for (const part of template.parts) {
+      const geo = part.geometry;
+      if (part.reduced || !geo.index || geo.index.count <= 18000) continue;
+      const positions = geo.getAttribute('position');
+      if (!(positions.array instanceof Float32Array)) continue;
+      // The source uses split face normals. Weld coincident vertices only
+      // within the same UV island, otherwise nearly every edge is locked.
+      const uv = geo.getAttribute('uv');
+      const weld = new Map<number, number>();
+      const remap = new Uint32Array(positions.count);
+      const xyz = new Float32Array(positions.count * 3);
+      const tex = new Float32Array(positions.count * 2);
+      let count = 0;
+      for (let i = 0; i < positions.count; i++) {
+        const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i);
+        const u = uv.getX(i), v = uv.getY(i);
+        const key = Math.round(x * 65535) * 4294967296 + Math.round(y * 65535) * 65536 + Math.round(z * 65535);
+        const j = weld.get(key);
+        if (j !== undefined && tex[j * 2] === u && tex[j * 2 + 1] === v) {
+          remap[i] = j;
+          continue;
+        }
+        xyz[count * 3] = x;
+        xyz[count * 3 + 1] = y;
+        xyz[count * 3 + 2] = z;
+        tex[count * 2] = u;
+        tex[count * 2 + 1] = v;
+        weld.set(key, count);
+        remap[i] = count++;
+      }
+      const source = Uint32Array.from(geo.index.array, i => remap[i]);
+      const vertices = xyz.subarray(0, count * 3);
+      const [indices] = MeshoptSimplifier.simplify(source, vertices, 3, 18000, 0.007);
+      const reduced = new THREE.BufferGeometry();
+      reduced.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+      reduced.setAttribute('uv', new THREE.BufferAttribute(tex.subarray(0, count * 2), 2));
+      reduced.setIndex(new THREE.BufferAttribute(indices, 1));
+      reduced.computeVertexNormals();
+      part.reduced = reduced;
+    }
+  } catch {
+    // Unsupported WASM or constrained WebView: the full Draco mesh is usable.
+  }
+}
+
 /** One owner per scenery generation. Buckets belong to the scenery group,
  * material variants to this owner, and shared geometry/textures to the cache. */
 export class EnvironmentKitLoader {
@@ -105,7 +198,7 @@ export class EnvironmentKitLoader {
   private readonly time = { value: 0 };
   private closed = false;
   constructor(private readonly parent: THREE.Group, private readonly lod: SceneryLOD,
-    private readonly isActive: () => boolean, private msaa: boolean) {}
+    private readonly isActive: () => boolean, private msaa: boolean, private readonly compact = false) {}
 
   update(elapsed: number): void { this.time.value = elapsed; }
 
@@ -124,27 +217,35 @@ export class EnvironmentKitLoader {
   }
 
   mount(name: KitName, matrices: THREE.Matrix4[], aerial: AerialPerspectiveConfig,
-    tier: SceneryLodTier, tint: number, onReady?: () => void): Promise<void> {
-    const task = this.mountKit(name, matrices, aerial, tier, tint, onReady);
+    tier: SceneryLodTier, tint: number, onReady?: () => void, style?: KitStyle): Promise<void> {
+    const task = this.mountKit(name, matrices, aerial, tier, tint, onReady, style);
     this.mounts.push(task);
     return task;
   }
 
   private async mountKit(name: KitName, matrices: THREE.Matrix4[], aerial: AerialPerspectiveConfig,
-    tier: SceneryLodTier, tint: number, onReady?: () => void): Promise<void> {
+    tier: SceneryLodTier, tint: number, onReady?: () => void, style?: KitStyle): Promise<void> {
     if (typeof window === 'undefined' || !this.isActive() || this.closed || !matrices.length) return;
-    const entry = cache.get(name) ?? { refs: 0, promise: decode(name) };
+    const entry: CacheEntry = cache.get(name) ?? { refs: 0, promise: decode(name) };
     cache.set(name, entry);
     entry.refs++;
     this.releases.push(() => {
       if (--entry.refs === 0) {
         if (cache.get(name) === entry) cache.delete(name);
-        void entry.promise.then(template => template.dispose(), () => {});
+        void entry.promise.then(async template => {
+          await entry.ready;
+          template.dispose();
+        }, () => {});
       }
     });
     try {
       const template = await entry.promise;
       if (this.closed || !this.isActive()) return;
+      if (this.compact && name === 'boulder_01') {
+        if (!entry.ready) entry.ready = prepareRock(template);
+        await entry.ready;
+        if (this.closed || !this.isActive()) return;
+      }
       const castsShadow = name !== 'shrub_04' && tier === 'near';
       const cellSize = tier === 'detail' ? 65 : tier === 'near' ? 95 : 215;
       for (const part of template.parts) {
@@ -155,8 +256,16 @@ export class EnvironmentKitLoader {
         if (name === 'coastal_cliff_01') mat.color.multiplyScalar(2.1);
         applyAerialPerspective(mat, aerial, undefined, 'kit_v1');
         let depth: THREE.MeshDepthMaterial | undefined;
+        if (!leaf && name === 'island_tree_01' && style?.barkTint !== undefined) {
+          mat.color.multiply(new THREE.Color(style.barkTint));
+        }
         if (leaf) {
-          mat.color.setRGB(1.15, 1.72, 0.83);
+          if (style?.leafTint !== undefined) {
+            mat.color.setHex(style.leafTint);
+            styleLeaves(mat, style, aerial.sunDir);
+          } else {
+            mat.color.setRGB(1.15, 1.72, 0.83);
+          }
           mat.transparent = false;
           mat.depthWrite = true;
           mat.side = THREE.DoubleSide;
@@ -170,6 +279,17 @@ export class EnvironmentKitLoader {
             wind(depth, this.time);
             this.releases.push(() => depth!.dispose());
           }
+        }
+        if (this.compact) {
+          const batch = new THREE.InstancedMesh(part.reduced ?? part.geometry, mat, matrices.length);
+          batch.name = name + '_' + mat.name;
+          batch.castShadow = castsShadow;
+          batch.receiveShadow = true;
+          if (depth) batch.customDepthMaterial = depth;
+          batch.visible = false;
+          this.parent.add(batch);
+          this.lod.addBatch(batch, matrices, tier);
+          continue;
         }
         const { meshes } = buildSpatialInstancedBuckets(part.geometry, mat, matrices, {
           parent: this.parent, namePrefix: name + '_' + mat.name, cellSize,

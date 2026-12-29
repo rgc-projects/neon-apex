@@ -10,7 +10,7 @@ import { TriplanarTerrainMaterial } from '../src/render/terrain/TriplanarTerrain
 import { EnvironmentKitLoader } from '../src/render/assets/EnvironmentKitLoader';
 import { createWaveNormal, WaterMaterial } from '../src/render/world/WaterMaterial';
 import { SceneryLOD } from '../src/render/world/SceneryLOD';
-import { buildIsleOfManWorld, buildNujiangGorgeWorld } from '../src/track/SceneryBuilder';
+import { buildIsleOfManWorld, buildNujiangGorgeWorld, buildSolarDuneWorld, buildRedrockCanyonWorld, buildSakuraCloudlineWorld } from '../src/track/SceneryBuilder';
 import { createManxTerrainModel, forwardT } from '../src/track/PilotRoadside';
 import { createViaductSupports, GROUND_Y } from '../src/track/ViaductSupports';
 import { finishBuild } from '../src/track/BuildSteps';
@@ -56,11 +56,14 @@ function auditDeck(spline: TrackSpline, surface: (x: number, z: number) => numbe
   let clearance = Infinity, worst = 0;
   let spanClearance = Infinity;
   const hw = spline.halfWidth;
-  const offsets = [-hw - 1.35, -hw, -hw / 2, 0, hw / 2, hw, hw + 1.35];
+  const wide = ['dune', 'canyon', 'sakura'].includes(spline.config.theme);
+  const edge = hw + (wide ? 3.6 : 1.35);
+  const offsets = [-edge, -hw, -hw / 2, 0, hw / 2, hw, edge];
   for (const [i, f] of spline.samples.entries()) {
     const span = !model || model.townGradeAt(i) === 0;
     for (const offset of offsets) {
       point.copy(f.pos).addScaledVector(f.right, offset);
+      if (wide && Math.abs(offset) === edge) point.addScaledVector(f.up, -0.55);
       const gap = point.y - surface(point.x, point.z);
       if (gap < clearance) { clearance = gap; worst = f.t; }
       if (span) spanClearance = Math.min(spanClearance, gap);
@@ -68,7 +71,9 @@ function auditDeck(spline: TrackSpline, surface: (x: number, z: number) => numbe
   }
   console.log(spline.config.theme, 'minimum sampled deck clearance', clearance, 'at', worst);
   console.log('Minimum span clearance', spanClearance);
-  assert.ok(clearance >= 3.6 && spanClearance >= 9);
+  const theme = spline.config.theme;
+  const min = theme === 'sakura' ? 8.5 : theme === 'canyon' || theme === 'dune' ? 9.5 : 9;
+  assert.ok(Number.isFinite(clearance) && clearance >= 3.6 && spanClearance >= min);
 }
 
 function auditManx(spline: TrackSpline, group: THREE.Group, trees: THREE.Matrix4[], shrubs: THREE.Matrix4[]) {
@@ -192,10 +197,176 @@ function auditManx(spline: TrackSpline, group: THREE.Group, trees: THREE.Matrix4
 }
 
 
+// Test the whole clear opening, including the interior frame and glow strips.
+function auditOpening(parent: THREE.Object3D, halfWidth: number, height: number, depth: number) {
+  const opening = new THREE.Box3(new THREE.Vector3(-halfWidth + 0.001, -1, -depth),
+    new THREE.Vector3(halfWidth - 0.001, height - 0.001, depth));
+  const inv = parent.matrixWorld.clone().invert();
+  const tri = new THREE.Triangle();
+  parent.traverse(mesh => {
+    if (!(mesh instanceof THREE.Mesh)) return;
+    const m = inv.clone().multiply(mesh.matrixWorld);
+    const p = mesh.geometry.getAttribute('position'), index = mesh.geometry.index;
+    for (let i = 0; i < (index?.count ?? p.count); i += 3) {
+      tri.a.fromBufferAttribute(p, index ? index.getX(i) : i).applyMatrix4(m);
+      tri.b.fromBufferAttribute(p, index ? index.getX(i + 1) : i + 1).applyMatrix4(m);
+      tri.c.fromBufferAttribute(p, index ? index.getX(i + 2) : i + 2).applyMatrix4(m);
+      assert.ok(!opening.intersectsTriangle(tri), parent.name + ' opening ' + mesh.name);
+    }
+  });
+}
+
+type Mount = { name: string; tier: string; matrices: THREE.Matrix4[] };
+function auditDaytime(spline: TrackSpline, world: THREE.Group, mounts: Mount[]) {
+  const { theme } = spline.config;
+  world.updateMatrixWorld(true);
+  assert.equal(world.getObjectByName('verge_bank'), undefined);
+  const terrain = world.getObjectByName(theme + '_terrain') as THREE.Mesh<THREE.PlaneGeometry>;
+  assert.equal(terrain.geometry.index!.count, 220 * 220 * 6);
+  assert.ok(terrain.material instanceof TriplanarTerrainMaterial);
+  const surface = raycastSurface([terrain]);
+  auditDeck(spline, surface);
+  const errors = { floating: 0, buried: 0, road: 0, submerged: 0 };
+  const counts: Record<string, number> = {};
+  const count = (k: string) => { counts[k] = (counts[k] || 0) + 1; };
+  const waters = world.children.filter((o): o is THREE.Mesh => o instanceof THREE.Mesh && o.material instanceof WaterMaterial);
+  assert.equal(waters.length, theme === 'dune' ? 3 : theme === 'canyon' ? 0 : 1);
+  const p = new THREE.Vector3(), size = new THREE.Vector3(), q = new THREE.Vector3();
+  // Conservative disc vs every continuous centreline segment. The segment
+  // swept by halfWidth + shoulder contains both rendered road triangles.
+  function checkSite(pos: THREE.Vector3, radius: number, depth: number, waterAllowed = false) {
+    const h = surface(pos.x, pos.z);
+    assert.ok(Number.isFinite(h));
+    if (pos.y > h + 0.001) errors.floating++;
+    if (pos.y < h - depth - 0.001) errors.buried++;
+    const closest = (radius + spline.halfWidth + 3.6) ** 2;
+    for (let i = 0; i < spline.sampleCount; i++) {
+      const a = spline.samples[i].pos, b = spline.samples[(i + 1) % spline.sampleCount].pos;
+      const dx = b.x - a.x, dz = b.z - a.z, x = pos.x - a.x, z = pos.z - a.z;
+      const t = THREE.MathUtils.clamp((x * dx + z * dz) / (dx * dx + dz * dz), 0, 1);
+      if ((x - t * dx) ** 2 + (z - t * dz) ** 2 < closest) { errors.road++; break; }
+    }
+    if (!waterAllowed) for (const water of waters) {
+      water.geometry.computeBoundingSphere();
+      if (Math.hypot(pos.x - water.position.x, pos.z - water.position.z) < radius + water.geometry.boundingSphere!.radius) {
+        errors.submerged++;
+      }
+    }
+  }
+  for (const { name, tier, matrices } of mounts) {
+    assert.ok(matrices.length > 0);
+    for (const m of matrices) {
+      count(name + '/' + tier);
+      p.setFromMatrixPosition(m);
+      size.setFromMatrixScale(m);
+      const radius = Math.hypot(size.x, size.z) / 2;
+      const plant = name === 'shrub_04' || name === 'island_tree_01';
+      checkSite(p, radius, plant ? 0.5 : 0.38 * size.y);
+      if (name === 'island_tree_01') {
+        q.set(-0.05, 0, 0.07).applyMatrix4(m);
+        const root = surface(q.x, q.z) - q.y;
+        assert.ok(root >= 0 && root <= 0.5);
+      }
+      if (!plant) for (const u of [-0.5, 0, 0.5]) for (const v of [-0.5, 0, 0.5]) {
+        q.set(u, 0, v).applyMatrix4(m);
+        const gap = surface(q.x, q.z) - q.y;
+        assert.ok(gap >= 0 && gap < 0.38 * size.y);
+      }
+    }
+  }
+  const m = new THREE.Matrix4();
+  world.traverse(o => {
+    const name = o.name;
+    if (o instanceof THREE.InstancedMesh) {
+      const cactus = name.startsWith('saguaro_'), palm = name.startsWith('date_palm_');
+      if (!cactus && !palm && name !== 'obelisk_pedestal') return;
+      for (let i = 0; i < o.count; i++) {
+        o.getMatrixAt(i, m);
+        p.setFromMatrixPosition(m);
+        size.setFromMatrixScale(m);
+        if (!cactus && !palm) p.y -= 2.75;
+        count(cactus ? 'cacti' : palm ? 'palms' : 'obelisks');
+        checkSite(p, palm ? 0.7 * size.y : cactus ? size.x * 0.5 : 4.6, 0.11);
+      }
+    }
+    if (name === 'solar_pyramid') auditOpening(o, 24, 26, 85);
+    if (name === 'canyon_arch') auditOpening(o, spline.halfWidth + 1.35, 24, 14);
+    if (name === 'mountain_torii') auditOpening(o, spline.halfWidth + 1.35, 21, 3);
+    if (name === 'solar_gate') auditOpening(o, spline.halfWidth + 1.35, 21.7, 3);
+    if (['solar_pyramid', 'canyon_arch', 'mountain_torii', 'lake_torii', 'solar_gate'].includes(name)) count(name);
+    if (!(o instanceof THREE.Mesh)) return;
+    if (name === 'canyon_mesa' || name === 'canyon_pillar' || name === 'fuji') {
+      count(name);
+      const pos = o.geometry.getAttribute('position');
+      const stride = o.geometry.parameters.points.length;
+      let r = 0;
+      for (let i = 0; i < pos.count; i += stride) {
+        q.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+        r = Math.max(r, Math.hypot(q.x - o.position.x, q.z - o.position.z));
+        assert.ok(Math.abs(surface(q.x, q.z) - q.y) < 0.002, name + ' skirt');
+      }
+      checkSite(o.position, r, 0);
+    }
+    const bases: Record<string, number> = { tower_core: 17, temple_plinth: 21, nemaki: 2.1,
+      atrium_leg: 1.85, solar_gate_leg: 2.1, horizon_pyramid: o.scale.x };
+    if (name in bases) {
+      count(name);
+      o.geometry.computeBoundingBox();
+      p.set(0, o.geometry.boundingBox!.min.y, 0).applyMatrix4(o.matrixWorld);
+      checkSite(p, bases[name], 0.002, o.parent?.name === 'lake_torii');
+    }
+  });
+  const required = theme === 'canyon' ? { canyon_mesa: 24, canyon_arch: 4, canyon_pillar: 8, tower_core: 1 }
+    : theme === 'dune' ? { solar_gate: 4, solar_pyramid: 1, atrium_leg: 10, horizon_pyramid: 2 }
+      : { mountain_torii: 3, lake_torii: 1, nemaki: 8, temple_plinth: 1, fuji: 1 };
+  console.log('[Daytime raycast]', theme, spline.config.isReverseVariant ? 'reverse' : 'forward', counts, errors);
+  for (const [key, n] of Object.entries(required)) assert.equal(counts[key], n, key);
+  assert.ok(counts['boulder_01/near'] > 0);
+  if (theme === 'dune') assert.ok(counts.palms > 20 && counts.obelisks > 0 && counts['boulder_01/mid'] > 0);
+  if (theme === 'canyon') assert.ok(counts.cacti > 0 && counts['mountainside/mid'] && counts['coastal_cliff_01/mid']);
+  if (theme === 'sakura') assert.equal(mounts.filter(m => m.name === 'island_tree_01' && m.tier === 'near').length, 2);
+  if (theme !== 'dune') assert.ok(counts['shrub_04/detail'] > 0);
+  assert.deepEqual(errors, { floating: 0, buried: 0, road: 0, submerged: 0 });
+}
+
 const aerial = {
   sunDir: new THREE.Vector3(1, 2, 3), sunColor: 0xffffff, mistColor: 0xab8899,
   baseHeight: 0, heightFalloff: 100, nearStart: 50, farEnd: 1400, maxDensity: 0.7, sunScatterStrength: 0.4,
 };
+// The camera sees a distant instance, but only the nearby off-camera tree
+// falls into the local sun shadow pass. Switching tiers must invalidate neither buffer.
+{
+  const lod = new SceneryLOD('ultra');
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 2000);
+  const geometry = new THREE.BoxGeometry();
+  const material = new THREE.MeshStandardMaterial();
+  const batch = new THREE.InstancedMesh(geometry, material, 4);
+  batch.castShadow = true;
+  const places = [-190, 20, 290, -500].map(z => new THREE.Matrix4().makeTranslation(0, 0, z));
+  lod.addBatch(batch, places, 'near');
+  lod.updateVisibility(camera);
+  assert.equal(batch.count, 2);
+  const matrix = new THREE.Matrix4();
+  batch.getMatrixAt(0, matrix);
+  assert.equal(matrix.elements[14], 20);
+  const version = batch.instanceMatrix.version;
+  lod.updateVisibility(camera);
+  assert.equal(batch.instanceMatrix.version, version);
+  batch.onBeforeShadow(...([] as unknown as Parameters<typeof batch.onBeforeShadow>));
+  assert.equal(batch.count, 1);
+  batch.onAfterShadow(...([] as unknown as Parameters<typeof batch.onAfterShadow>));
+  assert.equal(batch.count, 2);
+  lod.setPreset('low');
+  lod.updateVisibility(camera);
+  assert.equal(batch.count, 1);
+  camera.position.z = -1200;
+  camera.updateMatrixWorld();
+  lod.updateVisibility(camera);
+  assert.equal(batch.visible, false);
+  batch.dispose();
+  geometry.dispose();
+  material.dispose();
+}
 const parent = new THREE.Group();
 const loader = new EnvironmentKitLoader(parent, new SceneryLOD(), () => true, true);
 await loader.mount('island_tree_01', [new THREE.Matrix4()], aerial, 'near', 0xffffff);
@@ -220,7 +391,7 @@ for (const cfg of TRACK_CONFIGS) {
   assert.equal(apron.name, concrete ? 'concrete' : 'gravel');
   assert.equal(!apron.map, concrete);
   apron.dispose();
-  if (['manx', 'nujiang', 'bridge', 'city', 'coaster', 'island', 'fjord'].includes(cfg.theme)) {
+  if (['manx', 'nujiang', 'bridge', 'city', 'coaster', 'island', 'fjord', 'dune', 'sakura'].includes(cfg.theme)) {
     const normal = createWaveNormal(), sky = new THREE.Texture();
     assert.equal(normal.image.data.length, 256 * 256 * 2);
     assert.equal(normal.generateMipmaps, true);
@@ -234,7 +405,7 @@ for (const cfg of TRACK_CONFIGS) {
     sky.dispose();
   }
 }
-for (const theme of ['nujiang', 'manx'] as const) {
+for (const theme of ['nujiang', 'manx', 'canyon', 'dune', 'sakura'] as const) {
   const cfg = TRACK_CONFIGS.find(c => c.theme === theme)!;
   for (const create of [() => createRoadSurfaceMaterial(cfg), () => createShoulderMaterial('mountain')]) {
     const material = create();
@@ -277,7 +448,9 @@ for (const theme of ['nujiang', 'manx'] as const) {
       if (!rail) for (let i = 0; i < n; i += 37) for (const side of [-1, 1]) {
         const f = spline.samples[i];
         const outer = new THREE.Vector3().fromBufferAttribute(positions, i * stride + (side < 0 ? 2 : 5));
-        const expected = f.pos.clone().addScaledVector(f.right, side * (spline.halfWidth + 1.35)).addScaledVector(f.up, -0.1);
+        const apron = theme === 'manx' || theme === 'nujiang';
+        const expected = f.pos.clone().addScaledVector(f.right, side * (spline.halfWidth + (apron ? 1.35 : 3.6)))
+          .addScaledVector(f.up, apron ? -0.1 : -0.55);
         assert.ok(outer.distanceTo(expected) < 0.001);
       }
       assert.equal(positions.count, (n + 1) * stride);
@@ -311,6 +484,31 @@ for (const theme of ['nujiang', 'manx'] as const) {
     kits.mount = async (name, matrices) => { instances[name] = matrices; };
     const rand = createSeededRandom(cfg.id.length * 9137 + 109);
     const resources: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[] = [];
+    if (theme === 'canyon' || theme === 'dune' || theme === 'sakura') {
+      const mounts: Mount[] = [];
+      kits.mount = async (name, matrices, _aerial, tier) => { mounts.push({ name, tier, matrices }); };
+      const args = [spline, world, resources, rand, GROUND_Y[theme], lod, kits, true] as const;
+      if (theme === 'canyon') finishBuild(buildRedrockCanyonWorld(...args));
+      else {
+        const normal = createWaveNormal(), sky = new THREE.Texture();
+        const water = new WaterMaterial(theme, normal, sky);
+        resources.push(water, normal, sky);
+        if (theme === 'dune') finishBuild(buildSolarDuneWorld(...args, water, []));
+        else finishBuild(buildSakuraCloudlineWorld(...args, water, []));
+        const panorama = new THREE.Texture();
+        resources.push(panorama);
+        water.setSky(panorama);
+        assert.equal(water.uniforms.skyMap.value, panorama);
+        assert.equal(water.uniforms.skyTransform.value, panorama.matrix);
+        water.update(7);
+        assert.equal(water.uniforms.time.value, 7);
+      }
+      auditDaytime(spline, world, mounts);
+      world.traverse(o => { if (o instanceof THREE.InstancedMesh) o.dispose(); });
+      resources.forEach(r => r.dispose());
+      kits.dispose();
+      continue;
+    }
     if (theme === 'manx') {
       finishBuild(buildIsleOfManWorld(spline, world, resources, rand, GROUND_Y.manx, lod, kits, true));
       assert.equal(world.getObjectByName('verge_bank'), undefined);

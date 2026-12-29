@@ -8,7 +8,7 @@
 
 | 验证层级 | 目标范围 | 触发条件 | 通过门槛 |
 | :--- | :--- | :--- | :--- |
-| **L1 静态编译、自动化测试与三端裁剪门禁** | TypeScript 类型、全部 26 组自动化测试集（含马恩岛 3D 射线校验与怒江岩体净空）、`taptap / android / web` 三端构建、`src/dev` 0 字节剥离与 Chrome 70 WebView 兼容 | 每次提交前必跑 | 全部命令退出码 `0`、`0 src/dev` 泄漏、`0` WebView 兼容问题 |
+| **L1 静态编译、自动化测试与三端裁剪门禁** | TypeScript 类型、全部 26 组自动化测试集（含 5 图正反向 3D 射线贴地校验、5,760 组 GLB 挂点含 `PHANTOM-X` 卡钳防回归与 HDRI IBL 防溢出测试）、`taptap / android / web` 三端构建、`src/dev` 0 字节剥离与 Chrome 70 WebView 兼容 | 每次提交前必跑 | 全部命令退出码 `0`、`0 src/dev` 泄漏、`0` WebView 兼容问题 |
 | **L2 赛道几何与漂移物理仿真** | 净空无穿模、无自交、四模式漂移物理跑圈、375 组合 GLB 挂点审计 | 新增或修改任意赛道/车模/物理参数 | `minSep3D >= 100m`、地形/桥墩零穿模、全弯可顺滑起漂 |
 | **L3 多视口实机浏览器目视验收** | 宽屏桌面 `1600×900`、安卓 20:9 横屏 `915×412`、手机竖屏 `390×844` | 改动 UI、CSS、i18n、车模、特效或操控 | `0` 控制台/WebGL 报错、`0px` 导航栏抖动、`0` 横向溢出、逐张实拍肉眼审图无遮挡/截断 |
 | **L4 Android 原生 / TapSDK 实测** | APK 签名与 ARM ABI、离线资产、TapSDK 登录/云存档、TapADN 激励视频、横屏沉浸与 `logcat` | 改动原生壳、Capacitor、TapSDK/TapADN 或正式发版前 | `0` 崩溃、`0` `AndroidRuntime:E` / `Capacitor/Console:E` |
@@ -61,7 +61,8 @@ git diff --stat -- src/config/cars.ts src/vehicle/CarPhysics.ts
 | `corner_callout_stability` | 同一弯道锚点保持、`17°/18°` 倾角标签滞回、发卡弯类型稳定、HUD 固定布局与跨路线扫描 |
 | `frame_pacer` / `runtime_recovery` / `nitro_feedback` | 60/90/119.88/120/144Hz 相位帧率节流（0 逃逸）、4 态 WebGL 容灾恢复互斥与离线环形诊断、氮气总线防高频抖动 |
 | `track_visibility` / `instance_buckets` | 600m 赛道空间分块零拷贝 `drawRange` 裁剪（马恩岛剔除 >88%）、空间桶边界/色值与 `DestructibleProps` 空间哈希活跃集 |
-| `world_lighting` / `world_surfaces` | 昼夜分级阴影纹素锁定（360 km/h 零闪烁）、2K PBR 路面/双尺度三平面材质、怒江正反向 118 处岩体 0 交叉、马恩岛正反向 230 栋小屋+2000+ 树+620 灌木真实 3D 射线审查（`buried=0 / floating=0 / submerged=0`） |
+| `world_lighting` / `world_surfaces` | 昼夜分级阴影纹素锁定（360 km/h 零闪烁）、5 张真实 `.hdr` HalfFloat IBL 柔膝防溢出（`16→32`, `0 NaN/Inf`）、2K PBR 路面/双尺度三平面材质、怒江+马恩岛+红岩峡谷+未来沙海+花见云海 5 图正反向全量真实 3D 射线审查（`buried=0 / floating=0 / road=0 / submerged=0`） |
+| `glb_mounts` | 5,760 组真实 GLB 车模与改件组合零穿模审计（排气/车身/空力/轮毂/卡钳），含 `phantom-p1.glb` 旋转轴 `spinPivot` 零残留原厂冗余卡钳断言 |
 | `benchmark_metrics` | 预热帧剔除、Avg/1% Low/0.1% Low/P95/P99/Jank 统计、异步 GPU Timer 合并与 S/A/B/C 硬件评级推荐 |
 
 ---

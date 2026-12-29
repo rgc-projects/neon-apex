@@ -19,8 +19,8 @@
 | **多端统一底座** | `@rgc/game-kit v0.1.3`（`rgc.config.ts` 统一管理 `web / taptap / android` 三端构建与裁剪门禁） |
 | **存档与离线合规** | 当前 Android / Windows 发布包为**纯单机离线构建**（`cloud: 'local'`，无 TapSDK / TapADN / OkHttp 联网依赖，无自有域名外链），完整保留本地双槽原子存档 + `NAP2` 离线存档码 + `.neonapex` 文件导出/导入（未来若办理工信部 APP 备案，可从 Git 历史一键恢复 TapSDK 云存档） |
 | **玩法与资产规模** | **14 条原创主题赛道 / 36 条可玩路线**（14 标准 + 10 逆向 + 11 单人分段计时 + 1 驾照考证）、**5 台离线 Draco `.glb` 超跑**、**深度改装车间 2.0（真实 3D 离屏棚拍配件缩略图 + 5 阶机械图标 + 10 款实时配色拉花卡 + 9 款动态材质球 + 每车 6 槽实车 3D 涂装方案与赛前一键换装）**、**专属车行 + 动态改装分级车库 + 18 项成就 + 6 级 Rank/PI + 4 档 PI 匹配 AI**、**20:9 全面屏触屏 HUD 布局与编辑器**、**100% 离线字体与资产** |
-| **三端裁剪与兼容门禁** | `npm run check:strip` 全绿（独立端 `512 MB` 预算，当前 `dist ≈ 30.64 MiB`，含 8 首主题 BGM + Poly Haven CC0 2K PBR/HDRI/Draco 外景资产，`0 src/dev` 泄漏）+ `node scripts/check_webview_compat.mjs` `0` 问题（Chrome 70 / ES2018 兼容） |
-| **本轮交接状态** | 已完成 Phase 1B 空间分块合批 + 现代 3D 写实外景（HDRI/阴影/2K 扫描路面/钢桁架发车门/多层藏式白塔/双尺度三平面侵蚀山脉/真实 3D 树木/马恩岛居民区平地接壤与高架自然过渡）+ 玩家内置过场基准测试 & 开发者 CLI 基准工具 + 165 FPS 深度减载优化（RTX 4070 Ti Ultra 平均 GPU 耗时 `-37.6%`、马恩岛 `-45.1%`、怒江 `-41.0%`）；全部 26 组单测、正反向 3D 射线校验与多视口 Chrome 截图均已验收通过 |
+| **三端裁剪与兼容门禁** | `npm run check:strip` 全绿（独立端 `512 MB` 预算，当前 `dist ≈ 35.29 MiB`，含 8 首主题 BGM + 5 图 Poly Haven CC0 写实 HDRI/PBR/Draco 外景资产，`0 src/dev` 泄漏）+ `node scripts/check_webview_compat.mjs` `0` 问题（Chrome 70 / ES2018 兼容） |
+| **本轮交接状态** | 已完成 5 张核心自然风光赛道（马恩岛 / 怒江 72 拐 / 烈日红岩峡谷 / 未来沙海 / 花见云海山道）现代 3D PBR 写实升级 + 3A 三层光影/泛光管线（Tokuyoshi–Kaplanyan 几何高光 AA + Jimenez 2014 Karis `MipmapBloomPass` + HDRI `16→32` 柔膝钳位）+ `PHANTOM-X` 轮毂原厂冗余卡钳剥离 + 双轨 AAA 性能基准测试系统；RTX 4070 Ti Ultra 全图稳锁 **S 级 165.0 FPS（0 卡顿，单泛光 GPU -17%）**，全部 26 组单测（含 5,760 组 GLB 挂点 + 5 图正反向射线校验）与多视口实拍均已验收通过 |
 
 ---
 
@@ -150,6 +150,11 @@ npm run test:v240
   - 开发者侧零依赖 Chrome CDP 基准工具 `scripts/benchmark_perf.mjs`（支持 `--label`、`--preset`、`--baseline` 与金帧对比截图）；
   - 实测 RTX 4070 Ti Ultra 下总评 **A → S（165Hz 满帧）**，Avg GPU **`4.61ms → 2.87ms`（-37.6%）**，Avg CPU **`3.97ms → 2.02ms`（-49.3%）**，马恩岛 GPU **-45.1%**、怒江 GPU **-41.0%**。
 
+### 阶段 9：第一批晴昼三图写实升级 + 3A 三层光影/泛光管线 + PHANTOM-X 轮毂修复（`v2.5.8-staging` · 2026-12-29）
+- **晴昼三图写实化（`redrock-canyon` / `solar-dune` / `sakura-cloudline`）**：新增 `DaytimeTerrain.ts`、`DaytimeLandmarks.ts` 与 Poly Haven CC0 纯天空 HDRI + 1K 红砂岩/洁净细沙 PBR；红岩升级有机大尺度层理与 3D 岩体/巨拱、沙海升级风吹沙纹+石英微闪+Fresnel 绿洲镜湖+羽叶枣椰树、樱花升级 410 棵真实 3D 背透樱花树+立雕富士山+柔羽云海+反翘笠木鸟居，全部保留原版高架与通道净空；配合 `meshoptimizer` 远景/阴影减面与实例级视锥剔除，5 图正反向射线校验全部 `0` 浮空/`0` 埋山/`0` 穿路/`0` 沉水。
+- **3A 三层光影与泛光管线**：车漆接入 Tokuyoshi–Kaplanyan 几何高光抗锯齿（`ChassisPaint.ts`），后处理以 Jimenez 2014 5 级 Karis 加权双滤波 `MipmapBloomPass` 替代 `UnrealBloomPass`（消除硬边橙/白方块爆闪、泛光 GPU 耗时降 **17%**），HDRI `clampIblRadiance` 定标 `16 → 32` 兼顾 `0 NaN/Inf` 与充沛日光通透度；RTX 4070 Ti Ultra 实测 **S 级 · 165.0 FPS · 1% Low 161.2 · 0 卡顿 · 平均 GPU 3.05 ms**。
+- **PHANTOM-X 轮毂修复**：从 `phantom-p1.glb` 旋转轴 `spinPivot` 剥离原厂冗余深灰卡钳（`Vehicle_Exterior_mm_misc`），并固化进 5,760 组 `test_glb_mounts.ts` 防回归断言。
+
 ---
 
 ## 四、 本机开发与多端编译环境清单
@@ -209,6 +214,6 @@ Compress-Archive -Path releases\NEON-APEX-vX.Y.Z-win64\* -DestinationPath releas
 2. **商业化广告正式开启条件**：
    - 软著审批及 TapADN 正式媒体资质通过后，仅需将 `rgc.config.ts` 中目标平台的 `defaultRemoteConfig.adsEnabled` 置为 `true`（或通过远端配置下发）即可无感启用每日补给与赛后翻倍激励视频。
 3. **中长期内容扩充规划**：
-   - **更多赛道高清写实化 & 新玩法**：独立端静态包体门禁已调整为 `512 MB`（当前 `dist ≈ 30.64 MiB`），后续将其余赛道逐步升级为现代 3D PBR 外景时，严格遵循 `AGENTS.md §3.G`（保护原版高架结构、真实三角形射线贴地校验、双尺度三平面材质、165Hz 阴影与预编译规范）与 `GAME_DEV_MASTER_ARCHITECTURE.md §6.5`。
+   - **后续批次赛道高清写实化 & 新玩法**：独立端静态包体门禁为 `512 MB`（当前 `dist ≈ 35.29 MiB`）；后续推进第二批（秋名山 / 暗影松林 / 跨海大桥 / 巅峰巨岛）与第三批（极光峡湾 / 都市夜景 / 过山车 / 隧道）时，严格遵循 `AGENTS.md §3.G`（原版高架保护、三角形射线贴地、3A 三层光影/泛光规范）与 `GAME_DEV_MASTER_ARCHITECTURE.md §6.5`。
    - **全服计时排行榜**：在现有 `rgc-studio-portal` 单 Worker 上直接挂载 Cloudflare D1（严禁为单游戏新增独立 Worker），保持核心竞速 100% 离线可玩。
 4. **临时文件说明**：`.post-tmp/` 已清理；旧会话遗留的 `scripts/qa_phase_a.mjs` 未纳入本轮提交，待确认无复现需求后可直接删除。

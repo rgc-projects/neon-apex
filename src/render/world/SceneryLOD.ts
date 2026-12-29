@@ -32,6 +32,12 @@ const PRESET_LOD_RANGES: Record<QualityPreset, PresetRanges> = {
  */
 export class SceneryLOD {
   private readonly entries: SceneryLodBand[] = [];
+  private readonly batches: {
+    mesh: THREE.InstancedMesh; tier: SceneryLodTier; matrices: THREE.Matrix4[];
+    spheres: THREE.Sphere[]; active: Uint8Array; order: Int32Array; shadowCount: number;
+  }[] = [];
+  private readonly frustum = new THREE.Frustum();
+  private readonly projection = new THREE.Matrix4();
   private detailDist: number;
   private nearDist: number;
   private midDist: number;
@@ -69,6 +75,63 @@ export class SceneryLOD {
     }
   }
 
+  // Dense kits benefit from finer rejection than a cell-sized bounding sphere.
+  // Compact into a fixed buffer, uploading only when membership changes.
+  public addBatch(mesh: THREE.InstancedMesh, matrices: THREE.Matrix4[], tier: SceneryLodTier): void {
+    if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+    const spheres = matrices.map(m => {
+      const bound = mesh.geometry.boundingSphere!.clone().applyMatrix4(m);
+      bound.radius += 1;
+      return bound;
+    });
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled = false;
+    const batch = { mesh, matrices, tier, spheres, active: new Uint8Array(matrices.length),
+      order: new Int32Array(matrices.length).fill(-1), shadowCount: 0 };
+    if (mesh.castShadow) {
+      let saved = 0;
+      mesh.onBeforeShadow = () => { saved = mesh.count; mesh.count = batch.shadowCount; };
+      mesh.onAfterShadow = () => { mesh.count = saved; };
+    }
+    this.batches.push(batch);
+  }
+
+  public updateVisibility(camera: THREE.Camera): void {
+    if (!this.batches.length) return;
+    this.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.projection);
+    for (let b = 0; b < this.batches.length; b++) {
+      const { mesh, matrices, tier, spheres, active, order } = this.batches[b];
+      const range = tier === 'detail' ? this.detailDist : tier === 'near' ? this.nearDist : this.midDist;
+      let count = 0, changed = false;
+      const batch = this.batches[b];
+      batch.shadowCount = 0;
+      // Near casters occupy a prefix. The depth pass draws that prefix alone.
+      for (let i = 0; i < matrices.length; i++) {
+        const sphere = spheres[i];
+        const distanceSq = camera.position.distanceToSquared(sphere.center);
+        const limit = (active[i] ? 1.15 : 1) * range + sphere.radius;
+        active[i] = distanceSq > limit * limit ? 0 :
+          mesh.castShadow && distanceSq < (78 + sphere.radius) ** 2 ? 2 : 1;
+      }
+      for (let pass = mesh.castShadow ? 2 : 1; pass > 0; pass--) {
+        for (let i = 0; i < matrices.length; i++) {
+          if (active[i] !== pass || (pass === 1 && !this.frustum.intersectsSphere(spheres[i]))) continue;
+          if (order[count] !== i) {
+            order[count] = i;
+            mesh.setMatrixAt(count, matrices[i]);
+            changed = true;
+          }
+          count++;
+        }
+        if (pass === 2) batch.shadowCount = count;
+      }
+      mesh.count = count;
+      mesh.visible = count > 0;
+      if (changed) mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
   public update(camPos: THREE.Vector3): void {
     for (let i = 0; i < this.entries.length; i++) {
       const e = this.entries[i];
@@ -92,6 +155,6 @@ export class SceneryLOD {
   }
 
   public getEntryCount(): number {
-    return this.entries.length;
+    return this.entries.length + this.batches.length;
   }
 }

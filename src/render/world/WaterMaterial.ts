@@ -4,6 +4,8 @@ import type { TrackTheme } from '../../types';
 import { getTrackLighting } from '../lighting/WorldLighting';
 
 const palette: Partial<Record<TrackTheme, [number, number]>> = {
+  dune: [0x095f6e, 0x45cdd6],
+  sakura: [0x0e4d8a, 0x62b4f6],
   manx: [0x0a2e45, 0x35698a],
   nujiang: [0x0c5968, 0x54b3bc],
   island: [0x0b243c, 0x7289a6],
@@ -54,6 +56,7 @@ export class WaterMaterial extends THREE.ShaderMaterial {
     const light = getTrackLighting(theme);
     const [deep, reflection] = palette[theme] ?? palette.city!;
     super({
+      defines: theme === 'dune' || theme === 'sakura' ? { LOCAL_LAKE: 1 } : {},
       uniforms: {
         waves: { value: normal },
         skyMap: { value: sky },
@@ -99,6 +102,13 @@ export class WaterMaterial extends THREE.ShaderMaterial {
           vec2 skyUv = vec2(atan(-V.z, V.x) * 0.15915494, 0.5 - asin(clamp(V.y, 0.0, 1.0)) * 0.31830989);
           skyUv.x = fract(skyUv.x);
           vec3 mist = texture2D(skyMap, (skyTransform * vec3(skyUv, 1.0)).xy).rgb;
+          #ifdef LOCAL_LAKE
+            vec3 R = reflect(-V, N);
+            vec2 reflectedUv = vec2(fract(atan(R.z, -R.x) * 0.15915494),
+              0.5 + asin(clamp(R.y, 0.0, 1.0)) * 0.31830989);
+            vec3 reflectedSky = texture2D(skyMap, (skyTransform * vec3(reflectedUv, 1.0)).xy).rgb;
+            water = mix(water, reflectedSky, 0.13 + 0.56 * fresnel);
+          #endif
           float haze = max(smoothstep(340.0, 1650.0, dist), 1.0 - smoothstep(0.0, 0.045, V.y));
           gl_FragColor = vec4(mix(water, mist, haze), 1.0);
           #include <tonemapping_fragment>

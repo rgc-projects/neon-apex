@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { getTrackLighting, isDaytimeTrack, WorldLighting } from '../src/render/lighting/WorldLighting';
+import { clampIblRadiance, getTrackLighting, isDaytimeTrack, WorldLighting } from '../src/render/lighting/WorldLighting';
+import { MipmapBloomPass } from '../src/render/post/MipmapBloomPass';
 import { SunShadowController } from '../src/render/lighting/SunShadowController';
 
 // No DOM, GL context or image fetches required.
@@ -14,11 +17,33 @@ const point = new THREE.Vector3();
 const direction = new THREE.Vector3();
 const tiers = [['ultra', 1536, 84], ['high', 1024, 68], ['custom', 1024, 68], ['medium', 1024, 56]] as const;
 
-for (const theme of ['nujiang', 'manx'] as const) {
+const values = {
+  manx: [2.15, 0.62, 0.26, 1.03, 0.46],
+  nujiang: [2.25, 0.58, 0.26, 1.04, 0.40],
+  canyon: [2.18, 0.56, 0.24, 1.04, 0.40],
+  dune: [2.04, 0.52, 0.22, 1.03, 0.40],
+  sakura: [2.22, 0.62, 0.28, 1.05, 0.45],
+};
+for (const theme of Object.keys(values) as (keyof typeof values)[]) {
   const profile = getTrackLighting(theme);
   assert.ok(isDaytimeTrack(theme));
   assert.deepEqual([profile.sunIntensity, profile.hemiIntensity, profile.rimIntensity, profile.exposure, profile.envIntensity],
-    theme === 'manx' ? [2.15, 0.62, 0.26, 1.03, 0.46] : [2.25, 0.58, 0.26, 1.04, 0.40]);
+    values[theme]);
+  if (theme !== 'manx') {
+    const bytes = readFileSync('public/world/env/' + theme + '.hdr');
+    const { data, width, height } = new RGBELoader().setDataType(THREE.FloatType).parse(bytes.buffer);
+    let peak = 0, pixel = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const luma = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      if (luma > peak) { peak = luma; pixel = i / 4; }
+    }
+    // Mirrored inside-sphere U is equivalent to the PMREM equirectangular lookup.
+    const azimuth = ((pixel % width + 0.5) / width - 0.5) * 2 * Math.PI;
+    const theta = (Math.floor(pixel / width) + 0.5) / height * Math.PI;
+    const expected = new THREE.Vector3(Math.cos(azimuth) * Math.sin(theta), Math.cos(theta),
+      Math.sin(azimuth) * Math.sin(theta));
+    assert.ok(profile.sunDir.angleTo(expected) < Math.PI / height, theme + ' key within one HDR pixel');
+  }
   world.apply(profile);
   shadows.setDirection(profile.sunDir);
   assert.equal(scene.environment, null);
@@ -52,10 +77,6 @@ for (const theme of ['nujiang', 'manx'] as const) {
   }
 }
 
-for (const theme of ['dune', 'canyon', 'sakura'] as const) {
-  assert.ok(isDaytimeTrack(theme));
-  assert.equal(getTrackLighting(theme).exposure, 1.05);
-}
 for (const theme of ['bridge', 'island', 'mountain', 'tunnel', 'akina', 'city', 'coaster', 'fjord'] as const) {
   assert.equal(isDaytimeTrack(theme), false);
 }
@@ -74,4 +95,77 @@ world.invalidate();
 world.restore();
 world.dispose();
 assert.equal(scene.children.length, 0);
-console.log('[PASS] Headless lighting, 360 km/h texel snapping, preset transitions and map disposal');
+
+// Verify HDRI sun-disc firefly clamping on real HalfFloat HDRIs (incl. 109k+ radiance in dune.hdr).
+for (const theme of ['manx', 'nujiang', 'canyon', 'dune', 'sakura'] as const) {
+  const bytes = readFileSync('public/world/env/' + theme + '.hdr');
+  const parsed = new RGBELoader().setDataType(THREE.HalfFloatType).parse(bytes.buffer);
+  const tex = new THREE.DataTexture(parsed.data, parsed.width, parsed.height, THREE.RGBAFormat, THREE.HalfFloatType);
+  clampIblRadiance(tex);
+  const half = tex.image.data as Uint16Array;
+  let maxClamped = 0;
+  for (let i = 0; i < half.length; i += 4) {
+    for (let c = 0; c < 3; c++) {
+      const v = THREE.DataUtils.fromHalfFloat(half[i + c]);
+      assert.ok(Number.isFinite(v), `${theme} must have zero NaN/Inf after IBL clamp`);
+      if (v > maxClamped) maxClamped = v;
+    }
+  }
+  assert.ok(maxClamped <= 32.1, `${theme} clamped peak ${maxClamped}`);
+  if (theme !== 'manx') assert.ok(maxClamped > 31, theme + ' lost sun energy');
+  tex.dispose();
+}
+
+// Check the unchanged corona, hue-preserving rolloff and non-finite inputs in both formats.
+for (const type of [THREE.FloatType, THREE.HalfFloatType] as const) {
+  const samples = [16, 12, 8, 1, 32, 16, 8, 1];
+  const data = type === THREE.FloatType
+    ? new Float32Array([...samples, Infinity, NaN, -Infinity, 1])
+    : new Uint16Array([...samples.map(THREE.DataUtils.toHalfFloat), 0x7c00, 0x7e00, 0xfc00, 0x3c00]);
+  const tex = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat, type);
+  clampIblRadiance(tex);
+  const rgba = data instanceof Uint16Array ? Array.from(data, THREE.DataUtils.fromHalfFloat) : Array.from(data);
+  assert.deepEqual(rgba.slice(0, 8), [16, 12, 8, 1, 24, 12, 6, 1]);
+  assert.ok(rgba.every(v => Number.isFinite(v) && v >= 0 && v <= 32.1));
+  tex.dispose();
+}
+console.log('[PASS] Headless lighting, IBL firefly clamp, 360 km/h texel snapping, preset transitions and map disposal');
+
+// Exercise the actual pass graph, including scaled odd sizes and repeated 1x1 mips.
+const bloom = new MipmapBloomPass();
+bloom.resolutionScale = 0.5;
+bloom.setSize(1830, 824);
+const input = new THREE.WebGLRenderTarget(1830, 824);
+const output = input.clone();
+const targets: THREE.WebGLRenderTarget[] = [];
+const materials = new Set<THREE.ShaderMaterial>();
+const geometries = new Set<THREE.BufferGeometry>();
+const renderer = {
+  autoClear: true,
+  setRenderTarget(target: THREE.WebGLRenderTarget) { targets.push(target); },
+  render(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>) {
+    const target = targets[targets.length - 1];
+    assert.notEqual(mesh.material.uniforms.source.value, target.texture);
+    assert.equal(this.autoClear, false);
+    if (targets.length > 5 && target !== output) assert.equal(mesh.material.blending, THREE.AdditiveBlending);
+    materials.add(mesh.material);
+    geometries.add(mesh.geometry);
+  },
+};
+bloom.render(renderer as unknown as THREE.WebGLRenderer, output, input);
+assert.ok(renderer.autoClear);
+const chain = targets.slice(0, 5);
+assert.deepEqual(chain.map(t => [t.width, t.height]), [[458,206], [229,103], [115,52], [58,26], [29,13]]);
+assert.equal(targets.length, 10);
+for (let i = 0; i < 4; i++) assert.equal(targets[i + 5], chain[3 - i]);
+assert.equal(targets[9], output);
+bloom.setSize(1, 1);
+assert.ok(chain.every(t => t.width === 1 && t.height === 1 && t.texture.type === THREE.HalfFloatType));
+const resources = new Set([...chain, ...materials, ...geometries]);
+assert.equal(resources.size, 10);
+for (const resource of resources) resource.addEventListener('dispose', () => resources.delete(resource));
+bloom.dispose();
+assert.equal(resources.size, 0);
+input.dispose();
+output.dispose();
+console.log('[PASS] Bloom downsample, additive upsample, resize, state restoration and disposal');
