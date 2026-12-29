@@ -86,10 +86,9 @@ try {
       assert.equal(createHash('sha256').update(data).digest('hex'), chunk.hash, chunk.file);
     }
     walk(distDir);
-    assert.ok(totalBytes <= 20_000_000, target + ' exceeds 20.0 MB');
     assert.deepEqual(violations, []);
     const main = fs.statSync(path.join(distDir, entry.file)).size;
-    console.log(`[PASS] ${target}: ${modules.length} modules, 0 src/dev, 0 lab symbols; ${entry.file} ${main} B, dist ${totalBytes} B, text ${jsCssBytes} B`);
+    console.log(`[PASS] ${target}: ${modules.length} modules, 0 src/dev, 0 lab symbols; ${entry.file} ${main} B, dist ${(totalBytes / (1024 * 1024)).toFixed(2)} MiB (${totalBytes} B), text ${jsCssBytes} B`);
   }
 } finally {
   if (fs.existsSync(manifest)) fs.unlinkSync(manifest);

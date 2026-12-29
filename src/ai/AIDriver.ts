@@ -12,7 +12,7 @@ export class AIDriver {
   private dynamicLaneBias = 0;
   private nitroCooldown = 0;
 
-  constructor(profile: AIRacerProfile) {
+  constructor(profile: AIRacerProfile, private readonly random = Math.random) {
     this.profile = profile;
     this.dynamicLaneBias = profile.preferredLine;
   }
@@ -30,8 +30,8 @@ export class AIDriver {
     this.nitroCooldown = Math.max(0, this.nitroCooldown - dt);
 
     if (this.laneOffsetTimer <= 0) {
-      this.laneOffsetTimer = 2.5 + Math.random() * 3.0;
-      this.dynamicLaneBias = this.profile.preferredLine + (Math.random() - 0.5) * 0.35;
+      this.laneOffsetTimer = 2.5 + this.random() * 3.0;
+      this.dynamicLaneBias = this.profile.preferredLine + (this.random() - 0.5) * 0.35;
     }
 
     const halfW = spline.halfWidth;
@@ -133,7 +133,7 @@ export class AIDriver {
     ) {
       nitro = true;
       const cdBase = difficulty === 'rookie' ? 6.8 : difficulty === 'pro' ? 4.8 : difficulty === 'expert' ? 4.0 : 3.2;
-      this.nitroCooldown = cdBase + Math.random() * 2.8;
+      this.nitroCooldown = cdBase + this.random() * 2.8;
     }
 
     // 7. Time-Gap-Based Anti-Slingshot Rubber-Banding (fair on both 3km sprints and 60.7km Isle of Man):

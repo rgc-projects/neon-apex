@@ -19,6 +19,9 @@ export interface SmashableCone {
 export class DestructibleProps {
   public readonly group = new THREE.Group();
   public readonly cones: SmashableCone[] = [];
+  private readonly activeCones: SmashableCone[] = [];
+  private readonly spatialGrid = new Map<string, SmashableCone[]>();
+  private static readonly CELL_SIZE = 24;
   private readonly disposables: (THREE.BufferGeometry | THREE.Material)[] = [];
   private readonly instMeshes: THREE.InstancedMesh[] = [];
   private readonly tmpMat = new THREE.Matrix4();
@@ -89,7 +92,7 @@ export class DestructibleProps {
         basis.makeBasis(f.right, f.up, negTan);
         const homeQuat = new THREE.Quaternion().setFromRotationMatrix(basis);
 
-        this.cones.push({
+        const cone: SmashableCone = {
           index: this.cones.length,
           homePos,
           homeQuat,
@@ -101,7 +104,17 @@ export class DestructibleProps {
           d,
           hit: false,
           respawnTimer: 0,
-        });
+        };
+        this.cones.push(cone);
+        const gx = Math.floor(homePos.x / DestructibleProps.CELL_SIZE);
+        const gz = Math.floor(homePos.z / DestructibleProps.CELL_SIZE);
+        const key = `${gx},${gz}`;
+        let cell = this.spatialGrid.get(key);
+        if (!cell) {
+          cell = [];
+          this.spatialGrid.set(key, cell);
+        }
+        cell.push(cone);
       }
     }
 
@@ -139,55 +152,82 @@ export class DestructibleProps {
     }
   }
 
-  private markMatricesDirty(): void {
+  private markMatricesDirty(minIdx?: number, maxIdx?: number): void {
+    const partial =
+      typeof minIdx === 'number' &&
+      typeof maxIdx === 'number' &&
+      minIdx >= 0 &&
+      maxIdx >= minIdx;
     for (let i = 0; i < this.instMeshes.length; i++) {
-      this.instMeshes[i].instanceMatrix.needsUpdate = true;
+      const attr = this.instMeshes[i].instanceMatrix;
+      if (partial && typeof attr.clearUpdateRanges === 'function') {
+        attr.clearUpdateRanges();
+        attr.addUpdateRange(minIdx * 16, (maxIdx - minIdx + 1) * 16);
+      } else if (typeof attr.clearUpdateRanges === 'function') {
+        attr.clearUpdateRanges();
+      }
+      attr.needsUpdate = true;
     }
   }
 
-  /** Checks car proximity and launches cones dramatically on impact */
+  /** Checks car proximity via 2D spatial hash and launches cones dramatically on impact */
   public checkHit(
     carPos: THREE.Vector3,
     carForward: THREE.Vector3,
     carSpeed: number,
     onSmash?: (pos: THREE.Vector3) => void
   ): number {
+    if (this.cones.length === 0) return 0;
     let hitCount = 0;
     const hitRadiusSq = 2.65 * 2.65;
+    const cx = Math.floor(carPos.x / DestructibleProps.CELL_SIZE);
+    const cz = Math.floor(carPos.z / DestructibleProps.CELL_SIZE);
 
-    for (const c of this.cones) {
-      if (c.hit) continue;
-      if (c.pos.distanceToSquared(carPos) < hitRadiusSq) {
-        c.hit = true;
-        c.respawnTimer = 14.0;
-        const launchSpeed = Math.max(22, carSpeed * 0.95);
-        this.tmpAway.copy(c.pos).sub(carPos).normalize();
-        c.vel
-          .copy(carForward)
-          .multiplyScalar(launchSpeed * 0.85)
-          .addScaledVector(this.tmpAway, 12 + Math.random() * 8);
-        c.vel.y += 10 + Math.random() * 9;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const cell = this.spatialGrid.get(`${cx + dx},${cz + dz}`);
+        if (!cell) continue;
+        for (let i = 0; i < cell.length; i++) {
+          const c = cell[i];
+          if (c.hit) continue;
+          if (c.pos.distanceToSquared(carPos) < hitRadiusSq) {
+            c.hit = true;
+            c.respawnTimer = 14.0;
+            const launchSpeed = Math.max(22, carSpeed * 0.95);
+            this.tmpAway.copy(c.pos).sub(carPos).normalize();
+            c.vel
+              .copy(carForward)
+              .multiplyScalar(launchSpeed * 0.85)
+              .addScaledVector(this.tmpAway, 12 + Math.random() * 8);
+            c.vel.y += 10 + Math.random() * 9;
 
-        c.angVel.set(
-          (Math.random() - 0.5) * 18,
-          (Math.random() - 0.5) * 18,
-          (Math.random() - 0.5) * 18
-        );
+            c.angVel.set(
+              (Math.random() - 0.5) * 18,
+              (Math.random() - 0.5) * 18,
+              (Math.random() - 0.5) * 18
+            );
 
-        hitCount++;
-        if (onSmash) onSmash(c.pos);
+            this.activeCones.push(c);
+            hitCount++;
+            if (onSmash) onSmash(c.pos);
+          }
+        }
       }
     }
     return hitCount;
   }
 
   public update(dt: number): void {
+    if (this.activeCones.length === 0) return;
     const gravity = 32;
-    let dirty = false;
+    let minIdx = Infinity;
+    let maxIdx = -1;
 
-    for (const c of this.cones) {
-      if (!c.hit) continue;
-      dirty = true;
+    for (let i = this.activeCones.length - 1; i >= 0; i--) {
+      const c = this.activeCones[i];
+      if (c.index < minIdx) minIdx = c.index;
+      if (c.index > maxIdx) maxIdx = c.index;
+
       c.respawnTimer -= dt;
       if (c.respawnTimer <= 0) {
         c.hit = false;
@@ -196,6 +236,10 @@ export class DestructibleProps {
         c.vel.set(0, 0, 0);
         c.angVel.set(0, 0, 0);
         this.writeConeMatrix(c.index, c.homePos, c.homeQuat, 1);
+        const last = this.activeCones.pop()!;
+        if (i < this.activeCones.length) {
+          this.activeCones[i] = last;
+        }
         continue;
       }
 
@@ -219,13 +263,14 @@ export class DestructibleProps {
       this.writeConeMatrix(c.index, c.pos, this.tmpQuat, sc);
     }
 
-    if (dirty) {
-      this.markMatricesDirty();
+    if (maxIdx >= minIdx) {
+      this.markMatricesDirty(minIdx, maxIdx);
     }
   }
 
   public resetAll(): void {
     if (this.cones.length === 0) return;
+    this.activeCones.length = 0;
     for (const c of this.cones) {
       c.hit = false;
       c.respawnTimer = 0;

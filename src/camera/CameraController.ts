@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ChaseCameraStyle } from '../settings/SettingsManager';
 import { CameraMode } from '../types';
 import { clamp, damp } from '../utils/math';
 import { RacerPhysics } from '../vehicle/CarPhysics';
@@ -36,6 +37,7 @@ export class CameraController {
   private finishOrbitAngle = 0;
   private initialized = false;
   private mobileMode = false;
+  private chaseStyle: ChaseCameraStyle = 'classic';
 
   private readonly _targetPos = new THREE.Vector3();
   private readonly _targetLook = new THREE.Vector3();
@@ -96,7 +98,12 @@ export class CameraController {
     this.mobileMode = mobile;
   }
 
+  public setChaseStyle(style: ChaseCameraStyle): void {
+    this.chaseStyle = style;
+  }
+
   private isMobileViewport(): boolean {
+    if (typeof window === 'undefined') return this.mobileMode;
     const minDim = Math.min(window.innerWidth, window.innerHeight);
     return this.mobileMode || minDim <= 560;
   }
@@ -209,7 +216,7 @@ export class CameraController {
     this.menuOrbitVel = 0;
     this.showroomZoomFactor = this.showroomZoomTarget;
     const isMobLandscape = this.isMobileViewport() && this.camera.aspect >= 1.35;
-    const isMobPortrait = window.innerWidth < 760 && window.innerHeight > window.innerWidth;
+    const isMobPortrait = typeof window !== 'undefined' && window.innerWidth < 760 && window.innerHeight > window.innerWidth;
     const baseDist = isMobPortrait ? (this.garageFocus ? 17.2 : 18.5) : isMobLandscape ? 6.9 : 8.4;
     const dist = baseDist * this.menuZoomScale * this.showroomZoomFactor;
     const baseY = isMobPortrait ? 2.8 : isMobLandscape ? 2.15 : 2.45;
@@ -269,7 +276,7 @@ export class CameraController {
     }
     this.showroomZoomFactor = damp(this.showroomZoomFactor, this.showroomZoomTarget, 7.5, dt);
     const isMobLandscape = this.isMobileViewport() && this.camera.aspect >= 1.35;
-    const isMobPortrait = window.innerWidth < 760 && window.innerHeight > window.innerWidth;
+    const isMobPortrait = typeof window !== 'undefined' && window.innerWidth < 760 && window.innerHeight > window.innerWidth;
     const baseDist = isMobPortrait ? (this.garageFocus ? 17.2 : 18.5) : isMobLandscape ? 6.9 : 8.4;
     const dist = baseDist * this.menuZoomScale * this.showroomZoomFactor;
     const baseY = isMobPortrait ? 2.8 : isMobLandscape ? 2.15 : 2.45;
@@ -376,7 +383,6 @@ export class CameraController {
     }
 
     // Dynamic Arcade 3rd-Person Chase Camera with Corner-Apex Lookahead during Drift!
-    // Desktop PC framing stays 100% untouched; Mobile viewports adapt seamlessly to ultrawide (19.5:9 / 20:9 / 21:9) & portrait!
     const isMob = this.isMobileViewport();
     const aspect = this.camera.aspect;
     const isMobLandscape = isMob && aspect >= 1.35;
@@ -392,31 +398,45 @@ export class CameraController {
     let minFov: number;
     let maxFov: number;
 
+    const cinematic = this.chaseStyle === 'cinematic';
     if (isMobLandscape) {
       // Continuous Horizontal-FOV compensation for modern long phones (16:9 -> 19.5:9 -> 20:9 -> 2.6:1 with browser bar)
-      // Pulls camera closer & tightens vertical FOV so the Ferrari looks heroic & sharp instead of tiny/fisheyed!
       const ultra = clamp((aspect - 1.65) / 0.85, 0, 1);
-      backDist = (5.95 - ultra * 0.45) + speedRatio * 0.85 + boostAdd * 0.85 + (racer.isDrifting ? 0.48 : 0);
-      height = (2.22 - ultra * 0.14) + (racer.isAirborne ? 0.55 : 0) - boostAdd * 0.14 + (racer.isDrifting ? 0.15 : 0);
+      const distMul = cinematic ? 0.88 : 1.0;
+      backDist = ((5.95 - ultra * 0.45) + speedRatio * 0.85 + boostAdd * 0.85 + (racer.isDrifting ? 0.48 : 0)) * distMul;
+      height = ((2.22 - ultra * 0.14) + (racer.isAirborne ? 0.55 : 0) - boostAdd * 0.14 + (racer.isDrifting ? 0.15 : 0)) * (cinematic ? 0.92 : 1.0);
       lookAhead = 15.5;
-      lookUp = 0.98;
-      baseFov = 51.5 - ultra * 7.5;
-      speedFovAdd = 12.0;
-      boostFovAdd = 9.5;
-      minFov = 42;
-      maxFov = 70;
+      lookUp = cinematic ? 0.82 : 0.98;
+      baseFov = (cinematic ? 47.5 : 51.5) - ultra * 7.5;
+      speedFovAdd = cinematic ? 9.0 : 12.0;
+      boostFovAdd = cinematic ? 7.0 : 9.5;
+      minFov = cinematic ? 39 : 42;
+      maxFov = cinematic ? 64 : 70;
     } else if (isMobPortrait) {
-      backDist = 7.1 + speedRatio * 1.15 + boostAdd * 1.05 + (racer.isDrifting ? 0.65 : 0);
-      height = 2.82 + (racer.isAirborne ? 0.65 : 0) - boostAdd * 0.2 + (racer.isDrifting ? 0.2 : 0);
+      const distMul = cinematic ? 0.88 : 1.0;
+      backDist = (7.1 + speedRatio * 1.15 + boostAdd * 1.05 + (racer.isDrifting ? 0.65 : 0)) * distMul;
+      height = (2.82 + (racer.isAirborne ? 0.65 : 0) - boostAdd * 0.2 + (racer.isDrifting ? 0.2 : 0)) * (cinematic ? 0.92 : 1.0);
       lookAhead = 16.5;
-      lookUp = 1.12;
-      baseFov = 66;
-      speedFovAdd = 14;
-      boostFovAdd = 11;
-      minFov = 64;
-      maxFov = 92;
+      lookUp = cinematic ? 0.98 : 1.12;
+      baseFov = cinematic ? 60 : 66;
+      speedFovAdd = cinematic ? 10 : 14;
+      boostFovAdd = cinematic ? 8 : 11;
+      minFov = cinematic ? 58 : 64;
+      maxFov = cinematic ? 80 : 92;
+    } else if (cinematic) {
+      // Modern Hero Close-Up framing: bold car presence & clear paint reflections!
+      const rest = isMob ? 0 : 1 - THREE.MathUtils.smoothstep(speedRatio, 0, 0.88);
+      backDist = 5.65 + rest * 1.34 + speedRatio * 1.15 + boostAdd * 0.90 + (racer.isDrifting ? 0.75 : 0);
+      height = 2.15 + rest * 0.18 + (racer.isAirborne ? 0.75 : 0) - boostAdd * 0.10 + (racer.isDrifting ? 0.22 : 0);
+      lookAhead = 17;
+      lookUp = 1.15 - 1.65 * rest;
+      baseFov = 56;
+      speedFovAdd = 11;
+      boostFovAdd = 8;
+      minFov = 56;
+      maxFov = 80;
     } else {
-      // Original Desktop PC framing (100% preserved!)
+      // Classic High-Speed Arcade framing (original default — maximum speed sensation & wide corner visibility!)
       backDist = 7.4 + speedRatio * 1.45 + boostAdd * 1.35 + (racer.isDrifting ? 0.75 : 0);
       height = 2.75 + (racer.isAirborne ? 0.75 : 0) - boostAdd * 0.25 + (racer.isDrifting ? 0.22 : 0);
       lookAhead = 17;
@@ -426,6 +446,15 @@ export class CameraController {
       boostFovAdd = 15;
       minFov = 60;
       maxFov = 96;
+    }
+
+    const targetFov = clamp(baseFov + speedRatio * speedFovAdd + boostAdd * boostFovAdd, minFov, maxFov);
+    this.currentFov = damp(this.currentFov, targetFov, 7.5, dt);
+    if (cinematic || isMobLandscape) {
+      // At grid speeds the near bumper can fall below the tightened vertical field of view.
+      const halfView = Math.tan(this.currentFov * Math.PI / 360);
+      const minPitch = Math.atan2(height, backDist - 2.2) - Math.atan(0.80 * halfView);
+      if (minPitch > 0) lookUp = Math.min(lookUp, height - (lookAhead + backDist) * Math.tan(minPitch));
     }
 
     // Swing camera slightly to the OUTSIDE of the drift while aiming lookAt INTO the apex!
@@ -466,6 +495,12 @@ export class CameraController {
       const lookLambda = 16.0 + loopBlend * 6.0;
       const upLambda = 8.0 + loopBlend * 12.0;
       this.currentPos.lerp(this._targetPos, 1 - Math.exp(-posLambda * dt));
+      // At 360 km/h the position damper alone trails by another 7 m. Bound only
+      // longitudinal lag so steering, banking and drift still ease independently.
+      if (cinematic && !isMob) {
+        const lag = this._targetPos.dot(followDir) - this.currentPos.dot(followDir);
+        if (lag > 3) this.currentPos.addScaledVector(followDir, lag - 3);
+      }
       this.currentLook.lerp(this._targetLook, 1 - Math.exp(-lookLambda * dt));
       this.currentUp.lerp(this._targetUp, 1 - Math.exp(-upLambda * dt));
       if (this.currentUp.lengthSq() < 1e-4) this.currentUp.copy(this._targetUp);
@@ -488,9 +523,6 @@ export class CameraController {
     this.camera.up.copy(this.currentUp);
     this.camera.lookAt(this.currentLook);
 
-    // Dynamic FOV pull for insane arcade speed feel
-    const targetFov = baseFov + speedRatio * speedFovAdd + boostAdd * boostFovAdd;
-    this.currentFov = damp(this.currentFov, clamp(targetFov, minFov, maxFov), 7.5, dt);
     this.camera.fov = this.currentFov;
     this.camera.updateProjectionMatrix();
   }

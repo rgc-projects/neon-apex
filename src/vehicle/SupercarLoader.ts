@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { loadLocalScene, releaseDecodersIfIdle } from '../render/assets/LocalGLTF';
 
 /**
  * Multi-GLB offline vehicle asset manager.
@@ -10,29 +9,8 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 class SupercarAssetManager {
   private readonly templatePromises = new Map<string, Promise<THREE.Group>>();
   private readonly cachedTemplates = new Map<string, THREE.Group>();
-  private dracoLoader: DRACOLoader | null = null;
-  private gltfLoader: GLTFLoader | null = null;
-  private inFlight = 0;
-
-  private ensureLoaders(): GLTFLoader {
-    if (!this.gltfLoader) {
-      const base = import.meta.env.BASE_URL || './';
-      this.dracoLoader = new DRACOLoader();
-      this.dracoLoader.setDecoderPath(`${base}draco/`);
-      this.gltfLoader = new GLTFLoader();
-      this.gltfLoader.setDRACOLoader(this.dracoLoader);
-    }
-    return this.gltfLoader;
-  }
-
-  /** Free Draco WASM worker pool once no loads are in flight; recreated lazily on any future cache miss. */
   public releaseDecodersIfIdle(): void {
-    if (this.inFlight > 0) return;
-    if (this.dracoLoader) {
-      this.dracoLoader.dispose();
-      this.dracoLoader = null;
-    }
-    this.gltfLoader = null;
+    releaseDecodersIfIdle();
   }
 
   public loadModel(modelFile = 'supercar.glb'): Promise<THREE.Group> {
@@ -45,29 +23,10 @@ class SupercarAssetManager {
       return pending;
     }
 
-    const base = import.meta.env.BASE_URL || './';
-    const loader = this.ensureLoaders();
-    this.inFlight += 1;
-
-    const promise = new Promise<THREE.Group>((resolve, reject) => {
-      loader.load(
-        `${base}models/${modelFile}`,
-        (gltf) => {
-          this.inFlight = Math.max(0, this.inFlight - 1);
-          this.templatePromises.delete(modelFile);
-          const root = gltf.scene;
-          root.updateMatrixWorld(true);
-          this.cachedTemplates.set(modelFile, root);
-          resolve(root);
-        },
-        undefined,
-        (err) => {
-          this.inFlight = Math.max(0, this.inFlight - 1);
-          this.templatePromises.delete(modelFile);
-          reject(err);
-        }
-      );
-    });
+    const promise = loadLocalScene(`models/${modelFile}`).then(root => {
+      this.cachedTemplates.set(modelFile, root);
+      return root;
+    }).finally(() => this.templatePromises.delete(modelFile));
 
     this.templatePromises.set(modelFile, promise);
     return promise;

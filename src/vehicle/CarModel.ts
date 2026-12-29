@@ -102,6 +102,8 @@ export class CarModel {
   private readonly brakeDiscMat: THREE.MeshStandardMaterial;
   private readonly headlightMat: THREE.MeshBasicMaterial;
   private headlightBeamMat: THREE.MeshBasicMaterial | null = null;
+  private headlightBeamL: THREE.Mesh | null = null;
+  private headlightBeamR: THREE.Mesh | null = null;
   private readonly wingGlowMat: THREE.MeshBasicMaterial;
   private readonly brakeLightMat: THREE.MeshStandardMaterial;
   private readonly rearBounceMat: THREE.MeshBasicMaterial;
@@ -240,6 +242,19 @@ export class CarModel {
     }
   }
 
+  // Run after batching and on part swaps, never in the visual update loop.
+  private configurePlayerShadows(root: THREE.Object3D): void {
+    if (!this.isPlayer) return;
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || !obj.visible || obj.name.toLowerCase().includes('shadow_plane')) return;
+      const mat = obj.material;
+      if (!(mat instanceof THREE.MeshStandardMaterial) || mat.transparent || mat === this.glassMat ||
+          mat === this.brakeLightMat) return;
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    });
+  }
+
   /** Swaps procedural spoiler cleanly with immediate disposal of previous PartHandle geometries */
   public setSpoiler(spoilerId: SpoilerId): void {
     if (this.disposed) return;
@@ -262,6 +277,7 @@ export class CarModel {
     this.rearWingFlap = handle.wingFlap;
     this.wingBaseAngle = handle.wingBaseAngle;
     this.spoilerSlot.add(handle.group);
+    this.configurePlayerShadows(handle.group);
   }
 
   /** Swaps procedural front splitter / side skirts / diffuser / canards kit cleanly */
@@ -284,6 +300,7 @@ export class CarModel {
     this.activeBodyKitHandle = handle;
     this.activeBodyKitId = kitId;
     this.bodyKitSlot.add(handle.group);
+    this.configurePlayerShadows(handle.group);
   }
 
   /** Swaps procedural forged wheel rim geometry across all 4 wheels with zero GLB reload */
@@ -419,6 +436,11 @@ export class CarModel {
       this.headlightBeamMat.color.setHex(beamHex);
       this.headlightBeamMat.opacity = tint === 'stock' ? 0.16 : 0.28;
     }
+  }
+
+  public setHeadlightBeamsVisible(visible: boolean): void {
+    if (this.headlightBeamL) this.headlightBeamL.visible = visible;
+    if (this.headlightBeamR) this.headlightBeamR.visible = visible;
   }
 
   declare readonly inspection: Readonly<{
@@ -726,6 +748,8 @@ export class CarModel {
       beamR.position.set(0.82, 0.09, -11.2);
       beamL.name = 'headlightBeamL';
       beamR.name = 'headlightBeamR';
+      this.headlightBeamL = beamL;
+      this.headlightBeamR = beamR;
       this.driftYawPivot.add(beamL, beamR);
       this.disposables.push(beamGeo, beamMat);
 
@@ -734,6 +758,7 @@ export class CarModel {
 
     // Build Fixed Carbon Aero + Initial Swappable BodyKit/Spoiler + Afterburner Exhaust Thrusters
     this.buildFixedAeroKit();
+    this.configurePlayerShadows(this.fixedAeroSlot);
     this.setBodyKit('stock');
     this.setSpoiler('stock');
     this.nitroPointLight = new THREE.PointLight(0xff9a3c, 0, 15, 1.6);
@@ -976,6 +1001,7 @@ export class CarModel {
     this.batchStaticBodyMeshes(wrapper, preservedNodes, `${modelFile}:body`);
 
     this.bodySlot.add(wrapper);
+    this.configurePlayerShadows(wrapper);
     const pivots = [...localWheelsGroup.children];
     for (const p of pivots) {
       this.wheelContainer.add(p);
@@ -1613,6 +1639,7 @@ export class CarModel {
     const mesh = new THREE.Mesh(geo, this.paintMat);
     mesh.position.set(0, 0.62, 0.1);
     this.bodySlot.add(mesh);
+    this.configurePlayerShadows(mesh);
     this.fallbackShellGeo = geo;
   }
 

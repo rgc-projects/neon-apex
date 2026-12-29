@@ -6,7 +6,7 @@ This document is the authoritative operating manual for AI coding agents and hum
 
 ## 1. Project Identity & Architecture
 
-- **Product**: **NEON APEX** — 3D Photorealistic Arcade Racing Game (`v2.4.0` baseline, Android `versionCode 20`, Windows `2.4.0.0`, with `v2.5.0-staging` integrated on `main`).
+- **Product**: **NEON APEX** — 3D Photorealistic Arcade Racing Game (`v2.5.7` released baseline; `v2.5.8-staging` on `main` with modern PBR world visuals, spatial chunking & AAA dual benchmark suite).
 - **Single-Codebase, Triple-Platform Stack**:
   - **Web**: Vite 6 + TypeScript 5.6 + Three.js `^0.170.0` (WebGL2 + EffectComposer + MSAA/SMAA + UnrealBloom) + 100% Procedural Web Audio API + **`@rgc/game-kit v0.1.3`**, deployed to **Cloudflare Workers Static Assets** (`neon-apex.gcrdev.top`) and synced automatically to DreamStar Studio Portal R2 (`games.gcrdev.top/play/neon-apex`) via `.github/workflows/deploy-r2.yml`.
   - **Android Native**: **Capacitor 7** (`capacitor.config.ts` + `android/`) wrapping `./dist` for 100% offline execution inside Android System WebView (`top.gcrdev.neonapex`), with **TapSDK `v4.11.3`** (login + cloud save) and **TapADN `5.3.5.6`** (rewarded ads, currently switch-hidden via `adsEnabled: false`), compiled via GitHub Actions (`.github/workflows/build-android.yml`).
@@ -34,13 +34,17 @@ neon-apex/
 ├── public/
 │   ├── privacy.html                  # Standalone Chinese privacy policy page (live at /privacy.html)
 │   ├── models/                       # 5 bundled Draco-compressed GLBs + pre-rendered car thumbnails
+│   ├── world/                        # Poly Haven CC0 HDRIs, 2K sky domes, 2K scanned PBR road textures & Draco+WebP cliff/foliage kits
+│   ├── audio/bgm/                    # 8 normalized original theme soundtrack MP3s (streamed with 650ms crossfade)
 │   ├── draco/                        # Offline Draco WASM decoder (zero runtime CDN requests)
 │   ├── manifest.json                 # PWA fullscreen manifest (start_url: "./")
 │   └── _headers                      # Cloudflare immutable asset caching headers
 ├── android/                          # Capacitor 7 Android native project (TapSDK v4.11.3 + TapADN 5.3.5.6; arm64-v8a / armeabi-v7a)
 ├── scripts/
-│   ├── run-tests.mjs                 # Automated Node test runner (economy_perf, share_codes, profile_p0, cloud_p3, ads_tapadn, hud_layout, shop_achievements, rank_ai_assists, etc.)
-│   └── check_dev_stripping.mjs       # 3-target production gate (taptap / android / web): 0 src/dev leakage + <= 8.40 MB dist assertion
+│   ├── run-tests.mjs                 # Automated Node test runner (26 suites incl. benchmark_metrics, world_lighting, world_surfaces raycast audit, track_visibility, instance_buckets, frame_pacer, runtime_recovery)
+│   ├── check_dev_stripping.mjs       # 3-target production gate (taptap / android / web): 0 src/dev leakage + bundle size report (standalone app budget: 512 MB)
+│   ├── check_webview_compat.mjs      # Chrome 70 / ES2018 WebView compatibility gate (0 inset:/:has()/complex :not()/ES2020+ syntax)
+│   └── benchmark_perf.mjs            # Zero-dependency Chrome CDP automated GPU/FPS/visual regression benchmark CLI
 ├── docs/
 │   ├── CUSTOMIZATION_AND_LAB_DESIGN.md  # Customization Garage 2.0, PI/aero math & Studio Lab 3.0 design
 │   ├── TRACK_AND_DRIFT_DESIGN.md        # Track geometry, banking, zero-clipping & drift physics specification
@@ -56,7 +60,9 @@ neon-apex/
     ├── platform/NativeBridge.ts      # Capacitor.isNativePlatform()-guarded StatusBar, Haptics, Orientation, Back Button, TapSDK/TapADN bridges
     ├── game/GameEngine.ts            # Main loop, dynamic WebGL2/Direct render pipeline, shader prewarm, showroom framing & race state machine
     ├── config/                       # cars.ts (5 supercars), tracks.ts (11 circuits), isleOfManTrack, nujiangTrack, auroraFjordTrack, superAkinaTrack, etc.
-    ├── track/                        # TrackSpline.ts, TrackBuilder.ts, SceneryBuilder.ts, TrackVariant.ts
+    ├── track/                        # TrackSpline.ts, TrackBuilder.ts, SceneryBuilder.ts, TrackVariant.ts, PilotRoadside.ts, ViaductSupports.ts, BuildSteps.ts, spatial/{TrackChunkIndex,VisibleRangePool,TrackVisibility,InstanceBuckets}.ts
+    ├── render/                       # Modular PBR world rendering: lighting/{WorldLighting,SunShadowController}, road/{RoadSurfaceMaterial,RoadsideGeometry}, terrain/TriplanarTerrainMaterial, assets/{EnvironmentKitLoader,Foliage,LocalGLTF}, world/{AerialPerspective,SceneryLOD,WaterMaterial,WorldMaterialLibrary}
+    ├── runtime/                      # FramePacer.ts, RaceFeedbackBus.ts, RuntimeRecovery.ts, FrameDiagnostics.ts, GpuFrameTimer.ts, BenchmarkMetrics.ts, BenchmarkRun.ts
     ├── race/                         # RaceRoute.ts, RaceProgress.ts, GhostSystem.ts (two-pass Fresnel GLB hologram + IndexedDB LRU)
     ├── records/RecordsManager.ts     # Records v2/v3 keyed by track:route:direction:mode:laps:rulesetVersion
     ├── progression/                  # Unified ProfileRepository/ProfileSlots (NAP2 raw-DEFLATE), TapCloudSession, RewardedAdService, CurrencyManager, CarShop, AchievementCatalog/Manager, MasteryManager, CosmeticManager, PerformanceCalculator/Manager, VehicleMechanicalLoadout, VehicleVisualLoadout, LiveryPresets, SavedBuilds, ShareCodeCodec
@@ -71,7 +77,8 @@ neon-apex/
     │   ├── DealershipUI.ts           # Side-Split Car Dealership Showroom (filters, sound preview, showroom test drive, purchase)
     │   ├── GarageUI.ts               # Customization Workshop 2.0 (performance, tuning, aero, rims, liveries, presets, share codes)
     │   ├── AchievementsModal.ts      # 18-achievement showcase & claim modal
-    │   ├── SettingsUI.ts             # Multi-tab Settings Hub (Graphics / Controls / Audio / Save & Cloud / Language)
+    │   ├── SettingsUI.ts             # Multi-tab Settings Hub (Graphics + Benchmark trigger / Controls + Chase Cam Style / Audio + BGM Radio / Save / Language)
+    │   ├── BenchmarkUI.ts            # Live cinematic benchmark telemetry HUD & post-run AAA summary modal (Avg / 1% Low / 0.1% Low / P95 / P99 / GPU ms / timeline chart)
     │   ├── HudLayoutEditor.ts        # Drag-and-drop mobile touch HUD layout editor (3 presets, 2 cloud slots, NAH1 share codes, 60s preview)
     │   ├── HUD.ts / TouchControls.ts / ResultsUI.ts / PrivacyModal.ts
     │   └── components/               # TrackPosterArt.ts, UiIcons.ts, VehiclePerformanceStrip.ts, VehicleSelectorCard.ts, LiveryControls.ts, SharePanel.ts, SaveTab.ts, TapAccountBar.ts, TapGuestPrompt.ts, RewardedVideo.ts
@@ -83,10 +90,9 @@ neon-apex/
 ## 3. Hard Engineering Invariants (Do Not Break)
 
 ### A. Single-Codebase Parity, DEV Stripping & Bundle Budget
-1. **Zero-Byte `src/dev/` Stripping & 8.40 MB Bundle Cap (`npm run check:strip`)**:
-   - Production builds across `taptap`, `android`, and `web` MUST contain `0` `src/dev` modules and `0` lab symbols, and stay under the `8,400,000 B` assertion in `scripts/check_dev_stripping.mjs`.
+1. **Zero-Byte `src/dev/` Stripping, Standalone Bundle Budget & Chrome 70 WebView Gate (`npm run check:strip` + `check_webview_compat.mjs`)**:
+   - Production builds across `taptap`, `android`, and `web` MUST contain `0` `src/dev` modules and `0` lab symbols. NEON APEX ships as a standalone Android APK / Windows Desktop / Web app (`rgc.config.ts` `maxBundleMB: 512`, current dist `~30.6 MB` including 8 BGM tracks + Poly Haven CC0 2K PBR/HDRI/Draco world assets), while `node scripts/check_webview_compat.mjs` MUST pass with `0` issues (Chrome 70 / ES2018 target, `0` CSS `inset:` / `:has()` / complex `:not(A B)`).
    - **NEVER put `#dev-apex-lab-pill` or `devlab-open` selectors inside `src/style.css`** — keep all Dev Lab CSS injected strictly from `src/dev/DevApexLab.ts` so it strips cleanly in production!
-   - Never relax `scripts/check_dev_stripping.mjs` to work around bloat; prune dead legacy CSS/assets instead.
 2. **Zero Handling Drift**: Keep stock vehicle specs in `src/config/cars.ts` and core baseline handling in `src/vehicle/CarPhysics.ts` untouched unless explicitly requested by the user.
 3. **Desktop WebGL2 Fidelity Must Stay Untouched**: On desktop browsers (`!isMobileDevice()`), `SettingsManager.detectRecommendedPreset()` MUST default to `'ultra'` (DPR cap `2.0`, 4× WebGL2 MSAA + HDR `UnrealBloomPass` + `SMAAPass`, `9800m` far plane).
 4. **Offline-Safe Asset Loading**: Resolve static files in `public/` using `import.meta.env.BASE_URL` (with `base: './'`). Keep `Chakra Petch` WOFF2 fonts bundled in `src/assets/fonts/`. Never introduce runtime CDN URLs.
@@ -119,6 +125,15 @@ neon-apex/
 4. **Chromium Short-Landscape WebGL Compositor Bug**: Inside `@media (max-height: 540px)`, full-screen modals (`#circuit-catalog-modal`, `#settings-modal`) MUST use opaque `#070d1c` / `#090f24` backgrounds with `backdrop-filter: none`, `isolation: isolate`, and `transform: translateZ(0)`.
 5. **No CSS Nesting**: Keep all `@media` blocks top-level for Android WebView API 23 compatibility.
 
+### G. 3D Photorealistic Outer-Scenery, Viaduct Preservation & 165Hz Performance Invariants
+1. **Preserve Original Elevated & Interlaced Viaduct Structure**: When upgrading outer-scenery visuals, NEVER attach continuous side-fill embankments (`verge_bank`) or solid retaining walls onto elevated viaducts or interlaced mountain passes (such as Isle of Man Snaefell mountain section or Nujiang 72-hairpin pass). Only grade terrain to meet the road in naturally flat residential/town zones (e.g., Isle of Man's 4 flat town segments via `townGradeAt` directly modulating `ribGeo` with ~270m smooth slope transitions + selective town pier omission).
+2. **Exact Rendered-Triangle Placement & Automated Raycast Gate**: Every terrain-grounded building, tree, shrub, or rock MUST sample its Y coordinate against the **exact rendered terrain triangle mesh** (e.g., `createManxSurfaceSampler` + `THREE.Raycaster`), never against a loose or downsampled height approximation. All placement invariants (0 buried, 0 floating, 0 submerged, 0 road intersections across forward & reverse runs) MUST remain asserted in `scripts/test_world_surfaces.ts`.
+3. **Dual-Scale Macro/Micro Triplanar Rock & Organic Snow**: For towering mountain ranges (e.g., Nujiang 72-hairpin), use dual-scale triplanar sampling (`78m` macro strata + `14m` micro fracture) with `260×260` domain-warped eroded ridged massifs and low-frequency snowline undulation to eliminate repetitive tiling and angular low-poly peaks.
+4. **High-Refresh (120/165Hz) Shadow, LOD & Precompile Discipline**:
+   - Use daytime/nighttime tiered texel-snapped directional shadows (`Ultra` daytime `1536² / 84m`, night `1024² / 64m`), and disable `castShadow` / `customDepthMaterial` on dense micro-foliage (`shrub_04`) and distant `'mid'` rock LOD buckets.
+   - Keep `precompileScene()` covering all 6 active racers (player + 5 AI) and every unique hidden scenery/kit material so switching vehicles or crossing spatial chunks never triggers 100ms+ shader-compilation hitches.
+   - Before and after any rendering, scenery, or lighting change, run `node scripts/benchmark_perf.mjs --label <name> --preset ultra` and compare against baseline (`--baseline`) to verify Avg FPS, 1% Low, Avg CPU/GPU ms, Draw Calls, and Triangles stay regression-free.
+
 ---
 
 ## 4. Essential Commands & Environment Notes
@@ -128,8 +143,10 @@ neon-apex/
 npm install
 npm run dev                  # Local Vite dev server (or: npx vite --port 5174 --strictPort)
 npx tsc --noEmit             # Strict TypeScript check
-node scripts/run-tests.mjs economy_perf share_codes profile_p0 cloud_p3 ads_tapadn hud_layout shop_achievements rank_ai_assists
-npm run check:strip          # 3-target production build + 0 src/dev leakage + <= 8.40 MB gate
+node scripts/run-tests.mjs   # Full automated unit & invariant suite (26 suites incl. world_surfaces, world_lighting, track_visibility, instance_buckets, benchmark_metrics)
+npm run check:strip          # 3-target production build + 0 src/dev leakage + standalone bundle budget gate
+node scripts/check_webview_compat.mjs  # Chrome 70 / ES2018 syntax & CSS WebView compatibility gate
+node scripts/benchmark_perf.mjs --label dev-check --preset ultra  # Automated headless Chrome CDP GPU/CPU/FPS benchmark + golden captures
 npm run build                # Web target build -> ./dist
 npm run build:taptap         # TapTap target build
 npm run pack:android         # Build + sync Capacitor Android project
@@ -154,7 +171,7 @@ npm run deploy:dry           # Verify Web build + Cloudflare Workers bundle dry-
 
 Before committing or pushing to `main`:
 1. `npx tsc --noEmit` exits `0`.
-2. All 8 core unit test suites pass: `node scripts/run-tests.mjs economy_perf share_codes profile_p0 cloud_p3 ads_tapadn hud_layout shop_achievements rank_ai_assists`.
-3. `npm run check:strip` exits `0` across all 3 targets (`taptap`, `android`, `web`) with `0` `src/dev` leakage.
-4. Any UI, CSS, model, or VFX change MUST be verified in a real browser across **Desktop (`1600×900`)**, **Mobile Landscape (`915×412`)**, and **Mobile Portrait (`390×844`)** with every keyframe screenshot visually inspected (`0` console/WebGL errors, `0` clipping, `0` horizontal overflow).
+2. Automated unit & invariant suites pass (`node scripts/run-tests.mjs`, or targeted suites covering all changed subsystems including `world_surfaces`, `world_lighting`, `track_visibility`, `instance_buckets`, `benchmark_metrics`, `frame_pacer`, `runtime_recovery`).
+3. `npm run check:strip` exits `0` across all 3 targets (`taptap`, `android`, `web`) with `0` `src/dev` leakage, and `node scripts/check_webview_compat.mjs` exits `0`.
+4. Any UI, CSS, model, scenery, or VFX change MUST be verified in a real browser across **Desktop (`1600×900`)**, **Mobile Landscape (`915×412`)**, and **Mobile Portrait (`390×844`)** with every keyframe screenshot visually inspected (`0` console/WebGL errors, `0` clipping, `0` horizontal overflow), plus `node scripts/benchmark_perf.mjs` when modifying rendering/scenery/lighting.
 5. Verify `git diff --stat -- src/config/cars.ts src/vehicle/CarPhysics.ts` is empty whenever handling was not meant to change.

@@ -5,6 +5,19 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ---
 
+## [Unreleased — v2.5.8 Staging] — 2026-12-29
+
+- **现代 3D PBR 写实外景升级与原版立体高架结构保护（`src/render/`, `src/track/PilotRoadside.ts`, `src/track/SceneryBuilder.ts`, `src/track/TrackBuilder.ts`, `src/track/ViaductSupports.ts`, `public/world/`, `THIRD_PARTY_NOTICES.md`）**：
+  - 引入 Poly Haven CC0 离线实拍资产（HDRI + 2K 天空球、2K 真实扫描 PBR 沥青贴图、Draco+WebP 3D 岩体与阔叶植被套件），落地真实 HDRI 环境反射、昼夜分级纹素锁定日光阴影（`SunShadowController`）、双层流动菲涅尔海面/峡谷水面（`WaterMaterial`），并关闭白天不合理的路灯泛光、灯塔光柱与常规车头光锥（隧道内自动开启）；
+  - 全图 13 条赛道起跑/终点龙门架升级为真实镂空 F1/GT 钢结构空间桁架；怒江 72 拐升级多层 `LatheGeometry` 藏式白塔、260×260 域扭曲侵蚀山脊与 78m/14m 双尺度三平面岩石法线，完整保留错综复杂的多层盘山高架体验；
+  - 马恩岛彻底移除人造路面粗糙度色斑、悬浮路边土堤与浮空石墙/电线杆，在 4 个平缓城镇居民区（道格拉斯、Braddan/Crosby、Kirk Michael/Ballaugh、Sulby/Ramsey）直接调制岛屿主地形实现街区平地接壤，并配备 ~270m 平滑桥台过渡衔接西岸与斯奈费尔高空高架；230 栋小屋与 2,000+ 棵 3D 阔叶树经精确渲染三角面全量正反向 3D 射线检验（`埋地=0 / 浮空=0 / 泡海=0`）；
+  - 新增「追尾镜头距离」设置（`经典 / 电影` 双档，默认保持玩家偏好的经典高速度感视角）。
+- **双轨 AAA 性能基准测试系统与 165 FPS 深度减载优化（`src/runtime/GpuFrameTimer.ts`, `src/runtime/BenchmarkMetrics.ts`, `src/runtime/BenchmarkRun.ts`, `src/ui/BenchmarkUI.ts`, `src/track/spatial/`, `scripts/benchmark_perf.mjs`）**：
+  - 上线玩家端内置 3 段 6 车同屏过场性能基准测试（设置 → 画质 → 性能基准测试），支持 WebGL2 `EXT_disjoint_timer_query_webgl2` 真实 GPU 耗时采集、实时帧率/帧时间曲线、Avg / 1% Low / 0.1% Low / P95 / P99 / Jank 统计、S/A/B/C 硬件评级与一键推荐画质；同步提供零依赖 Chrome CDP 自动化回归脚本 `scripts/benchmark_perf.mjs`；
+  - 落地 600m 赛道空间分块裁剪（马恩岛剔除 >88% 不可见路段）、Ghost/可破坏物/经幡合批、大厅切车/切图缓存预热（缓存切换 4–7ms）、昼夜分级阴影、低矮灌木 `detail` LOD 与去镂空阴影、全车队与隐藏植被材质预编译：RTX 4070 Ti Ultra 平均 GPU 耗时降低 **37.6%**（马恩岛 **-45.1%** / 三角面 **-127 万**，怒江 **-41.0%**），全图稳锁 **165 FPS**，车辆参数与物理手感 0 改动。
+
+---
+
 ## [2.5.7] — 2026-12-20 · Android 28 · Windows 2.5.7.0
 
 - **彻底修复旧版 Android System WebView 机型（如 `vivo X27` 等 Android 8–11 设备）卡在加载界面无法进入游戏问题（`vite.config.ts`, `src/polyfills.ts`, `src/main.ts`, `index.html`, `src/ui/MenuUI.ts`, `src/game/GameEngine.ts`, `src/style.css`, `scripts/check_webview_compat.mjs`）**：

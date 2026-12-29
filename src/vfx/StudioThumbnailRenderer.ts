@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { CarSpec } from '../types';
-import type { VehicleVisualLoadout as Look } from '../progression/VehicleVisualLoadout';
+import { createDefaultLoadout, type VehicleVisualLoadout as Look } from '../progression/VehicleVisualLoadout';
 import { getCachedPresetThumb, lookVariant, setCachedPresetThumb } from '../progression/PresetThumbnailCache';
 import { cosmeticManager } from '../progression/CosmeticManager';
 import { CarModel } from '../vehicle/CarModel';
@@ -11,6 +11,8 @@ import { buildBodyKitPart } from '../vehicle/AeroKitBuilder';
 import { getModelMountProfile } from '../vehicle/ModelMountProfiles';
 
 type Slot = 'rimStyle' | 'spoiler' | 'bodyKit' | 'exhaustStyle';
+const stockLook = createDefaultLoadout();
+const stockKeys = Object.keys(stockLook) as (keyof Look)[];
 type Job = { spec: CarSpec; visual: Look; slot?: Slot; keep: boolean };
 
 export class StudioThumbnailRenderer {
@@ -46,6 +48,11 @@ export class StudioThumbnailRenderer {
     this.pending.clear();
     this.parts.clear();
     this.imageDataCache.clear();
+    this.releaseGpuResources();
+  }
+
+  /** Detach old GL handles on context loss, retaining CPU data and pending jobs for restore. */
+  releaseGpuResources(): void {
     for (const owned of [this.target, this.carbon, this.alloy, this.accent, this.base.geometry, this.base.material]) owned.dispose();
   }
 
@@ -102,6 +109,12 @@ export class StudioThumbnailRenderer {
     const img = document.createElement('img');
     img.alt = '';
     img.dataset.thumbKey = key;
+    // Stock cards already have offline thumbnails. Avoid a full second GLB
+    // render and synchronous readback on the first visit to each chassis.
+    if (stockKeys.every(k => visual[k] === stockLook[k])) {
+      img.src = import.meta.env.BASE_URL + 'images/cars/' + spec.id + '.webp';
+      return img;
+    }
     const cached = getCachedPresetThumb(key);
     if (cached) img.src = cached;
     else this.queue(key, { spec, visual, keep });
@@ -230,7 +243,9 @@ export class StudioThumbnailRenderer {
     const clear = r.getClearColor(new THREE.Color()), alpha = r.getClearAlpha();
     const viewport = r.getViewport(new THREE.Vector4()), scissor = r.getScissor(new THREE.Vector4());
     const test = r.getScissorTest(), exposure = r.toneMappingExposure, auto = r.autoClear;
+    const shadows = r.shadowMap.enabled;
     try {
+      r.shadowMap.enabled = false;
       this.target.viewport.set(0,0,w,h);
       r.setRenderTarget(this.target);
       r.setClearColor(0,0);
@@ -239,6 +254,7 @@ export class StudioThumbnailRenderer {
       r.render(this.scene, camera);
       r.readRenderTargetPixels(this.target,0,0,w,h,this.pixels);
     } finally {
+      r.shadowMap.enabled = shadows;
       r.setClearColor(clear,alpha);
       r.autoClear = auto;
       r.toneMappingExposure = exposure;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { TrackTheme } from '../types';
 import type { TrackSpline } from './TrackSpline';
+import { createManxTerrainModel } from './PilotRoadside';
 
 // Shared by the rendered ground plane, support anchors and offline clearance checks.
 export const GROUND_Y: Record<TrackTheme, number> = {
@@ -9,7 +10,8 @@ export const GROUND_Y: Record<TrackTheme, number> = {
 };
 
 /** Standard twin piers. The coaster uses its own tube/helix layout; tunnels have no piers. */
-export function createViaductSupports(spline: TrackSpline, material: () => THREE.Material) {
+export function createViaductSupports(spline: TrackSpline, material: () => THREE.Material,
+  manxModel = spline.config.theme === 'manx' ? createManxTerrainModel(spline) : undefined) {
   const { theme } = spline.config;
   if (theme === 'coaster' || theme === 'tunnel') return null;
   const floorY = GROUND_Y[theme];
@@ -27,6 +29,7 @@ export function createViaductSupports(spline: TrackSpline, material: () => THREE
   const colOffset = spline.roadWidth * 0.24;
 
   for (let i = 0; i < spline.sampleCount; i += 32) {
+    if (theme === 'manx' && manxModel && manxModel.townGradeAt(i) > 0.65) continue;
     const f = spline.samples[i];
     // Exact underside elevation of the banked concrete box-girder at left & right pier column anchor points
     const leftColTopY = f.pos.y + f.right.y * -colOffset - f.up.y * 4.35;

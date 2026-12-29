@@ -10,7 +10,9 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 
-import { CAR_SPECS } from '../config/cars';
+import { BenchmarkUI } from '../ui/BenchmarkUI';
+import { BenchmarkRun, benchmarkFromUrl, nextFrame, type BenchmarkOptions } from '../runtime/BenchmarkRun';
+import { AI_PROFILES, CAR_SPECS } from '../config/cars';
 import { getCarSignature } from '../config/carSignatures';
 import { TRACK_CONFIGS } from '../config/tracks';
 import { cosmeticManager } from '../progression/CosmeticManager';
@@ -36,8 +38,10 @@ import { buildForwardCircuitRoute, getRouteById, getTrackConfigById } from '../r
 import { GameState, InputState, RaceResults, RaceRouteDef, RacerStanding, RaceSessionPolicy, TrackConfig } from '../types';
 import { TrackSpline } from '../track/TrackSpline';
 import { createTrackVariant } from '../track/TrackVariant';
-import { buildTrackMesh, TrackBuildResult } from '../track/TrackBuilder';
-import { buildScenery, SceneryBuildResult } from '../track/SceneryBuilder';
+import { finishBuild } from '../track/BuildSteps';
+import { TriplanarTerrainMaterial } from '../render/terrain/TriplanarTerrainMaterial';
+import { buildTrackMeshSteps, TrackBuildResult } from '../track/TrackBuilder';
+import { buildScenerySteps, SceneryBuildResult } from '../track/SceneryBuilder';
 import { DestructibleProps } from '../vfx/DestructibleProps';
 import { ParticleSystem } from '../vfx/ParticleSystem';
 import { SkidMarkSystem } from '../vfx/SkidMarkSystem';
@@ -65,6 +69,7 @@ import { nativeBridge } from '../platform/NativeBridge';
 import { computeAssistMask, CURRENT_RULESET, recordsManager } from '../records/RecordsManager';
 import {
   AIDifficulty,
+  buildPresetGraphics,
   drawDistanceToFar,
   getHardwareCapabilities,
   GraphicsSettings,
@@ -76,7 +81,9 @@ import {
 } from '../settings/SettingsManager';
 import type { HudLayoutProfile } from '../settings/TouchHudLayout';
 import { clamp, damp, formatTime } from '../utils/math';
-import { createProceduralEnvMap } from '../utils/textures';
+import { disposeRoadTextures, releaseRoadTextureBuffers } from '../render/road/RoadSurfaceMaterial';
+import { getTrackLighting, isDaytimeTrack, WorldLighting } from '../render/lighting/WorldLighting';
+import { SunShadowController } from '../render/lighting/SunShadowController';
 import { FramePacer } from '../runtime/FramePacer';
 import { RaceFeedbackBus } from '../runtime/RaceFeedbackBus';
 import { RuntimeRecovery, type OptionalSubsystem } from '../runtime/RuntimeRecovery';
@@ -85,6 +92,27 @@ import { frameDiagnostics } from '../runtime/FrameDiagnostics';
 const OFFICIAL: Readonly<RaceSessionPolicy> = Object.freeze({
   mode: 'official', recordEligible: true, progressionEligible: true, ghostWriteEligible: true,
 });
+
+interface RouteWorld {
+  spline: TrackSpline;
+  track: TrackBuildResult;
+  scenery: SceneryBuildResult;
+  props: DestructibleProps;
+}
+
+interface LobbyBuild {
+  route: RaceRouteDef;
+  frame: number;
+  spline?: TrackSpline;
+  steps?: Generator<void, RouteWorld>;
+  world?: RouteWorld;
+}
+
+function disposeWorld(world: RouteWorld): void {
+  world.track.dispose();
+  world.scenery.dispose();
+  world.props.dispose();
+}
 
 export class GameEngine {
   private session: Readonly<RaceSessionPolicy> = OFFICIAL;
@@ -165,6 +193,9 @@ export class GameEngine {
   private fpsWindowStart = performance.now();
 
   private state: GameState = 'MENU';
+  private benchmark?: BenchmarkRun;
+  private benchmarkGraphics?: GraphicsSettings;
+  private benchmarkBack?: () => void;
   private pausedFromState: 'RACING' | 'COUNTDOWN' = 'RACING';
   private shellNavigating = false;
   private selectedCarIndex = 0;
@@ -184,6 +215,9 @@ export class GameEngine {
 
   // Active Track World Objects
   private spline!: TrackSpline;
+  private loadedRouteId = '';
+  private pendingRoute?: LobbyBuild;
+  private readonly recentWorlds = new Map<string, RouteWorld>();
   private trackBuild: TrackBuildResult | null = null;
   private sceneryBuild: SceneryBuildResult | null = null;
   private destructibles: DestructibleProps | null = null;
@@ -195,20 +229,22 @@ export class GameEngine {
   private readonly studioLightsGroup = new THREE.Group();
   private readonly studioPointLights: THREE.PointLight[] = [];
   private sceneCompiled = false;
-  private idlePrewarmStarted = false;
-  private trackEnv: THREE.WebGLRenderTarget;
+  private raceGridCompiled = false;
+  private prewarmGeneration = 0;
   private readonly showroomStage: ShowroomStage;
   private garageBackdropPref: ShowroomBackdropMode = 'bay';
   private garageDriveDraft?: { route: RaceRouteDef; visual: VehicleVisualLoadout; mech: VehicleMechanicalLoadout; restore?: () => void };
   private readonly studio: StudioThumbnailRenderer;
+  private readonly showcaseCars = new Map<string, CarModel>();
   private showcaseCar: CarModel | null = null;
   private showcaseOrigin = new THREE.Vector3();
   private showcaseRingMesh: THREE.Mesh | null = null;
 
   // Dynamic Realistic World Lighting
-  private readonly hemiLight: THREE.HemisphereLight;
-  private readonly dirKeyLight: THREE.DirectionalLight;
-  private readonly dirRimLight: THREE.DirectionalLight;
+  private readonly worldLighting: WorldLighting;
+  private readonly sunShadows: SunShadowController;
+  private readonly showcaseForward = new THREE.Vector3();
+  private disposed = false;
   private baseExposure = 1.24;
 
   // Race Entities
@@ -274,6 +310,8 @@ export class GameEngine {
       antialias: !entryCompatAtBoot,
       powerPreference: 'high-performance',
     });
+    this.renderer.shadowMap.enabled = !entryCompatAtBoot;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.debug.checkShaderErrors = !import.meta.env.PROD;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = this.baseExposure;
@@ -309,7 +347,9 @@ export class GameEngine {
       'webglcontextlost',
       (e) => {
         e.preventDefault();
+        if (this.disposed) return;
         this.recovery.onWebGLContextLost();
+        this.benchmark?.abort('WebGL context lost');
         frameDiagnostics.recordEvent('webgl_lost', `state=${this.state}`);
         // Reveal recovery UI first before optional cleanup so a disposal failure never hides it.
         this.webglLostEl?.classList.remove('hidden');
@@ -343,12 +383,15 @@ export class GameEngine {
           lostExposure = this.baseExposure;
         }
         for (const step of [
+          () => this.cancelLobbyBuild(),
+          () => this.clearRecentWorlds(),
+          () => this.clearShowcaseCache(true),
+          () => this.studio?.releaseGpuResources(),
           () => this.showroomStage.invalidateEnvCache(),
-          () => {
-            this.scene.environment = null;
-          },
-          () => this.trackEnv.dispose(),
+          () => this.worldLighting.invalidate(),
+          () => this.sunShadows.dispose(),
           () => this.disposePipeline(),
+          () => releaseRoadTextureBuffers(),
           () => this.releaseSceneBuffers(),
         ]) {
           try {
@@ -363,11 +406,12 @@ export class GameEngine {
     canvas.addEventListener(
       'webglcontextrestored',
       () => {
+        if (this.disposed) return;
         this.recovery.beginWebGLRestore();
         frameDiagnostics.recordEvent('webgl_restore_begin');
         try {
-          this.trackEnv = createProceduralEnvMap(this.renderer);
-          this.scene.environment = this.trackEnv.texture;
+          if (this.showcaseCar) this.showcaseCars.set(this.showcaseCar.spec.id, this.showcaseCar);
+          this.worldLighting.restore();
           this.applyGraphicsSettings(
             (import.meta.env.DEV ? this.previewGraphics : undefined) ?? settingsManager.settings.graphics,
             true
@@ -377,9 +421,14 @@ export class GameEngine {
           // Clear contextLost BEFORE precompileScene() while `recovering` still gates the main rAF loop!
           this.recovery.markContextReadyForPrecompile();
           this.sceneCompiled = false;
+          this.raceGridCompiled = false;
           this.precompileScene();
           this.renderScene();
           this.recovery.finishWebGLRestore();
+          this.scheduleIdleChassisPrewarm();
+          if (this.state === 'MENU' && this.loadedRouteId && this.loadedRouteId !== this.selectedRoute.id) {
+            this.queueLobbyRoute(this.selectedRoute);
+          }
           this.pauseRenderDirty = true;
           const now = performance.now();
           this.lastTime = now;
@@ -408,27 +457,17 @@ export class GameEngine {
 
     this.cameraController = new CameraController(initW / Math.max(initH, 1));
 
-    // Procedural Realistic Twilight + Streetlamp HDR Reflection Probe
-    this.trackEnv = createProceduralEnvMap(this.renderer);
-    this.scene.environment = this.trackEnv.texture;
-    this.scene.environmentIntensity = 1.0;
-
-    // Three-Point Photorealistic Atmospheric Lighting (adapted per track theme in loadTrack)
-    this.hemiLight = new THREE.HemisphereLight(0xa4c6ee, 0x2c3648, 1.48);
-    this.dirKeyLight = new THREE.DirectionalLight(0xffe0bc, 2.05);
-    this.dirKeyLight.position.set(140, 185, 120);
-    this.dirRimLight = new THREE.DirectionalLight(0x98c9fd, 0.72);
-    this.dirRimLight.position.set(-140, 175, -85);
-    this.scene.add(this.hemiLight, this.dirKeyLight, this.dirRimLight);
+    this.worldLighting = new WorldLighting(this.renderer, this.scene);
+    this.sunShadows = new SunShadowController(this.worldLighting.sun);
 
     this.scene.add(this.particles.group, this.skidMarks.mesh, this.showcaseGroup, this.studioLightsGroup);
     this.buildShowcasePedestal();
     this.showroomStage = new ShowroomStage({
       renderer: this.renderer,
       scene: this.scene,
-      hemiLight: this.hemiLight,
-      dirKeyLight: this.dirKeyLight,
-      dirRimLight: this.dirRimLight,
+      hemiLight: this.worldLighting.hemisphere,
+      dirKeyLight: this.worldLighting.sun,
+      dirRimLight: this.worldLighting.rim,
       studioPointLights: this.studioPointLights,
       showcaseGroup: this.showcaseGroup,
       getTrackWorldGroups: () => ({
@@ -437,6 +476,7 @@ export class GameEngine {
         destructibles: this.destructibles?.group ?? null,
       }),
       getBaseExposure: () => this.baseExposure,
+      getTrackEnvironment: () => this.worldLighting.environment,
     });
 
     // Begin decoding all locally bundled vehicle GLBs offline on startup
@@ -468,6 +508,7 @@ export class GameEngine {
     });
     this.cameraController.setMobileMode(this.touchControls.enabled);
     this.cameraController.setMode(settingsManager.settings.controls.defaultCamera);
+    this.cameraController.setChaseStyle(settingsManager.settings.controls.chaseCameraStyle ?? 'classic');
 
     // Restore saved preferences (all 3 default to false!)
     try {
@@ -492,6 +533,8 @@ export class GameEngine {
       },
     });
     this.settingsUI = new SettingsUI({
+      canRunBenchmark: () => this.state === 'MENU' && !this.benchmarkBack,
+      onRunBenchmark: () => { void this.startBenchmark(); },
       onAnyInteract: () => this.audio.unlock(),
       onTouchEnabledChange: (enabled) => {
         this.touchControls.setEnabled(enabled);
@@ -543,6 +586,7 @@ export class GameEngine {
         }
         this.menuUI.setNitroIntensity(s.controls.nitroIntensity ?? 'standard');
         this.cameraController.setMode(s.controls.defaultCamera);
+        this.cameraController.setChaseStyle(s.controls.chaseCameraStyle ?? 'classic');
         this.hud.setCameraLabel(this.cameraController.mode);
         if (this.ghostVisual && !(s.controls.showGhost ?? true)) {
           this.ghostVisual.root.visible = false;
@@ -592,10 +636,7 @@ export class GameEngine {
         this.audio.unlock();
         this.selectedRoute = route;
         this.selectedLaps = route.defaultLaps;
-        this.loadRoute(route);
-        this.positionShowcaseOnTrack();
-        this.cameraController.snapMenuShowcase(this.showcaseOrigin, this.showcaseGroup.quaternion);
-        this.sceneryBuild?.update(0, 0, this.cameraController.camera.position);
+        this.queueLobbyRoute(route);
       },
       onEquipCosmetic: () => {
         this.audio.unlock();
@@ -1103,9 +1144,9 @@ export class GameEngine {
           audio: this.audio,
           particles: this.particles,
           speedLines: this.speedLines,
-          hemiLight: this.hemiLight,
-          dirKeyLight: this.dirKeyLight,
-          dirRimLight: this.dirRimLight,
+          hemiLight: this.worldLighting.hemisphere,
+          dirKeyLight: this.worldLighting.sun,
+          dirRimLight: this.worldLighting.rim,
           showcaseGroup: this.showcaseGroup,
           showcaseOrigin: this.showcaseOrigin,
           getState: () => this.state,
@@ -1143,7 +1184,6 @@ export class GameEngine {
             this.loadTrack(trackIdx);
             this.selectedLaps = this.selectedRoute.defaultLaps;
             this.menuUI.selectRouteExternal(this.selectedRoute.id, this.selectedLaps);
-            this.positionShowcaseOnTrack();
             this.cameraController.snapMenuShowcase(this.showcaseOrigin, this.showcaseGroup.quaternion);
             this.sceneryBuild?.update(0, 0, this.cameraController.camera.position);
           },
@@ -1353,30 +1393,34 @@ export class GameEngine {
       this.hud.pushCallout(t('garageSaveFailed'), 'magenta');
     }
 
+    const options = benchmarkFromUrl();
+    if (options) void this.startBenchmark(options);
+
     // Staggered idle pre-warming of remaining chassis geometry caches so first race start is instant
     this.scheduleIdleChassisPrewarm();
   }
 
   private scheduleIdleChassisPrewarm(): void {
-    if (this.idlePrewarmStarted) return;
-    this.idlePrewarmStarted = true;
+    const generation = ++this.prewarmGeneration;
     let idx = 0;
     const step = (): void => {
-      if (idx >= CAR_SPECS.length) return;
+      if (this.disposed || generation !== this.prewarmGeneration || idx >= CAR_SPECS.length) return;
       if (this.state !== 'MENU' || this.recovery.shouldPauseRenderLoop) {
         window.setTimeout(step, 500);
         return;
       }
       const spec = CAR_SPECS[idx++];
-      if (CarModel.isChassisPrewarmed(spec.modelFile)) {
+      if (this.showcaseCars.has(spec.id)) {
         window.setTimeout(step, 30);
         return;
       }
       void supercarAssets
         .loadModel(spec.modelFile)
         .then(() => {
+          if (this.disposed || generation !== this.prewarmGeneration) return;
           if (this.state === 'MENU' && !this.recovery.shouldPauseRenderLoop) {
-            CarModel.prewarmChassis(spec);
+            const car = this.getShowcaseCar(spec);
+            if (car !== this.showcaseCar) void this.warmLobbyShaders(car.root).catch(() => undefined);
           } else {
             idx = Math.max(0, idx - 1);
           }
@@ -1390,6 +1434,7 @@ export class GameEngine {
   }
 
   private handleBackAction(): boolean {
+    if (this.benchmarkBack) { this.benchmarkBack(); return true; }
     if (import.meta.env.DEV) {
       const sharing = document.querySelector<HTMLDialogElement>('dialog.share-panel[open]');
       if (sharing) { sharing.close(); return true; }
@@ -1484,6 +1529,11 @@ export class GameEngine {
       for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
         if (resources.has(mat)) continue;
         resources.add(mat);
+        if (mat instanceof THREE.ShaderMaterial) {
+          for (const { value } of Object.values(mat.uniforms)) {
+            if (value instanceof THREE.Texture) resources.add(value);
+          }
+        }
         for (const value of Object.values(mat)) {
           if (value instanceof THREE.Texture) resources.add(value);
         }
@@ -1501,6 +1551,20 @@ export class GameEngine {
     const sizeChanged = dprChanged || w !== this.lastViewportW || h !== this.lastViewportH;
 
     this.pauseRenderDirty = true;
+    const entryMobile = getHardwareCapabilities().entryMobile;
+    const shadows = this.benchmark?.options.shadows ?? (!entryMobile && g.qualityPreset !== 'low');
+    this.renderer.shadowMap.enabled = shadows;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.sunShadows.configure(
+      shadows && g.qualityPreset === 'low' ? 'medium' : g.qualityPreset,
+      !shadows,
+      isDaytimeTrack(this.spline?.config.theme ?? 'city')
+    );
+    if (this.showroomStage.getMode() === 'track') {
+      const player = this.playerRacer;
+      if (player) this.sunShadows.update(player.worldPos, player.worldForward);
+      else this.updateShowcaseShadows();
+    }
 
     if (this.showroomStage.getMode() === 'track' && !(import.meta.env.DEV && document.body.classList.contains('devlab-open'))) {
       this.syncExposure();
@@ -1587,15 +1651,8 @@ export class GameEngine {
           const bloomScale = g.bloom === 'soft' ? 0.5 : mobile ? 0.65 : 1.0;
           const bloomW = Math.max(1, Math.floor(w * bloomScale));
           const bloomH = Math.max(1, Math.floor(h * bloomScale));
-          const strength = g.bloom === 'soft' ? 0.2 : 0.26;
           const radius = g.bloom === 'soft' ? 0.28 : 0.34;
-          const threshold = g.bloom === 'soft' ? 0.92 : 0.9;
-          this.bloomPass = new UnrealBloomPass(
-            new THREE.Vector2(bloomW, bloomH),
-            strength,
-            radius,
-            threshold
-          );
+          this.bloomPass = new UnrealBloomPass(new THREE.Vector2(bloomW, bloomH), 0, radius, 1);
           this.composer.addPass(this.bloomPass);
           // EffectComposer.addPass() calls pass.setSize(w*dpr, h*dpr); re-apply scaled bloom buffer!
           this.bloomPass.setSize(bloomW, bloomH);
@@ -1622,6 +1679,16 @@ export class GameEngine {
         );
       }
     }
+    this.syncBloom(g);
+    this.sceneryBuild?.setQualityPreset?.(g.qualityPreset, !!this.renderTarget?.samples);
+  }
+
+  private syncBloom(g: GraphicsSettings): void {
+    if (!this.bloomPass) return;
+    const day = isDaytimeTrack(this.spline?.config.theme ?? 'city');
+    const soft = g.bloom === 'soft';
+    this.bloomPass.threshold = day ? (soft ? 1.22 : 1.18) : (soft ? 0.92 : 0.9);
+    this.bloomPass.strength = day ? (soft ? 0.14 : 0.18) : (soft ? 0.26 : 0.32);
   }
 
   private resetDrivingInputs(): void {
@@ -1656,10 +1723,34 @@ export class GameEngine {
     };
     revealHidden(this.particles.group);
     revealHidden(this.skidMarks.mesh);
-    if (this.playerRacer) {
+    if (this.racers.length > 0) {
+      for (let i = 0; i < this.racers.length; i++) {
+        revealHidden(this.racers[i].model.root);
+      }
+    } else if (this.playerRacer) {
       revealHidden(this.playerRacer.model.root);
     } else if (this.showcaseCar && this.showcaseGroup.visible) {
       revealHidden(this.showcaseCar.root);
+    }
+    // Warm-compile 1 hidden representative per unique material in scenery (e.g. instanced foliage/cliff kits
+    // + customDepthMaterial shadow variants) so first LOD entry never causes a 150ms shader stall mid-drive.
+    if (this.sceneryBuild?.group) {
+      const seenMats = new Set<THREE.Material>();
+      this.sceneryBuild.group.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || obj.visible) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        let needsWarm = false;
+        for (let i = 0; i < mats.length; i++) {
+          if (mats[i] && !seenMats.has(mats[i])) {
+            seenMats.add(mats[i]);
+            needsWarm = true;
+          }
+        }
+        if (needsWarm) {
+          hiddenToRestore.push(obj);
+          obj.visible = true;
+        }
+      });
     }
     try {
       this.renderer.compile(this.scene, this.cameraController.camera);
@@ -1675,6 +1766,7 @@ export class GameEngine {
 
   private renderScene(): void {
     if (this.recovery.isContextLost) return;
+    this.trackBuild?.updateVisibility(this.cameraController.camera);
     this.skidMarks.flush();
     if (this.renderer.info.autoReset) {
       this.renderer.info.autoReset = false;
@@ -1696,6 +1788,7 @@ export class GameEngine {
       roughness: 0.36,
     });
     const disc = new THREE.Mesh(discGeo, discMat);
+    disc.receiveShadow = true;
     disc.position.y = 0.12;
 
     const bevelGeo = new THREE.TorusGeometry(3.52, 0.055, 12, 56);
@@ -1738,6 +1831,7 @@ export class GameEngine {
     const pack = cosmeticManager.getPackById(loadout.packId);
     this.showcaseCar.applyVisualLoadout(loadout, pack);
     this.showcaseCar.setLowQualityMode(settingsManager.settings.graphics.qualityPreset === 'low');
+    this.showcaseCar.setHeadlightBeamsVisible(!isDaytimeTrack(this.spline?.config.theme ?? 'city'));
     if (this.showcaseRingMesh) {
       const ringColor = loadout.underglowRgb ?? pack.neonColor ?? spec.neonColor;
       const mat = this.showcaseRingMesh.material as THREE.MeshBasicMaterial;
@@ -1745,15 +1839,38 @@ export class GameEngine {
     }
   }
 
-  private rebuildShowcaseCar(): void {
-    if (this.showcaseCar) {
+  private getShowcaseCar(spec: typeof CAR_SPECS[number]): CarModel {
+    let model = this.showcaseCars.get(spec.id);
+    if (!model) {
+      model = new CarModel(spec, undefined, undefined, true);
+      model.root.position.set(0, 0.24, 0);
+      this.showcaseCars.set(spec.id, model);
+    }
+    return model;
+  }
+
+  private clearShowcaseCache(keepActive = false): void {
+    // releaseSceneBuffers handles the mounted model on context loss. Keep its
+    // CPU state so an in-progress workshop preview survives restoration.
+    for (const model of this.showcaseCars.values()) {
+      if (model !== this.showcaseCar) model.dispose();
+    }
+    this.showcaseCars.clear();
+    if (!keepActive && this.showcaseCar) {
       this.showcaseGroup.remove(this.showcaseCar.root);
       this.showcaseCar.dispose();
+      this.showcaseCar = null;
     }
-    const spec = CAR_SPECS[this.selectedCarIndex];
-    this.showcaseCar = new CarModel(spec, undefined, undefined, true);
-    this.showcaseCar.root.position.set(0, 0.24, 0);
-    this.showcaseGroup.add(this.showcaseCar.root);
+  }
+
+  private rebuildShowcaseCar(): void {
+    const next = this.getShowcaseCar(CAR_SPECS[this.selectedCarIndex]);
+    if (next !== this.showcaseCar) {
+      if (this.showcaseCar) this.showcaseGroup.remove(this.showcaseCar.root);
+      this.showcaseCar = next;
+      next.root.rotation.set(0, 0, 0);
+      this.showcaseGroup.add(next.root);
+    }
     this.applyEquippedCosmeticToShowcase();
   }
 
@@ -1769,6 +1886,7 @@ export class GameEngine {
     this.showcaseGroup.quaternion.setFromRotationMatrix(basis);
     this.studioLightsGroup.position.copy(this.showcaseOrigin);
     this.studioLightsGroup.quaternion.copy(this.showcaseGroup.quaternion);
+    this.showcaseCar?.setHeadlightBeamsVisible(!isDaytimeTrack(this.spline.config.theme));
   }
 
   private loadTrack(trackIndex: number): void {
@@ -1777,214 +1895,222 @@ export class GameEngine {
     this.loadRoute(this.selectedRoute);
   }
 
+  private clearRecentWorlds(): void {
+    for (const world of this.recentWorlds.values()) disposeWorld(world);
+    this.recentWorlds.clear();
+  }
+
+  private async warmLobbyShaders(root: THREE.Object3D, build?: LobbyBuild): Promise<void> {
+    if (!this.renderer.extensions.has('KHR_parallel_shader_compile')) return;
+    const target = this.renderer.getRenderTarget();
+    const mounted = build ? undefined : this.showcaseCar?.root;
+    const visible = mounted?.visible;
+    const programs = this.renderer.info.programs;
+    const previousCount = programs?.length ?? 0;
+    try {
+      // Submit only the detached subtree, from idle work or a later lobby
+      // frame. Match the composer's HDR output and count one exhaust light.
+      if (mounted) mounted.visible = false;
+      this.renderer.setRenderTarget(this.renderTarget);
+      this.renderer.compile(root, this.cameraController.camera, this.scene);
+    } finally {
+      if (mounted) mounted.visible = !!visible;
+      this.renderer.setRenderTarget(target);
+    }
+
+    // r170 compileAsync polls disposed materials after a superseding click,
+    // shutdown or context loss. Poll only newly submitted links, and stop
+    // when the pending preview loses ownership. Idle cars need no polling.
+    if (!build || !programs) return;
+    const links = programs.slice(previousCount);
+    const gl = this.renderer.getContext();
+    const ext = gl.getExtension('KHR_parallel_shader_compile');
+    if (!ext) return;
+    while (this.pendingRoute === build && links.some(link =>
+      link.program && !gl.getProgramParameter(link.program, ext.COMPLETION_STATUS_KHR))) {
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    }
+  }
+
+  private warmLobbyTextures(world: RouteWorld, build: LobbyBuild): void {
+    const textures = new Set<THREE.Texture>();
+    const collect = (obj: THREE.Object3D) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const mat = obj.material;
+      if (mat.map) textures.add(mat.map);
+      if (mat.normalMap) textures.add(mat.normalMap);
+      if (mat.roughnessMap) textures.add(mat.roughnessMap);
+      if (mat instanceof TriplanarTerrainMaterial) {
+        for (const tex of mat.textures) textures.add(tex);
+      }
+    };
+    world.track.group.traverse(collect);
+    world.scenery.group.traverse(collect);
+    // Spread ready texture uploads over the frames spent waiting for linking.
+    // Leave placeholders and any late arrivals to Three's normal upload path.
+    const maps = Array.from(textures);
+    const upload = () => {
+      if (this.pendingRoute !== build) return;
+      const start = performance.now();
+      while (maps.length) {
+        const texture = maps.pop()!;
+        if (texture.image?.width > 64) this.renderer.initTexture(texture);
+        if (performance.now() - start >= 3) break;
+      }
+      if (maps.length) build.frame = requestAnimationFrame(upload);
+    };
+    build.frame = requestAnimationFrame(upload);
+  }
+
+  private cancelLobbyBuild(): void {
+    const pending = this.pendingRoute;
+    if (!pending) return;
+    this.pendingRoute = undefined;
+    cancelAnimationFrame(pending.frame);
+    if (pending.world) disposeWorld(pending.world);
+  }
+
+  private queueLobbyRoute(route: RaceRouteDef): void {
+    this.cancelLobbyBuild();
+    if (route.id === this.loadedRouteId) return;
+    if (this.recentWorlds.has(route.id)) {
+      this.showLobbyRoute(route);
+      return;
+    }
+
+    // Keep the current world rendering while preparing the next one. Each
+    // stage can be superseded or consumed immediately by startRace.
+    const build: LobbyBuild = { route, frame: 0 };
+    this.pendingRoute = build;
+    const next = (fn: () => void) => {
+      build.frame = requestAnimationFrame(() => {
+        if (this.pendingRoute === build) fn();
+      });
+    };
+    const prepareWorld = () => {
+      const start = performance.now();
+      let step = build.steps!.next();
+      while (!step.done && performance.now() - start < 6) step = build.steps!.next();
+      if (!step.done) {
+        next(prepareWorld);
+        return;
+      }
+      const world = step.value;
+      build.world = world;
+      const group = new THREE.Group().add(world.track.group, world.scenery.group, world.props.group);
+      // Include streamed foliage/rock shader variants, but never block the
+      // preview on an unavailable kit. Races can take ownership immediately.
+      void Promise.race([
+        world.scenery.kitsReady, new Promise(resolve => window.setTimeout(resolve, 450)),
+      ]).then(() => {
+        if (this.pendingRoute !== build) return;
+        this.warmLobbyTextures(world, build);
+        return this.warmLobbyShaders(group, build);
+      }).catch(() => undefined).then(() => {
+        if (this.pendingRoute === build) this.showLobbyRoute(route);
+      });
+    };
+    const prepareSpline = () => {
+      const base = getTrackConfigById(route.trackId);
+      this.worldLighting.preload(getTrackLighting(base.theme));
+      const atlas = route.direction === 'forward' ? this.menuUI.takeInitialSpline(base.id) : null;
+      build.spline = atlas ?? new TrackSpline(createTrackVariant(base, route.direction));
+      build.steps = this.buildWorldSteps(build.spline, route);
+      next(prepareWorld);
+    };
+    next(() => next(prepareSpline));
+  }
+
+  private showLobbyRoute(route: RaceRouteDef): void {
+    this.loadRoute(route);
+    this.cameraController.snapMenuShowcase(this.showcaseOrigin, this.showcaseGroup.quaternion);
+  }
+
+  private flushLobbyRoute(): void {
+    if (this.pendingRoute) this.showLobbyRoute(this.pendingRoute.route);
+  }
+
+  private *buildWorldSteps(spline: TrackSpline, route: RaceRouteDef): Generator<void, RouteWorld> {
+    const routeMarkers = route.kind === 'sector'
+      ? { startT: route.startT, endT: route.endT, checkpointTs: computeCheckpointTs(route) }
+      : undefined;
+    const track = yield* buildTrackMeshSteps(spline, { routeMarkers });
+    yield;
+    const scenery = yield* buildScenerySteps(spline, !!this.renderTarget?.samples, this.benchmarkGraphics?.qualityPreset);
+    return { spline, track, scenery, props: new DestructibleProps(spline) };
+  }
+
   private loadRoute(route: RaceRouteDef): void {
-    // Cleanup previous track
-    if (this.trackBuild) {
-      this.scene.remove(this.trackBuild.group);
-      this.trackBuild.dispose();
-    }
-    if (this.sceneryBuild) {
-      this.scene.remove(this.sceneryBuild.group);
-      this.sceneryBuild.dispose();
-    }
-    if (this.destructibles) {
-      this.scene.remove(this.destructibles.group);
-      this.destructibles.dispose();
+    if (this.pendingRoute && this.pendingRoute.route.id !== route.id) this.cancelLobbyBuild();
+    const build = this.pendingRoute;
+    if (build) cancelAnimationFrame(build.frame);
+    this.pendingRoute = undefined;
+    this.showroomStage.setMode('track');
+    const cached = build?.world ?? this.recentWorlds.get(route.id);
+    this.recentWorlds.delete(route.id);
+    if (this.trackBuild && this.sceneryBuild && this.destructibles) {
+      const world = { track: this.trackBuild, scenery: this.sceneryBuild, props: this.destructibles, spline: this.spline };
+      this.scene.remove(world.track.group, world.scenery.group, world.props.group);
+      // Keep only the last three desktop lobby worlds. Never retain a race,
+      // custom practice map, or a second world in a mobile WebView.
+      if (this.loadedRouteId && this.state === 'MENU' && !isMobileDevice() && this.loadedRouteId !== route.id) {
+        this.recentWorlds.set(this.loadedRouteId, world);
+        if (this.recentWorlds.size > 3) {
+          const [id, oldest] = this.recentWorlds.entries().next().value!;
+          this.recentWorlds.delete(id);
+          disposeWorld(oldest);
+        }
+      } else disposeWorld(world);
     }
 
     const baseCfg =
       import.meta.env.DEV && this.customPracticeCfg && route.trackId === this.customPracticeCfg.id
         ? this.customPracticeCfg
         : getTrackConfigById(route.trackId);
-    const cfg = createTrackVariant(baseCfg, route.direction);
+    const cfg = cached?.spline.config ?? build?.spline?.config ?? createTrackVariant(baseCfg, route.direction);
     const reusedBootSpline =
-      route.direction === 'forward' && !(import.meta.env.DEV && this.customPracticeCfg && route.trackId === this.customPracticeCfg.id)
+      !cached && !build?.spline && route.direction === 'forward' && !(import.meta.env.DEV && this.customPracticeCfg && route.trackId === this.customPracticeCfg.id)
         ? this.menuUI.takeInitialSpline(cfg.id)
         : null;
-    this.spline = reusedBootSpline ?? new TrackSpline(cfg);
+    this.loadedRouteId = import.meta.env.DEV && baseCfg === this.customPracticeCfg ? '' : route.id;
+    this.spline = cached?.spline ?? build?.spline ?? reusedBootSpline ?? new TrackSpline(cfg);
     this.scene.background = new THREE.Color(cfg.fogColor);
     this.scene.fog = new THREE.FogExp2(cfg.fogColor, cfg.fogDensity);
 
-    // Tailor realistic atmospheric sunlight & ambient sky bounce to each circuit's time-of-day
-    if (cfg.theme === 'bridge') {
-      // Golden-hour ocean sunset
-      this.hemiLight.color.setHex(0xffd6ad);
-      this.hemiLight.groundColor.setHex(0x344359);
-      this.hemiLight.intensity = 1.52;
-      this.dirKeyLight.color.setHex(0xffbc78);
-      this.dirKeyLight.intensity = 2.3;
-      this.dirKeyLight.position.set(220, 125, 160);
-      this.dirRimLight.color.setHex(0x98c9fd);
-      this.dirRimLight.intensity = 0.68;
-      this.scene.environmentIntensity = 1.0;
-      this.baseExposure = 1.21;
-    } else if (cfg.theme === 'island') {
-      // Pacific twilight-sunset grand coastal island lighting
-      this.hemiLight.color.setHex(0xffd3aa);
-      this.hemiLight.groundColor.setHex(0x2c4458);
-      this.hemiLight.intensity = 1.54;
-      this.dirKeyLight.color.setHex(0xffc280);
-      this.dirKeyLight.intensity = 2.26;
-      this.dirKeyLight.position.set(260, 140, 180);
-      this.dirRimLight.color.setHex(0x82d8fc);
-      this.dirRimLight.intensity = 0.72;
-      this.scene.environmentIntensity = 1.0;
-      this.baseExposure = 1.21;
-    } else if (cfg.theme === 'manx') {
-      // Crisp late-afternoon Irish Sea golden Atlantic break over emerald Manx hills
-      this.hemiLight.color.setHex(0xc0daf4);
-      this.hemiLight.groundColor.setHex(0x304a33);
-      this.hemiLight.intensity = 1.62;
-      this.dirKeyLight.color.setHex(0xffe2aa);
-      this.dirKeyLight.intensity = 2.24;
-      this.dirKeyLight.position.set(-220, 165, 190);
-      this.dirRimLight.color.setHex(0x98c9fd);
-      this.dirRimLight.intensity = 0.7;
-      this.scene.environmentIntensity = 1.0;
-      this.baseExposure = 1.21;
-    } else if (cfg.theme === 'nujiang') {
-      // Crisp high-altitude Tibetan Plateau cobalt-sky sunlight over warm ochre Hengduan cliffs
-      this.hemiLight.color.setHex(0xc4e4ff);
-      this.hemiLight.groundColor.setHex(0x583e2b);
-      this.hemiLight.intensity = 1.62;
-      this.dirKeyLight.color.setHex(0xffe8be);
-      this.dirKeyLight.intensity = 2.38;
-      this.dirKeyLight.position.set(-210, 260, 160);
-      this.dirRimLight.color.setHex(0x98c9fd);
-      this.dirRimLight.intensity = 0.75;
-      this.scene.environmentIntensity = 1.0;
-      this.baseExposure = 1.19;
-    } else if (cfg.theme === 'fjord') {
-      // Nordic Arctic aurora twilight: cool emerald-cyan zenith + icy blue moonlight rim over dark basalt cliffs
-      this.hemiLight.color.setHex(0x88ece4);
-      this.hemiLight.groundColor.setHex(0x23364f);
-      this.hemiLight.intensity = 1.58;
-      this.dirKeyLight.color.setHex(0xd0ebff);
-      this.dirKeyLight.intensity = 2.15;
-      this.dirKeyLight.position.set(-180, 220, -240);
-      this.dirRimLight.color.setHex(0x66eed9);
-      this.dirRimLight.intensity = 0.82;
-      this.scene.environmentIntensity = 1.0;
-      this.baseExposure = 1.25;
-    } else if (cfg.theme === 'akina') {
-      // Authentic Akina Mountain Pass nocturnal alpine lighting (deep dark gorge + readable tarmac & headlights)
-      this.hemiLight.color.setHex(0xb0ccec);
-      this.hemiLight.groundColor.setHex(0x293832);
-      this.hemiLight.intensity = 1.52;
-      this.dirKeyLight.color.setHex(0xffd8aa);
-      this.dirKeyLight.intensity = 2.08;
-      this.dirKeyLight.position.set(180, 160, 140);
-      this.dirRimLight.color.setHex(0x9bc0ee);
-      this.dirRimLight.intensity = 0.72;
-      this.scene.environmentIntensity = 1.0;
-      this.baseExposure = 1.26;
-    } else if (cfg.theme === 'tunnel') {
-      // Modern illuminated sub-surface expressway tunnel
-      this.hemiLight.color.setHex(0xd6e0ec);
-      this.hemiLight.groundColor.setHex(0x353f50);
-      this.hemiLight.intensity = 1.52;
-      this.dirKeyLight.color.setHex(0xfff4cf);
-      this.dirKeyLight.intensity = 1.82;
-      this.dirKeyLight.position.set(80, 200, 90);
-      this.dirRimLight.color.setHex(0xbfe8ff);
-      this.dirRimLight.intensity = 0.78;
-      this.scene.environmentIntensity = 1.0;
-      this.baseExposure = 1.27;
-    } else if (cfg.theme === 'mountain') {
-      // Crisp Japanese alpine dusk pass
-      this.hemiLight.color.setHex(0xb0ccec);
-      this.hemiLight.groundColor.setHex(0x2c3c35);
-      this.hemiLight.intensity = 1.52;
-      this.dirKeyLight.color.setHex(0xffd8aa);
-      this.dirKeyLight.intensity = 2.06;
-      this.dirKeyLight.position.set(160, 155, 130);
-      this.dirRimLight.color.setHex(0x9bc0ee);
-      this.dirRimLight.intensity = 0.7;
-      this.scene.environmentIntensity = 1.0;
-      this.baseExposure = 1.25;
-    } else if (cfg.theme === 'canyon') {
-      // Vivid sunlit Arizona-style daytime redrock canyon (isolated daylight exposure; never touches night/dusk circuits!)
-      this.hemiLight.color.setHex(0x9bd2ff);
-      this.hemiLight.groundColor.setHex(0xb86436);
-      this.hemiLight.intensity = 1.66;
-      this.dirKeyLight.color.setHex(0xfff0cc);
-      this.dirKeyLight.intensity = 2.52;
-      this.dirKeyLight.position.set(210, 260, -140);
-      this.dirRimLight.color.setHex(0xa8d4ff);
-      this.dirRimLight.intensity = 0.68;
-      this.scene.environmentIntensity = 1.0;
-      this.baseExposure = 1.16;
-    } else if (cfg.theme === 'dune') {
-      // Radiant Sahara futuristic golden desert & glass pyramid daylight lighting
-      this.hemiLight.color.setHex(0x9ad8ff);
-      this.hemiLight.groundColor.setHex(0xc99346);
-      this.hemiLight.intensity = 1.68;
-      this.dirKeyLight.color.setHex(0xfff4d4);
-      this.dirKeyLight.intensity = 2.56;
-      this.dirKeyLight.position.set(220, 275, -160);
-      this.dirRimLight.color.setHex(0x7dd3fc);
-      this.dirRimLight.intensity = 0.72;
-      this.scene.environmentIntensity = 1.0;
-      this.baseExposure = 1.15;
-    } else if (cfg.theme === 'sakura') {
-      // Crisp Japanese springtime daylight with soft cherry-blossom skylight & snow-peak clarity
-      this.hemiLight.color.setHex(0xa8dcff);
-      this.hemiLight.groundColor.setHex(0x6e9478);
-      this.hemiLight.intensity = 1.7;
-      this.dirKeyLight.color.setHex(0xfff7e6);
-      this.dirKeyLight.intensity = 2.48;
-      this.dirKeyLight.position.set(190, 265, -180);
-      this.dirRimLight.color.setHex(0xfbcfe8);
-      this.dirRimLight.intensity = 0.76;
-      this.scene.environmentIntensity = 1.0;
-      this.baseExposure = 1.16;
-    } else if (cfg.theme === 'coaster') {
-      // Vivid neon sky-park twilight with electric cyan/magenta bounce so 360° loops shine from every angle!
-      this.hemiLight.color.setHex(0x9ec5ff);
-      this.hemiLight.groundColor.setHex(0x3a205c);
-      this.hemiLight.intensity = 1.62;
-      this.dirKeyLight.color.setHex(0xffe0f4);
-      this.dirKeyLight.intensity = 2.18;
-      this.dirKeyLight.position.set(-160, 230, 140);
-      this.dirRimLight.color.setHex(0x38bdf8);
-      this.dirRimLight.intensity = 0.92;
-      this.scene.environmentIntensity = 1.05;
-      this.baseExposure = 1.24;
-    } else {
-      // Tokyo Bayshore twilight-to-night expressway
-      this.hemiLight.color.setHex(0xa4c6ee);
-      this.hemiLight.groundColor.setHex(0x2c3648);
-      this.hemiLight.intensity = 1.48;
-      this.dirKeyLight.color.setHex(0xffe0bc);
-      this.dirKeyLight.intensity = 2.05;
-      this.dirKeyLight.position.set(140, 185, 120);
-      this.dirRimLight.color.setHex(0x98c9fd);
-      this.dirRimLight.intensity = 0.72;
-      this.scene.environmentIntensity = 1.0;
-      this.baseExposure = 1.24;
-    }
+    const lighting = getTrackLighting(cfg.theme);
+    this.worldLighting.apply(lighting);
+    const activeGraphics = this.benchmarkGraphics ?? (import.meta.env.DEV ? this.previewGraphics : undefined) ?? settingsManager.settings.graphics;
+    const entryMobile = getHardwareCapabilities().entryMobile;
+    const shadowsEnabled = this.benchmark?.options.shadows ?? (!entryMobile && activeGraphics.qualityPreset !== 'low');
+    this.sunShadows.configure(
+      shadowsEnabled && activeGraphics.qualityPreset === 'low' ? 'medium' : activeGraphics.qualityPreset,
+      !shadowsEnabled,
+      isDaytimeTrack(cfg.theme)
+    );
+    this.sunShadows.setDirection(lighting.sunDir);
+    this.syncBloom(activeGraphics);
+    this.baseExposure = lighting.exposure;
     this.syncExposure();
 
-    const routeMarkers =
-      route.kind === 'sector'
-        ? {
-            startT: route.startT,
-            endT: route.endT,
-            checkpointTs: computeCheckpointTs(route),
-          }
-        : undefined;
-
-    this.trackBuild = buildTrackMesh(this.spline, { routeMarkers });
+    const world = cached ?? finishBuild(build?.steps ?? this.buildWorldSteps(this.spline, route));
+    this.trackBuild = world.track;
+    this.sceneryBuild = world.scenery;
+    this.destructibles = world.props;
+    this.trackBuild.setCountdownState(0);
     this.trackBuild.setHyperZonesVisible(this.enableHyperNitro);
-    this.sceneryBuild = buildScenery(this.spline);
-    this.destructibles = new DestructibleProps(this.spline);
+    if (cached) {
+      cached.props.resetAll();
+      cached.scenery.setQualityPreset?.(this.benchmarkGraphics?.qualityPreset ?? settingsManager.settings.graphics.qualityPreset, !!this.renderTarget?.samples);
+    }
 
     this.scene.add(this.trackBuild.group, this.sceneryBuild.group, this.destructibles.group);
     this.hud.configureTrack(this.spline, route);
     this.hud.setHyperZonesVisible(this.enableHyperNitro);
     this.positionShowcaseOnTrack();
+    this.updateShowcaseShadows();
     this.sceneCompiled = false;
-    this.precompileScene();
+    // startRace warms the hidden effects and race grid together before countdown.
+    this.raceGridCompiled = false;
   }
 
   private clearRacers(): void {
@@ -2172,6 +2298,7 @@ export class GameEngine {
   private navigateToShellPage(page: ShellPage): void {
     if (this.state !== 'MENU') return;
     this.audio.unlock();
+    this.flushLobbyRoute();
     this.shellNavigating = true;
     try {
       if (page !== 'dealership' && this.dealershipUI?.isOpen()) {
@@ -2214,6 +2341,195 @@ export class GameEngine {
     }
   }
 
+
+  /** Keep selectedRoute and selectedCarIndex intact. Benchmark cars never
+   * enter the player, ghost, settlement or progression paths. */
+  public async startBenchmark(options: BenchmarkOptions = {}): Promise<void> {
+    if (this.state !== 'MENU' || this.benchmark || this.disposed || this.recovery.shouldPauseRenderLoop) return;
+    const run = new BenchmarkRun(options, this.renderer);
+    const { status } = run;
+    const ui = new BenchmarkUI(() => run.abort());
+    const previousPage = this.appShell.getActivePage();
+    const saved = settingsManager.settings.graphics;
+    const graphics = options.preset ? buildPresetGraphics(options.preset, false, saved.brightness)
+      : { ...saved, showFps: false };
+    const close = () => {
+      this.benchmarkBack = undefined;
+      ui.dispose();
+    };
+    this.benchmarkBack = () => run.abort();
+    this.benchmark = run;
+    this.benchmarkGraphics = graphics;
+    cancelAnimationFrame(this.animFrameId);
+    this.state = 'BENCHMARK';
+    try {
+      run.validate(TRACK_CONFIGS.map(track => track.id));
+      this.cancelLobbyBuild();
+      this.clearRecentWorlds();
+      this.studio.setSuspended(true);
+      this.dealershipUI?.close(false);
+      this.garageUI?.close();
+      this.menuUI.setVisible(false);
+      this.appShell.setVisible(false);
+      this.showroomStage.setMode('track');
+      this.showcaseGroup.visible = false;
+      this.studioPointLights.forEach(light => { light.intensity = 0; });
+      this.cameraController.camera.clearViewOffset();
+      this.resetDrivingInputs();
+      this.applyGraphicsSettings(graphics, false);
+      const gl = this.renderer.getContext();
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      const hardware = {
+        renderer: String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER)),
+        width: gl.drawingBufferWidth, height: gl.drawingBufferHeight, dpr: this.renderer.getPixelRatio(),
+        preset: graphics.qualityPreset, aa: graphics.antiAliasing, bloom: graphics.bloom,
+        shadows: this.renderer.shadowMap.enabled,
+      };
+      const models = Promise.all(CAR_SPECS.map(spec => supercarAssets.loadModel(spec.modelFile).catch(() => null)));
+      for (let idx = 0; idx < run.tracks.length; idx++) {
+        const id = run.tracks[idx];
+        status.state = 'loading';
+        status.currentStage = idx + 1;
+        status.progress = 0;
+        ui.stage(id, idx + 1, run.tracks.length, hardware);
+        await nextFrame();
+        if (run.stopped) return;
+        this.clearRacers();
+        this.particles.clear();
+        this.skidMarks.clear();
+        const cfg = getTrackConfigById(id);
+        const route = buildForwardCircuitRoute(cfg);
+        this.worldLighting.preload(getTrackLighting(cfg.theme));
+        const spline = new TrackSpline(createTrackVariant(cfg, route.direction));
+        const steps = this.buildWorldSteps(spline, route);
+        let step = steps.next();
+        while (!step.done) {
+          const deadline = performance.now() + 7;
+          while (!step.done && performance.now() < deadline) step = steps.next();
+          if (!step.done) {
+            await nextFrame();
+            if (run.stopped) { disposeWorld(finishBuild(steps)); return; }
+          }
+        }
+        this.pendingRoute = { route, frame: 0, world: step.value };
+        this.loadRoute(route);
+        await run.waitForAssets(Promise.all([models, this.sceneryBuild!.kitsReady, this.worldLighting.environmentReady]));
+        if (run.stopped) return;
+        const update = this.createBenchmarkRace(graphics);
+        this.sceneryBuild?.update(0, 0, this.cameraController.camera.position);
+        this.precompileScene();
+        await run.measure(idx, ui, update, () => this.renderScene());
+        if (run.stopped) return;
+      }
+      status.report = run.finish(hardware, isMobileDevice());
+    } catch (error) {
+      run.abort(error);
+    } finally {
+      run.timer.dispose();
+      this.benchmark = undefined;
+      this.benchmarkGraphics = undefined;
+      if (this.disposed) { close(); return; }
+      try {
+        this.clearRacers();
+        if (!this.recovery.isContextLost) {
+          this.applyGraphicsSettings(settingsManager.settings.graphics, false);
+          if (this.loadedRouteId !== this.selectedRoute.id || status.currentStage) this.loadRoute(this.selectedRoute);
+        }
+        this.enterMenu();
+        if (previousPage !== 'lobby') this.navigateToShellPage(previousPage);
+      } catch (error) {
+        run.abort(error);
+        this.state = 'MENU';
+      }
+      this.lastTime = performance.now();
+      this.framePacer.reset(this.lastTime);
+      this.animFrameId = requestAnimationFrame(this.loop);
+      const back = () => {
+        close();
+        if (!this.recovery.isContextLost) this.settingsUI.open('graphics');
+      };
+      if (status.report && !run.stopped) {
+        const report = status.report;
+        this.benchmarkBack = back;
+        ui.summary(report, {
+          close: back,
+          rerun: () => { close(); void this.startBenchmark(options); },
+          apply: () => { settingsManager.applyQualityPreset(report.verdict.recommendedPreset); back(); },
+        });
+        status.state = 'complete';
+      } else {
+        back();
+        if (status.error) this.hud.pushCallout(t('benchFailed'), 'magenta');
+      }
+    }
+  }
+
+  private createBenchmarkRace(graphics: GraphicsSettings) {
+    const camera = this.cameraController.camera;
+    const spline = this.spline;
+    const grid = this.racers;
+    const drivers: AIDriver[] = [];
+    let seed = 1729;
+    const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+    for (let i = 0; i < 6; i++) {
+      const profile = AI_PROFILES[i % AI_PROFILES.length];
+      const spec = CAR_SPECS[i % CAR_SPECS.length];
+      const model = new CarModel(spec, i === 5 ? undefined : profile.overridePrimary, profile.overrideNeon, false);
+      model.setLowQualityMode(graphics.qualityPreset === 'low');
+      this.scene.add(model.root);
+      const racer = new RacerPhysics({ id: 'bench-' + i, name: profile.name, spec, model,
+        isPlayer: false, colorHex: profile.overrideNeonHex, totalLaps: 99 });
+      racer.placeOnGrid(spline, i);
+      racer.disableLapFinish = true;
+      grid.push(racer);
+      drivers.push(new AIDriver(profile, random));
+    }
+    const frame = spline.getFrameAtDistance(0);
+    const target = new THREE.Vector3();
+    const impact = (pos: THREE.Vector3) => this.particles.emitImpactBurst(pos, 0xff9352, 6);
+    let tick = 0;
+    const fixed = 1 / 60;
+    return (time: number, dt: number, progress: number) => {
+      // Fixed simulation steps keep the pack on the same line at each shot
+      // regardless of display refresh or GPU throughput.
+      while (tick < Math.floor(time * 60)) {
+        tick++;
+        for (let i = 0; i < grid.length; i++) {
+          const car = grid[i];
+          const ai = drivers[i].computeInput(fixed, car, grid, grid[3], spline, 'pro', tick * fixed);
+          car.step(fixed, ai.input, spline, ai.paceScale);
+          this.destructibles?.checkHit(car.worldPos, car.worldForward, car.speed, impact);
+          const drift = car.isDrifting && !car.isAirborne;
+          if (drift) car.model.getRearWheelWorldPositions(this._wheelL, this._wheelR);
+          this.skidMarks.recordWheelPair(car.id, this._wheelL, this._wheelR, car.frame.up, drift, car.driftTier);
+          if (drift && tick % 3 === 0) this.particles.emitTireSmoke(this._wheelL, car.worldForward, car.frame.up, 0xb4becb);
+          if ((car.isNitroActive || car.boostPadTimer > 0 || tick < 45) && tick % 3 === i % 3)
+            this.particles.emitCarExhaust(car.model, car.isSuperNitro, getCarSignature(car.spec).vfx.exhaustHex);
+        }
+        resolveMultiCarInteractions(grid, spline, fixed, impact);
+        this.destructibles?.update(fixed);
+        this.particles.update(fixed);
+      }
+      this.trackBuild?.update(dt, time);
+      this.sunShadows.update(grid[3].worldPos, grid[3].worldForward);
+      const chase = THREE.MathUtils.smoothstep(progress, 0.12, 0.39);
+      const vista = THREE.MathUtils.smoothstep(progress, 0.61, 1);
+      const pan = Math.sin(progress * Math.PI * 3);
+      const rear = grid[5];
+      spline.getFrameAtDistance(rear.s + 20 - 31 * chase - 21 * vista, frame);
+      const side = (1 - chase) * Math.min(7.8, spline.halfWidth - 1) + chase * (pan * 2.6 - vista * 17);
+      camera.position.copy(frame.pos).addScaledVector(frame.right, side)
+        .addScaledVector(frame.up, 1.15 + chase * 2.6 + vista * 20);
+      spline.getFrameAtDistance(rear.s + 11 + 14 * chase + 16 * vista, frame);
+      target.copy(frame.pos).addScaledVector(frame.up, 0.85);
+      camera.up.copy(frame.up);
+      camera.lookAt(target);
+      camera.fov = (camera.aspect < 1 ? 76 : 56) + 6 * chase - 14 * vista;
+      camera.updateProjectionMatrix();
+      this.sceneryBuild?.update(dt, time, camera.position);
+    };
+  }
+
   private restartRace(): void {
     this.startRace(this.session);
   }
@@ -2234,6 +2550,8 @@ export class GameEngine {
         return;
       }
     }
+    this.flushLobbyRoute();
+    this.clearRecentWorlds();
     this.resetDrivingInputs();
     this.recovery.resetOptionalFaults();
     this.recovery.onCoreFrameSuccess();
@@ -2488,9 +2806,14 @@ export class GameEngine {
     this.hud.showCountdown(null);
     this.hud.setCameraLabel(this.cameraController.mode);
     this.cameraController.resetSnap();
+    if (this.playerRacer) {
+      const day = isDaytimeTrack(this.spline.config.theme);
+      this.playerRacer.model.setHeadlightBeamsVisible(!day || this.spline.isInTunnel(this.playerRacer.frame.t));
+    }
     this.audio.setEngineActive(true, !isFreeSolo);
-    if (!this.sceneCompiled) {
+    if (!this.sceneCompiled || !this.raceGridCompiled) {
       this.precompileScene();
+      this.raceGridCompiled = true;
     }
     this.lastTime = performance.now();
   }
@@ -2664,6 +2987,10 @@ export class GameEngine {
     ]);
 
     window.addEventListener('keydown', (e) => {
+      if (this.benchmarkBack) {
+        if (e.code === 'Escape' && !e.repeat) this.benchmarkBack();
+        return;
+      }
       if (e.target instanceof HTMLTextAreaElement ||
           (e.target instanceof HTMLInputElement && e.target.type !== 'range' && e.target.type !== 'color')) return;
       if (e.target instanceof HTMLInputElement && e.target.type === 'range' && this.garageUI?.isOpen()) return;
@@ -2927,7 +3254,7 @@ export class GameEngine {
     this.resizeRafId = requestAnimationFrame(() => {
       this.resizeRafId = 0;
       if (this.recovery.shouldPauseRenderLoop) return;
-      this.applyGraphicsSettings((import.meta.env.DEV ? this.previewGraphics : undefined) ?? settingsManager.settings.graphics, false);
+      this.applyGraphicsSettings(this.benchmarkGraphics ?? (import.meta.env.DEV ? this.previewGraphics : undefined) ?? settingsManager.settings.graphics, false);
       if (this.state === 'MENU' && !(import.meta.env.DEV && document.body.classList.contains('devlab-open'))) {
         this.frameGarage(!!this.garageUI?.isOpen());
       }
@@ -3086,7 +3413,13 @@ export class GameEngine {
     }
   }
 
+  private updateShowcaseShadows(): void {
+    this.showcaseForward.set(0, 0, -1).applyQuaternion(this.showcaseGroup.quaternion);
+    this.sunShadows.update(this.showcaseOrigin, this.showcaseForward);
+  }
+
   private updateMenuState(dt: number): void {
+    if (this.showroomStage.getMode() === 'track') this.updateShowcaseShadows();
     if (import.meta.env.DEV && document.body.classList.contains('devlab-open')) {
       const timeScale = Number(document.body.dataset.devlabTimescale ?? '1');
       const scaledDt = dt * (Number.isFinite(timeScale) ? clamp(timeScale, 0, 2) : 1);
@@ -3153,6 +3486,10 @@ export class GameEngine {
     this.hud.showCountdown(label, stage === 4, this.startRevRpm, stage < 4);
 
     if (this.playerRacer) {
+      this.sunShadows.update(this.playerRacer.worldPos, this.playerRacer.worldForward);
+      if (isDaytimeTrack(this.spline.config.theme)) {
+        this.playerRacer.model.setHeadlightBeamsVisible(this.spline.isInTunnel(this.playerRacer.frame.t));
+      }
       // Engine vibration visual & live audio revving
       this.playerRacer.model.updateVisuals({
         dt,
@@ -3207,6 +3544,7 @@ export class GameEngine {
     if (import.meta.env.DEV && this.freePracticeActive) {
       this.practiceLastInput = playerInput;
       if (simDt <= 0) {
+        this.sunShadows.update(player.worldPos, player.worldForward);
         this.cameraController.updateRace(rawDt, player, false);
         const tel = player.getTelemetry(this.racers.length);
         this.hud.update(tel, this.racers, this.spline);
@@ -3546,6 +3884,10 @@ export class GameEngine {
     this.particles.update(simDt);
 
     const isSlowMo = this.state === 'FINISH_SLOWMO';
+    this.sunShadows.update(player.worldPos, player.worldForward);
+    if (isDaytimeTrack(this.spline.config.theme)) {
+      player.model.setHeadlightBeamsVisible(this.spline.isInTunnel(player.frame.t));
+    }
     this.cameraController.updateRace(rawDt, player, isSlowMo);
     if (this.ghostVisual?.root.visible) {
       this.ghostVisual.applyFrustumCull(this.cameraController.camera);
@@ -3910,6 +4252,8 @@ export class GameEngine {
   }
 
   public dispose(): void {
+    this.disposed = true;
+    this.benchmarkBack?.();
     cancelAnimationFrame(this.animFrameId);
     if (this.resizeRafId !== 0) {
       cancelAnimationFrame(this.resizeRafId);
@@ -3925,14 +4269,13 @@ export class GameEngine {
     document.removeEventListener('fullscreenchange', this.onResize);
     document.removeEventListener('webkitfullscreenchange', this.onResize);
     this.showroomStage.dispose();
-    this.scene.environment = null;
-    this.trackEnv.dispose();
+    this.sunShadows.dispose();
+    this.worldLighting.dispose();
     this.clearRacers();
-    if (this.showcaseCar) {
-      this.showcaseGroup.remove(this.showcaseCar.root);
-      this.showcaseCar.dispose();
-      this.showcaseCar = null;
-    }
+    this.cancelLobbyBuild();
+    this.clearRecentWorlds();
+    this.clearShowcaseCache();
+    disposeRoadTextures();
     this.trackBuild?.dispose();
     this.sceneryBuild?.dispose();
     this.destructibles?.dispose();

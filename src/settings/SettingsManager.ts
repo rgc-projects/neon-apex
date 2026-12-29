@@ -22,6 +22,7 @@ export type FpsCap = 30 | 60 | 90 | 120 | 0;
 export type SteerMode = 'joystick' | 'buttons' | 'tilt';
 export type SteeringAssistMode = 'standard' | 'sport' | 'manual';
 export type NitroIntensityMode = 'standard' | 'smooth' | 'gentle';
+export type ChaseCameraStyle = 'classic' | 'cinematic';
 export type AIDifficulty = 'rookie' | 'pro' | 'expert' | 'apex';
 
 export interface GraphicsSettings {
@@ -48,6 +49,7 @@ export interface ControlSettings {
   edgeInsetPx: number;      // 0..56 full-screen bezel safe margin
   haptics: boolean;
   defaultCamera: CameraMode;
+  chaseCameraStyle: ChaseCameraStyle;
   aiDifficulty: AIDifficulty;
   showGhost: boolean;
   hudLayout: HudLayoutConfig;
@@ -361,6 +363,7 @@ export function createDefaultSettings(): GameSettings {
       edgeInsetPx: isMobileDevice() ? HUD_DEFAULT_EDGE_INSET : 0,
       haptics: true,
       defaultCamera: 'CHASE',
+      chaseCameraStyle: 'classic',
       aiDifficulty: 'pro',
       showGhost: true,
       hudLayout: createDefaultHudLayoutConfig(),
@@ -388,6 +391,7 @@ const VALID_ASSIST_MODES: readonly SteeringAssistMode[] = ['standard', 'sport', 
 const VALID_NITRO_INTENSITIES: readonly NitroIntensityMode[] = ['standard', 'smooth', 'gentle'];
 const VALID_AI_DIFFS: readonly AIDifficulty[] = ['rookie', 'pro', 'expert', 'apex'];
 const VALID_CAMS: readonly CameraMode[] = ['CHASE', 'HOOD'];
+const VALID_CHASE_STYLES: readonly ChaseCameraStyle[] = ['classic', 'cinematic'];
 
 function clampNum(raw: unknown, min: number, max: number, fallback: number): number {
   const n = typeof raw === 'number' ? raw : Number(raw);
@@ -415,6 +419,9 @@ export function normalizeControlSettings(
     edgeInsetPx: Math.round(clampNum(src.edgeInsetPx, HUD_MIN_EDGE_INSET, HUD_MAX_EDGE_INSET, fallback.edgeInsetPx)),
     haptics: typeof src.haptics === 'boolean' ? src.haptics : fallback.haptics,
     defaultCamera: VALID_CAMS.includes(src.defaultCamera as CameraMode) ? (src.defaultCamera as CameraMode) : fallback.defaultCamera,
+    chaseCameraStyle: VALID_CHASE_STYLES.includes(src.chaseCameraStyle as ChaseCameraStyle)
+      ? (src.chaseCameraStyle as ChaseCameraStyle)
+      : fallback.chaseCameraStyle,
     aiDifficulty: VALID_AI_DIFFS.includes(src.aiDifficulty as AIDifficulty) ? (src.aiDifficulty as AIDifficulty) : fallback.aiDifficulty,
     showGhost: typeof src.showGhost === 'boolean' ? src.showGhost : fallback.showGhost,
     hudLayout: normalizeHudLayoutConfig(src.hudLayout ?? fallback.hudLayout),

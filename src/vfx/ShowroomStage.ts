@@ -17,6 +17,7 @@ export interface ShowroomStageHost {
     destructibles: THREE.Group | null;
   };
   getBaseExposure: () => number;
+  getTrackEnvironment?: () => THREE.Texture | null;
 }
 
 /**
@@ -41,6 +42,7 @@ export class ShowroomStage {
   private savedEnvIntensity = 1.0;
   private savedExposure = 1.24;
   private savedHemi = { color: 0xffffff, ground: 0x000000, intensity: 1.5 };
+  private readonly savedKeyTarget = new THREE.Vector3();
   private savedKey = { color: 0xffffff, intensity: 2.0, pos: new THREE.Vector3() };
   private savedRim = { color: 0xffffff, intensity: 0.7, pos: new THREE.Vector3() };
   private savedPointIntensities: number[] = [];
@@ -97,7 +99,9 @@ export class ShowroomStage {
     const keyWorld = new THREE.Vector3(14, 18, 16).applyMatrix4(this.host.showcaseGroup.matrixWorld);
     const rimWorld = new THREE.Vector3(-18, 12, -16).applyMatrix4(this.host.showcaseGroup.matrixWorld);
     const origin = new THREE.Vector3().setFromMatrixPosition(this.host.showcaseGroup.matrixWorld);
-    this.host.dirKeyLight.position.copy(keyWorld).sub(origin).normalize().multiplyScalar(180);
+    this.host.dirKeyLight.target.position.copy(origin);
+    this.host.dirKeyLight.target.updateMatrixWorld();
+    this.host.dirKeyLight.position.copy(keyWorld).sub(origin).normalize().multiplyScalar(140).add(origin);
     this.host.dirRimLight.position.copy(rimWorld).sub(origin).normalize().multiplyScalar(180);
 
     if (next === 'bay') {
@@ -319,6 +323,7 @@ export class ShowroomStage {
       ground: this.host.hemiLight.groundColor.getHex(),
       intensity: this.host.hemiLight.intensity,
     };
+    this.savedKeyTarget.copy(this.host.dirKeyLight.target.position);
     this.savedKey = {
       color: this.host.dirKeyLight.color.getHex(),
       intensity: this.host.dirKeyLight.intensity,
@@ -340,7 +345,8 @@ export class ShowroomStage {
     });
     this.host.scene.background = this.savedBg;
     this.host.scene.fog = this.savedFog;
-    this.host.scene.environment = this.savedEnv;
+    // A pending track HDR may have finished while this stage owned the scene.
+    this.host.scene.environment = this.host.getTrackEnvironment ? this.host.getTrackEnvironment() : this.savedEnv;
     this.host.scene.environmentIntensity = this.savedEnvIntensity;
     this.host.renderer.toneMappingExposure = this.savedExposure;
     this.host.hemiLight.color.setHex(this.savedHemi.color);
@@ -349,6 +355,8 @@ export class ShowroomStage {
     this.host.dirKeyLight.color.setHex(this.savedKey.color);
     this.host.dirKeyLight.intensity = this.savedKey.intensity;
     this.host.dirKeyLight.position.copy(this.savedKey.pos);
+    this.host.dirKeyLight.target.position.copy(this.savedKeyTarget);
+    this.host.dirKeyLight.target.updateMatrixWorld();
     this.host.dirRimLight.color.setHex(this.savedRim.color);
     this.host.dirRimLight.intensity = this.savedRim.intensity;
     this.host.dirRimLight.position.copy(this.savedRim.pos);

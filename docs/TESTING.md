@@ -8,7 +8,7 @@
 
 | 验证层级 | 目标范围 | 触发条件 | 通过门槛 |
 | :--- | :--- | :--- | :--- |
-| **L1 静态编译、自动化测试与三端裁剪门禁** | TypeScript 类型、默认自动化测试集、`taptap / android / web` 三端构建与 `src/dev` 0 字节剥离 | 每次提交前必跑 | 全部命令退出码 `0`、`0 src/dev` 泄漏、`dist <= 8.40 MB` |
+| **L1 静态编译、自动化测试与三端裁剪门禁** | TypeScript 类型、全部 26 组自动化测试集（含马恩岛 3D 射线校验与怒江岩体净空）、`taptap / android / web` 三端构建、`src/dev` 0 字节剥离与 Chrome 70 WebView 兼容 | 每次提交前必跑 | 全部命令退出码 `0`、`0 src/dev` 泄漏、`0` WebView 兼容问题 |
 | **L2 赛道几何与漂移物理仿真** | 净空无穿模、无自交、四模式漂移物理跑圈、375 组合 GLB 挂点审计 | 新增或修改任意赛道/车模/物理参数 | `minSep3D >= 100m`、地形/桥墩零穿模、全弯可顺滑起漂 |
 | **L3 多视口实机浏览器目视验收** | 宽屏桌面 `1600×900`、安卓 20:9 横屏 `915×412`、手机竖屏 `390×844` | 改动 UI、CSS、i18n、车模、特效或操控 | `0` 控制台/WebGL 报错、`0px` 导航栏抖动、`0` 横向溢出、逐张实拍肉眼审图无遮挡/截断 |
 | **L4 Android 原生 / TapSDK 实测** | APK 签名与 ARM ABI、离线资产、TapSDK 登录/云存档、TapADN 激励视频、横屏沉浸与 `logcat` | 改动原生壳、Capacitor、TapSDK/TapADN 或正式发版前 | `0` 崩溃、`0` `AndroidRuntime:E` / `Capacitor/Console:E` |
@@ -27,8 +27,18 @@ npx tsc --noEmit
 # 2. 运行默认自动化测试集（包含本轮弯道提示回归）
 node scripts/run-tests.mjs
 
-# 3. 三端生产构建与 DEV 剥离/体积门禁（taptap / android / web）
+# 3. 三端生产构建与 DEV 剥离门禁（taptap / android / web）
 npm run check:strip
+
+# 3B. Chrome 70 / ES2018 旧版 Android WebView 兼容门禁
+node scripts/check_webview_compat.mjs
+
+# 3C. 自动化硬件 GPU 性能基准与视觉回归 CLI（需本地预览服务 http://127.0.0.1:4173/）
+node scripts/benchmark_perf.mjs --label baseline --preset ultra --stageSec 6
+# 与基线对比（自动生成 BEFORE vs AFTER 差异表并保存每段固定机位截图至 releases/benchmarks/<label>/）：
+node scripts/benchmark_perf.mjs --label after --preset ultra --stageSec 6 --baseline releases/benchmarks/baseline/report.json
+# 阴影 A/B 开销对比：
+node scripts/benchmark_perf.mjs --label noshadow --preset ultra --shadows 0 --stageSec 6 --baseline releases/benchmarks/baseline/report.json
 
 # 一键执行 TypeScript + 地图几何 + 默认测试集 + 裁剪门禁
 npm run test:v240
@@ -49,6 +59,10 @@ git diff --stat -- src/config/cars.ts src/vehicle/CarPhysics.ts
 | `shop_achievements` | 10× 车行定价与 5× 改件定价、幂等购车、老玩家 1×→10× 无损迁移、18 项成就（540,000 CR）CRDT 并集合并 |
 | `rank_ai_assists` | 6 级 PI 标定（`A 762→S2 908` 至 `S2 900→X 950`）、4 档 AI 合法 6 槽配车与 5 车多样性、`+15%` 纯手控加成与 `1.65×` 封顶 |
 | `corner_callout_stability` | 同一弯道锚点保持、`17°/18°` 倾角标签滞回、发卡弯类型稳定、HUD 固定布局与跨路线扫描 |
+| `frame_pacer` / `runtime_recovery` / `nitro_feedback` | 60/90/119.88/120/144Hz 相位帧率节流（0 逃逸）、4 态 WebGL 容灾恢复互斥与离线环形诊断、氮气总线防高频抖动 |
+| `track_visibility` / `instance_buckets` | 600m 赛道空间分块零拷贝 `drawRange` 裁剪（马恩岛剔除 >88%）、空间桶边界/色值与 `DestructibleProps` 空间哈希活跃集 |
+| `world_lighting` / `world_surfaces` | 昼夜分级阴影纹素锁定（360 km/h 零闪烁）、2K PBR 路面/双尺度三平面材质、怒江正反向 118 处岩体 0 交叉、马恩岛正反向 230 栋小屋+2000+ 树+620 灌木真实 3D 射线审查（`buried=0 / floating=0 / submerged=0`） |
+| `benchmark_metrics` | 预热帧剔除、Avg/1% Low/0.1% Low/P95/P99/Jank 统计、异步 GPU Timer 合并与 S/A/B/C 硬件评级推荐 |
 
 ---
 

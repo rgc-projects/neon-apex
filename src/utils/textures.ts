@@ -13,128 +13,10 @@ function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCo
   return [canvas, ctx];
 }
 
-export interface RoadPBRTextures {
-  map: THREE.CanvasTexture;
-  normalMap: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-}
-
-/**
- * Generates high-resolution 1024x1024 photorealistic damp-asphalt highway PBR maps:
- * - Albedo: realistic multi-tone charcoal tarmac, painted lane lines, worn tire tracks & tar seams
- * - Roughness: damp glossy tire ruts reflecting streetlights & taillights vs textured dry tarmac edges
- * - Normal: fine aggregate gravel micro-relief for authentic specular sparkle
- */
-export function createRoadPBRTextures(asphaltTint: string): RoadPBRTextures {
-  const S = 1024;
-  const [albedoC, aCtx] = makeCanvas(S, S);
-  const [roughC, rCtx] = makeCanvas(S, S);
-  const [normC, nCtx] = makeCanvas(S, S);
-
-  // 1. Base charcoal tarmac
-  aCtx.fillStyle = asphaltTint;
-  aCtx.fillRect(0, 0, S, S);
-
-  // Base roughness: ~0.82 (210/255) authentic matte-satin asphalt, gently polished to ~0.61 (156/255) along tire lanes
-  rCtx.fillStyle = 'rgb(210,210,210)';
-  rCtx.fillRect(0, 0, S, S);
-
-  // Subtle longitudinal traffic-polished tire paths (continuous & seamless — zero blotchy oval spots!)
-  const rutCenters = [0.22, 0.36, 0.64, 0.78];
-  for (const rc of rutCenters) {
-    const cx = rc * S;
-    const gA = aCtx.createLinearGradient(cx - 72, 0, cx + 72, 0);
-    gA.addColorStop(0, 'rgba(0,0,0,0)');
-    gA.addColorStop(0.5, 'rgba(8,10,14,0.24)');
-    gA.addColorStop(1, 'rgba(0,0,0,0)');
-    aCtx.fillStyle = gA;
-    aCtx.fillRect(cx - 72, 0, 144, S);
-
-    const gR = rCtx.createLinearGradient(cx - 78, 0, cx + 78, 0);
-    gR.addColorStop(0, 'rgba(156,156,156,0)');
-    gR.addColorStop(0.5, 'rgba(156,156,156,0.85)');
-    gR.addColorStop(1, 'rgba(156,156,156,0)');
-    rCtx.fillStyle = gR;
-    rCtx.fillRect(cx - 78, 0, 156, S);
-  }
-
-  // Fine asphalt micro-grain in roughness map for even, natural tarmac sheen
-  for (let i = 0; i < 12000; i++) {
-    const x = Math.floor(Math.random() * S);
-    const y = Math.floor(Math.random() * S);
-    const rv = 178 + Math.floor(Math.random() * 52);
-    rCtx.fillStyle = `rgba(${rv},${rv},${rv},0.22)`;
-    rCtx.fillRect(x, y, 2, 2);
-  }
-
-  // Asphalt micro-aggregate grain (albedo + tangent-space normal map!)
-  nCtx.fillStyle = 'rgb(128,128,255)';
-  nCtx.fillRect(0, 0, S, S);
-  const normImg = nCtx.getImageData(0, 0, S, S);
-  const nData = normImg.data;
-
-  // Fill fine tarmac grain across albedo & normal
-  for (let i = 0; i < 26000; i++) {
-    const x = Math.floor(Math.random() * S);
-    const y = Math.floor(Math.random() * S);
-    const bright = Math.random() > 0.45 ? 230 : 12;
-    aCtx.fillStyle = `rgba(${bright},${bright},${bright},${0.025 + Math.random() * 0.055})`;
-    aCtx.fillRect(x, y, 2, 2);
-
-    const idx = (y * S + x) * 4;
-    nData[idx] = 112 + Math.floor(Math.random() * 32);
-    nData[idx + 1] = 112 + Math.floor(Math.random() * 32);
-    nData[idx + 2] = 238;
-  }
-  nCtx.putImageData(normImg, 0, 0);
-
-  // Seamless continuous hot-mix asphalt (no artificial evenly-spaced transverse slice lines!)
-
-  // Realistic shoulder rumble margins
-  aCtx.fillStyle = 'rgba(18,22,30,0.46)';
-  aCtx.fillRect(0, 0, 38, S);
-  aCtx.fillRect(S - 38, 0, 38, S);
-
-  // Crisp weathered white solid edge shoulder lines
-  aCtx.fillStyle = 'rgba(236,242,250,0.92)';
-  aCtx.fillRect(42, 0, 12, S);
-  aCtx.fillRect(S - 54, 0, 12, S);
-
-  // Authentic center double-yellow / warm-amber highway divider lines
-  aCtx.fillStyle = 'rgba(244,192,28,0.88)';
-  aCtx.fillRect(S * 0.5 - 12, 0, 8, S);
-  aCtx.fillRect(S * 0.5 + 4, 0, 8, S);
-
-  // Dashed white lane dividers on left & right carriageways
-  aCtx.fillStyle = 'rgba(234,240,248,0.80)';
-  for (let y = 36; y < S; y += 256) {
-    aCtx.fillRect(S * 0.275, y, 8, 124);
-    aCtx.fillRect(S * 0.725 - 8, y, 8, 124);
-  }
-
-  // Painted lane markings are slightly rougher than wet tire ruts
-  rCtx.fillStyle = 'rgb(190,190,190)';
-  rCtx.fillRect(42, 0, 12, S);
-  rCtx.fillRect(S - 54, 0, 12, S);
-
-  const setup = (c: HTMLCanvasElement, isColor: boolean) => {
-    const t = new THREE.CanvasTexture(c);
-    t.wrapS = THREE.RepeatWrapping;
-    t.wrapT = THREE.RepeatWrapping;
-    if (isColor) t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = worldAnisotropy(8, 2);
-    return t;
-  };
-
-  return {
-    map: setup(albedoC, true),
-    normalMap: setup(normC, false),
-    roughnessMap: setup(roughC, false),
-  };
-}
-
-/** Realistic weathered architectural concrete for Jersey barriers, viaduct piers & tunnel walls */
-export function createConcreteTexture(): THREE.CanvasTexture {
+// The concrete pattern is immutable. Keep each material's transform and GPU
+// lifetime independent while reusing the 6,000-stroke source canvas.
+let concreteCanvas: HTMLCanvasElement | undefined;
+function drawConcrete(): HTMLCanvasElement {
   const [canvas, ctx] = makeCanvas(512, 512);
   ctx.fillStyle = '#505968';
   ctx.fillRect(0, 0, 512, 512);
@@ -174,7 +56,12 @@ export function createConcreteTexture(): THREE.CanvasTexture {
   ctx.fillStyle = grime;
   ctx.fillRect(0, 0, 512, 512);
 
-  const tex = new THREE.CanvasTexture(canvas);
+  return canvas;
+}
+
+export function createConcreteTexture(): THREE.CanvasTexture {
+  if (!concreteCanvas) concreteCanvas = drawConcrete();
+  const tex = new THREE.CanvasTexture(concreteCanvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -801,7 +688,8 @@ export function createProceduralEnvMap(renderer: THREE.WebGLRenderer): THREE.Web
   const pmrem = new THREE.PMREMGenerator(renderer);
   const previous = renderer.getRenderTarget();
   try {
-    return pmrem.fromScene(envScene, 0.045);
+    // Stay inside PMREM's 20-tap Gaussian kernel on the fallback probe.
+    return pmrem.fromScene(envScene, 0.040);
   } finally {
     renderer.setRenderTarget(previous);
     skyMesh.material.dispose();

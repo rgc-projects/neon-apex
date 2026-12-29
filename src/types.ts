@@ -1,4 +1,4 @@
-export type GameState = 'MENU' | 'COUNTDOWN' | 'RACING' | 'PAUSED' | 'FINISH_SLOWMO' | 'RESULTS';
+export type GameState = 'MENU' | 'COUNTDOWN' | 'RACING' | 'PAUSED' | 'FINISH_SLOWMO' | 'RESULTS' | 'BENCHMARK';
 export type CameraMode = 'CHASE' | 'HOOD';
 export type TrackTheme = 'city' | 'bridge' | 'tunnel' | 'mountain' | 'island' | 'manx' | 'nujiang' | 'fjord' | 'akina' | 'canyon' | 'dune' | 'sakura' | 'coaster';
 export type TrackDirection = 'forward' | 'reverse';

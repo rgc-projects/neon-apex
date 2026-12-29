@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CAR_SPECS } from '../config/cars';
 import { CURRENT_RULESET, makeRecordKey, RecordKeyParts, RecordView } from '../records/RecordsManager';
 import { RaceMode, RulesetVersion, TrackDirection } from '../types';
@@ -494,8 +495,23 @@ export class GhostCarVisual {
     this.localSphere.radius = 3.8;
   }
 
+  private static readonly mergedCache = new Map<string, { geo: THREE.BufferGeometry; sphere: THREE.Sphere }>();
+
   private mountTemplate(template: THREE.Group, modelFile: string): void {
     this.clearShell();
+    const cachedMerged = GhostCarVisual.mergedCache.get(modelFile);
+    if (cachedMerged) {
+      this.localSphere.copy(cachedMerged.sphere);
+      const dMesh = new THREE.Mesh(cachedMerged.geo, this.depthMat);
+      dMesh.frustumCulled = false;
+      dMesh.renderOrder = 20;
+      const hMesh = new THREE.Mesh(cachedMerged.geo, this.holoMat);
+      hMesh.frustumCulled = false;
+      hMesh.renderOrder = 21;
+      this.shellSlot.add(dMesh, hMesh);
+      return;
+    }
+
     const profile = getModelMountProfile(modelFile);
 
     // Measure aligned template bounds identically to CarModel so tires kiss asphalt
@@ -519,16 +535,58 @@ export class GhostCarVisual {
       }
     }
 
-    const depthRoot = new THREE.Group();
-    const holoRoot = new THREE.Group();
-    const mat4 = new THREE.Matrix4();
-
+    // Statically batch all sub-meshes into 1 unified position+normal BufferGeometry -> 2 total draw calls!
+    const parts: THREE.BufferGeometry[] = [];
     probe.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
       const name = obj.name.toLowerCase();
       if (name.includes('shadow_plane') || name.includes('shadow')) return;
 
-      // Bake each sub-mesh's local-to-car matrix into a lightweight shell mesh sharing the cached BufferGeometry
+      const src = obj.geometry;
+      const posAttr = src.getAttribute('position');
+      if (!posAttr || posAttr.count === 0) return;
+
+      const baked = src.index ? src.toNonIndexed() : src.clone();
+      if (!baked.getAttribute('normal')) {
+        baked.computeVertexNormals();
+      }
+      // Strip all attributes except position + normal so mergeGeometries succeeds across heterogenous GLB nodes
+      for (const attrKey of Object.keys(baked.attributes)) {
+        if (attrKey !== 'position' && attrKey !== 'normal') {
+          baked.deleteAttribute(attrKey);
+        }
+      }
+      baked.morphAttributes = {};
+      baked.applyMatrix4(obj.matrixWorld);
+      parts.push(baked);
+    });
+
+    const merged = parts.length > 0 ? mergeGeometries(parts, false) : null;
+    for (const p of parts) p.dispose();
+
+    if (merged) {
+      GhostCarVisual.mergedCache.set(modelFile, {
+        geo: merged,
+        sphere: this.localSphere.clone(),
+      });
+      const dMesh = new THREE.Mesh(merged, this.depthMat);
+      dMesh.frustumCulled = false;
+      dMesh.renderOrder = 20;
+      const hMesh = new THREE.Mesh(merged, this.holoMat);
+      hMesh.frustumCulled = false;
+      hMesh.renderOrder = 21;
+      this.shellSlot.add(dMesh, hMesh);
+      return;
+    }
+
+    // Safe fallback if a GLB has degenerate attributes
+    const depthRoot = new THREE.Group();
+    const holoRoot = new THREE.Group();
+    const mat4 = new THREE.Matrix4();
+    probe.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
+      const name = obj.name.toLowerCase();
+      if (name.includes('shadow_plane') || name.includes('shadow')) return;
       mat4.copy(obj.matrixWorld);
       const dMesh = new THREE.Mesh(obj.geometry, this.depthMat);
       dMesh.matrixAutoUpdate = false;
@@ -544,7 +602,6 @@ export class GhostCarVisual {
       hMesh.renderOrder = 21;
       holoRoot.add(hMesh);
     });
-
     this.shellSlot.add(depthRoot, holoRoot);
   }
 

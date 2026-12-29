@@ -21,7 +21,7 @@ import { createDefaultMechanicalLoadout } from '../progression/VehicleMechanical
 import { computeCheckpointTs, computeRouteDistance } from '../race/RaceProgress';
 import { getAllRoutes, getTrackConfigById } from '../race/RaceRoute';
 import { recordsManager, trophyIcon } from '../records/RecordsManager';
-import { AIDifficulty, NitroIntensityMode, settingsManager } from '../settings/SettingsManager';
+import { AIDifficulty, NitroIntensityMode, isMobileDevice, settingsManager } from '../settings/SettingsManager';
 import { TrackSpline } from '../track/TrackSpline';
 import { RaceRouteDef, TrackConfig } from '../types';
 import { formatTime } from '../utils/math';
@@ -202,7 +202,7 @@ export class MenuUI {
   private currentDriftNitro = false;
   private currentOverdrive = false;
   private currentHyperNitro = false;
-  private initialBootSpline: { trackId: string; spline: TrackSpline } | null = null;
+  private readonly atlasSplines = new Map<string, TrackSpline>();
 
   constructor(private readonly callbacks: MenuCallbacks) {
     this.achievementsModal = new AchievementsModal((open) => {
@@ -228,8 +228,9 @@ export class MenuUI {
       this.refreshFavorites();
     });
 
-    // Stream parent splines one track at a time (peak 1 spline in RAM instead of all 11 / 276K vectors!)
-    // and retain only track 0's forward spline so GameEngine.loadTrack(0) reuses it directly.
+    // Reuse the boot track and expensive endurance splines on first selection.
+    // Mobile retains only the boot track to limit peak memory.
+    const keepEndurance = !isMobileDevice();
     const allRoutes = getAllRoutes();
     const routesByTrack = new Map<string, { route: RaceRouteDef; index: number }[]>();
     allRoutes.forEach((route, index) => {
@@ -247,8 +248,8 @@ export class MenuUI {
       if (!group || group.length === 0) return;
 
       const parentSpline = new TrackSpline(cfg);
-      if (trackIndex === 0) {
-        this.initialBootSpline = { trackId: cfg.id, spline: parentSpline };
+      if (trackIndex === 0 || (keepEndurance && parentSpline.sampleCount >= 10000)) {
+        this.atlasSplines.set(cfg.id, parentSpline);
       }
 
       let minY = Infinity;
@@ -1342,11 +1343,11 @@ export class MenuUI {
     this.currentMuted = muted;
   }
 
-  /** One-shot handoff of track 0's forward spline computed during atlas init so GameEngine skips recomputing it. */
+  /** One-shot handoff to the forward route builder. */
   public takeInitialSpline(trackId: string): TrackSpline | null {
-    const cached = this.initialBootSpline;
-    this.initialBootSpline = null;
-    return cached && cached.trackId === trackId ? cached.spline : null;
+    const spline = this.atlasSplines.get(trackId);
+    this.atlasSplines.delete(trackId);
+    return spline ?? null;
   }
 
   public setTouchEnabled(enabled: boolean): void {

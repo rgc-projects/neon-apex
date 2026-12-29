@@ -1,0 +1,203 @@
+import * as THREE from 'three';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import type { TrackTheme } from '../../types';
+import { createProceduralEnvMap } from '../../utils/textures';
+
+export interface TrackLightingProfile {
+  readonly sunDir: THREE.Vector3;
+  readonly sunColor: number;
+  readonly sunIntensity: number;
+  readonly skyColor: number;
+  readonly groundColor: number;
+  readonly hemiIntensity: number;
+  readonly rimColor: number;
+  readonly rimIntensity: number;
+  readonly exposure: number;
+  readonly envIntensity: number;
+  readonly hdriPath?: string;
+  readonly skyPath?: string;
+}
+
+function envPath(file: string): string {
+  if (typeof window === 'undefined') return `./world/env/${file}`;
+  return `${import.meta.env.BASE_URL}world/env/${file}`;
+}
+
+// Directions point toward the sun. Match the panoramas' bright azimuth, lifting
+// the overcast Manx key above the horizon for legible road shadows.
+const profiles: Record<TrackTheme, TrackLightingProfile> = {
+  bridge: {
+    sunDir: new THREE.Vector3(220, 125, 160).normalize(), sunColor: 0xffbc78, sunIntensity: 2.3,
+    skyColor: 0xffd6ad, groundColor: 0x344359, hemiIntensity: 1.52,
+    rimColor: 0x98c9fd, rimIntensity: 0.68, exposure: 1.21, envIntensity: 1.0,
+  },
+  island: {
+    sunDir: new THREE.Vector3(260, 140, 180).normalize(), sunColor: 0xffc280, sunIntensity: 2.26,
+    skyColor: 0xffd3aa, groundColor: 0x2c4458, hemiIntensity: 1.54,
+    rimColor: 0x82d8fc, rimIntensity: 0.72, exposure: 1.21, envIntensity: 1.0,
+  },
+  nujiang: {
+    sunDir: new THREE.Vector3(0.481, 0.803, 0.352).normalize(), sunColor: 0xffe8be, sunIntensity: 2.25,
+    skyColor: 0x9fceff, groundColor: 0x583e2b, hemiIntensity: 0.58,
+    rimColor: 0x98c9fd, rimIntensity: 0.26, exposure: 1.04, envIntensity: 0.40,
+    hdriPath: envPath('nujiang.hdr'), skyPath: envPath('nujiang-sky.webp'),
+  },
+  manx: {
+    sunDir: new THREE.Vector3(0.76, 0.50, 0.65).normalize(), sunColor: 0xffe2aa, sunIntensity: 2.15,
+    skyColor: 0xa8caff, groundColor: 0x304a33, hemiIntensity: 0.62,
+    rimColor: 0x98c9fd, rimIntensity: 0.26, exposure: 1.03, envIntensity: 0.46,
+    hdriPath: envPath('manx.hdr'), skyPath: envPath('manx-sky.webp'),
+  },
+  fjord: {
+    sunDir: new THREE.Vector3(-180, 220, -240).normalize(), sunColor: 0xd0ebff, sunIntensity: 2.15,
+    skyColor: 0x88ece4, groundColor: 0x23364f, hemiIntensity: 1.58,
+    rimColor: 0x66eed9, rimIntensity: 0.82, exposure: 1.25, envIntensity: 1.0,
+  },
+  coaster: {
+    sunDir: new THREE.Vector3(-160, 230, 140).normalize(), sunColor: 0xffe0f4, sunIntensity: 2.18,
+    skyColor: 0x9ec5ff, groundColor: 0x3a205c, hemiIntensity: 1.62,
+    rimColor: 0x38bdf8, rimIntensity: 0.92, exposure: 1.24, envIntensity: 1.05,
+  },
+  akina: {
+    sunDir: new THREE.Vector3(180, 160, 140).normalize(), sunColor: 0xffd8aa, sunIntensity: 2.08,
+    skyColor: 0xb0ccec, groundColor: 0x293832, hemiIntensity: 1.52,
+    rimColor: 0x9bc0ee, rimIntensity: 0.72, exposure: 1.26, envIntensity: 1.0,
+  },
+  tunnel: {
+    sunDir: new THREE.Vector3(80, 200, 90).normalize(), sunColor: 0xfff4cf, sunIntensity: 1.82,
+    skyColor: 0xd6e0ec, groundColor: 0x353f50, hemiIntensity: 1.52,
+    rimColor: 0xbfe8ff, rimIntensity: 0.58, exposure: 1.27, envIntensity: 1.0,
+  },
+  mountain: {
+    sunDir: new THREE.Vector3(160, 155, 130).normalize(), sunColor: 0xffd8aa, sunIntensity: 2.06,
+    skyColor: 0xb0ccec, groundColor: 0x2c3c35, hemiIntensity: 1.52,
+    rimColor: 0x9bc0ee, rimIntensity: 0.7, exposure: 1.25, envIntensity: 1.0,
+  },
+  canyon: {
+    sunDir: new THREE.Vector3(210, 260, -140).normalize(), sunColor: 0xfff0cc, sunIntensity: 2.52,
+    skyColor: 0x9bd2ff, groundColor: 0xb86436, hemiIntensity: 1.66,
+    rimColor: 0xa8d4ff, rimIntensity: 0.68, exposure: 1.05, envIntensity: 1.0,
+  },
+  dune: {
+    sunDir: new THREE.Vector3(220, 275, -160).normalize(), sunColor: 0xfff4d4, sunIntensity: 2.56,
+    skyColor: 0x9ad8ff, groundColor: 0xc99346, hemiIntensity: 1.68,
+    rimColor: 0x7dd3fc, rimIntensity: 0.72, exposure: 1.05, envIntensity: 1.0,
+  },
+  sakura: {
+    sunDir: new THREE.Vector3(190, 265, -180).normalize(), sunColor: 0xfff7e6, sunIntensity: 2.48,
+    skyColor: 0xa8dcff, groundColor: 0x6e9478, hemiIntensity: 1.7,
+    rimColor: 0xfbcfe8, rimIntensity: 0.76, exposure: 1.05, envIntensity: 1.0,
+  },
+  city: {
+    sunDir: new THREE.Vector3(140, 185, 120).normalize(), sunColor: 0xffe0bc, sunIntensity: 2.05,
+    skyColor: 0xa4c6ee, groundColor: 0x2c3648, hemiIntensity: 1.48,
+    rimColor: 0x98c9fd, rimIntensity: 0.72, exposure: 1.24, envIntensity: 1.0,
+  },
+};
+
+export function getTrackLighting(theme: TrackTheme): TrackLightingProfile {
+  return profiles[theme] || profiles.city;
+}
+
+export function isDaytimeTrack(theme: TrackTheme): boolean {
+  return theme === 'manx' || theme === 'nujiang' || theme === 'canyon' || theme === 'dune' || theme === 'sakura';
+}
+
+/** Probe lifetime follows the GL context. Currently only two profiles use HDRIs. */
+export class WorldLighting {
+  readonly hemisphere = new THREE.HemisphereLight();
+  readonly sun = new THREE.DirectionalLight();
+  readonly rim = new THREE.DirectionalLight();
+  private profile = profiles.city;
+  private fallback: THREE.WebGLRenderTarget | null = null;
+  private envTarget: THREE.WebGLRenderTarget | null = null;
+  private readonly probes = new Map<string, THREE.WebGLRenderTarget>();
+  private readonly pending = new Map<string, Promise<void>>();
+  private generator?: THREE.PMREMGenerator;
+  private generation = 0;
+
+  constructor(private readonly renderer: THREE.WebGLRenderer, private readonly scene: THREE.Scene) {
+    this.rim.position.set(-140, 175, -85);
+    scene.add(this.hemisphere, this.sun, this.sun.target, this.rim);
+    this.apply(this.profile);
+  }
+
+  get environment(): THREE.Texture | null {
+    return this.envTarget?.texture ?? this.fallback?.texture ?? null;
+  }
+
+  apply(profile: TrackLightingProfile): void {
+    this.profile = profile;
+    this.hemisphere.color.setHex(profile.skyColor);
+    this.hemisphere.groundColor.setHex(profile.groundColor);
+    this.hemisphere.intensity = profile.hemiIntensity;
+    this.sun.color.setHex(profile.sunColor);
+    this.sun.intensity = profile.sunIntensity;
+    this.sun.position.copy(this.sun.target.position).addScaledVector(profile.sunDir, 140);
+    this.rim.color.setHex(profile.rimColor);
+    this.rim.intensity = profile.rimIntensity;
+    this.scene.environmentIntensity = profile.envIntensity;
+    if (typeof window === 'undefined') return;
+    if (!this.fallback) this.fallback = createProceduralEnvMap(this.renderer);
+    const path = profile.hdriPath;
+    this.envTarget = path ? this.probes.get(path) ?? null : null;
+    this.scene.environment = this.environment;
+    this.preload(profile);
+  }
+
+  preload(profile: TrackLightingProfile): void {
+    const path = profile.hdriPath;
+    if (typeof window === 'undefined' || !path || this.probes.has(path) || this.pending.has(path)) return;
+    const generation = this.generation;
+    this.pending.set(path, this.loadEnvironment(path, generation).finally(() => {
+      if (generation === this.generation) this.pending.delete(path);
+    }));
+  }
+
+  get environmentReady(): Promise<void> {
+    return this.pending.get(this.profile.hdriPath ?? '') ?? Promise.resolve();
+  }
+
+  private async loadEnvironment(path: string, generation: number): Promise<void> {
+    let source: THREE.DataTexture | undefined;
+    try {
+      if (!this.generator) {
+        this.generator = new THREE.PMREMGenerator(this.renderer);
+        this.generator.compileEquirectangularShader();
+      }
+      source = await new RGBELoader().loadAsync(path);
+      if (generation !== this.generation) return;
+      const target = this.generator.fromEquirectangular(source);
+      this.probes.set(path, target);
+      // A new track or a studio backdrop may have taken over during decoding.
+      if (this.profile.hdriPath !== path) return;
+      this.envTarget = target;
+      if (this.scene.environment === this.fallback?.texture) this.scene.environment = target.texture;
+    } catch (error) {
+      if (generation === this.generation) console.warn('Using procedural track reflections', error);
+    } finally {
+      source?.dispose();
+    }
+  }
+
+  invalidate(): void {
+    ++this.generation;
+    this.scene.environment = null;
+    this.pending.clear();
+    for (const probe of this.probes.values()) probe.dispose();
+    this.probes.clear();
+    this.generator?.dispose();
+    this.generator = undefined;
+    this.fallback?.dispose();
+    this.envTarget = this.fallback = null;
+  }
+
+  restore(): void {
+    this.apply(this.profile);
+  }
+
+  dispose(): void {
+    this.invalidate();
+    this.scene.remove(this.hemisphere, this.sun, this.sun.target, this.rim);
+  }
+}

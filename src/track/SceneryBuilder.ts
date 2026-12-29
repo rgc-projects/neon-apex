@@ -1,5 +1,15 @@
+import { finishBuild } from './BuildSteps';
+import { TriplanarTerrainMaterial } from '../render/terrain/TriplanarTerrainMaterial';
+import { EnvironmentKitLoader } from '../render/assets/EnvironmentKitLoader';
+import { createManxSurfaceSampler, createManxTerrainModel, createPlaneSampler, forwardT, gorgePlacements, manxPlantings, manxVillage } from './PilotRoadside';
 import * as THREE from 'three';
-import { isMobileDevice } from '../settings/SettingsManager';
+import { getHardwareCapabilities, isMobileDevice, QualityPreset, settingsManager } from '../settings/SettingsManager';
+import { createWaveNormal, WaterMaterial } from '../render/world/WaterMaterial';
+import { getTrackLighting, isDaytimeTrack } from '../render/lighting/WorldLighting';
+import { applyAerialPerspective, AerialPerspectiveConfig } from '../render/world/AerialPerspective';
+import { loadWorldTexture, remapGeometryUvBand } from '../render/world/WorldMaterialLibrary';
+import { SceneryLOD } from '../render/world/SceneryLOD';
+import { buildSpatialInstancedBuckets } from './spatial/InstanceBuckets';
 import { TrackSpline } from './TrackSpline';
 import { createViaductSupports, GROUND_Y } from './ViaductSupports';
 import { createCoasterSupports, HELIX_X, HELIX_Z } from './CoasterSupports';
@@ -11,9 +21,23 @@ import {
 } from '../utils/textures';
 import { clamp, createSeededRandom, lerp, smoothstep } from '../utils/math';
 
+// Apply only to selected solids, before spatial partitioning. Exclude beacons and glow cards.
+function castSunShadow(obj: THREE.Object3D): void {
+  if (obj instanceof THREE.Mesh && !obj.material.transparent && !(obj.material instanceof THREE.MeshBasicMaterial)) {
+    obj.castShadow = true;
+  }
+}
+
+function addShadowCasters(group: THREE.Group, ...objects: THREE.Object3D[]): void {
+  for (const obj of objects) obj.traverse(castSunShadow);
+  group.add(...objects);
+}
+
 export interface SceneryBuildResult {
+  kitsReady: Promise<void[]>;
   group: THREE.Group;
   update: (dt: number, elapsed: number, camPos: THREE.Vector3) => void;
+  setQualityPreset?: (preset: QualityPreset, msaa: boolean) => void;
   dispose: () => void;
 }
 
@@ -25,11 +49,15 @@ export interface SceneryBuildResult {
  * - mountain: Real sculpted 3D FBM terrain ridges, 520+ instanced layered pine trees & vermilion Torii gates
  * - island: 11.9km Grand Island multi-biome world (volcanic massif, Pacific ocean, twin suspension bridge towers,
  *           harbor skyline, cedar forest + Torii gates, vaulted mountain tunnel & rotating coastal lighthouse!)
- * - manx: 17.2km Isle of Man TT Snaefell Mountain Course (emerald rolling hills, purple-heather moorland,
+ * - manx: 60.7km Isle of Man TT Snaefell Mountain Course (emerald rolling hills, purple-heather moorland,
  *         Douglas TT Grandstand & Timing Tower, whitewashed Manx cottages, Ballaugh stone bridge, Creg-ny-Baa pub,
  *         broadleaf lowland valleys & wild tree-free Snaefell summit!)
  */
-export function buildScenery(spline: TrackSpline): SceneryBuildResult {
+export function buildScenery(spline: TrackSpline, msaa = false): SceneryBuildResult {
+  return finishBuild(buildScenerySteps(spline, msaa));
+}
+
+export function* buildScenerySteps(spline: TrackSpline, msaa = false, preset = settingsManager.settings.graphics.qualityPreset): Generator<void, SceneryBuildResult> {
   const group = new THREE.Group();
   const disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[] = [];
   const cfg = spline.config;
@@ -49,8 +77,8 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
 
   // 1. Photorealistic Atmospheric Sky Dome (natural clouds, twilight scattering, sunlit daytime & subtle stars)
   const isMegaSea = cfg.theme === 'island' || cfg.theme === 'manx' || cfg.theme === 'fjord';
-  const isDaytime = cfg.theme === 'canyon' || cfg.theme === 'dune' || cfg.theme === 'sakura';
-  const isDusk = cfg.theme === 'bridge' || isMegaSea || cfg.theme === 'nujiang';
+  const isDaytime = isDaytimeTrack(cfg.theme);
+  const isDusk = cfg.theme === 'bridge' || cfg.theme === 'island' || cfg.theme === 'fjord';
   const skyTex = createRealisticSkyTexture(
     cfg.skyTopHex,
     cfg.skyMidHex,
@@ -70,28 +98,49 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
     depthWrite: false,
     depthTest: false,
   });
+  // The procedural sky stays visible until either the panorama or legacy horizon decodes.
+  let disposed = false;
+  const skyPath = getTrackLighting(cfg.theme).skyPath;
+  if (skyPath && typeof window !== 'undefined' && typeof Image !== 'undefined') {
+    const mountSky = (loaded: THREE.Texture) => {
+      if (disposed) return;
+      skyMat.map = loaded;
+      water?.setSky(loaded);
+      skyMat.needsUpdate = true;
+    };
+    const loadHorizon = () => {
+      if (disposed) return;
+      const id = cfg.theme === 'nujiang' ? 'nujiang-horizon' : 'manx-horizon';
+      disposables.push(loadWorldTexture(id, { anisotropy: 2, onLoad: mountSky }));
+    };
+    const panorama = new THREE.TextureLoader().load(skyPath, mountSky, undefined, loadHorizon);
+    panorama.colorSpace = THREE.SRGBColorSpace;
+    panorama.anisotropy = 2;
+    // Inside SphereGeometry, U runs opposite to Three's equirectangular PMREM lookup.
+    panorama.repeat.x = -1;
+    panorama.offset.x = 1;
+    panorama.wrapS = THREE.RepeatWrapping;
+    disposables.push(panorama);
+  }
   const skyDome = new THREE.Mesh(skyGeo, skyMat);
   skyDome.renderOrder = -10;
   skyDome.frustumCulled = false;
   group.add(skyDome);
   disposables.push(skyTex, skyGeo, skyMat);
 
+  const sceneryLod = new SceneryLOD(preset);
+  const kits = new EnvironmentKitLoader(group, sceneryLod, () => !disposed, msaa);
+  const fullTerrain = (quality: QualityPreset) =>
+    !getHardwareCapabilities().entryMobile && quality !== 'low' && quality !== 'medium';
+
   // 2. Base Ground / Realistic Shimmering Ocean or Glacial Gorge River Plane
-  const oceanNormal = createOceanNormalTexture();
-  if (cfg.theme === 'manx') {
-    oceanNormal.repeat.set(280, 280);
-  } else if (cfg.theme === 'island' || cfg.theme === 'fjord') {
-    oceanNormal.repeat.set(110, 110);
-  } else if (cfg.theme === 'nujiang') {
-    oceanNormal.repeat.set(70, 70);
-  } else if (cfg.theme === 'akina') {
-    oceanNormal.repeat.set(28, 28);
-  } else if (cfg.theme === 'dune' || cfg.theme === 'sakura') {
-    oceanNormal.repeat.set(18, 18);
-  } else if (cfg.theme === 'coaster') {
-    oceanNormal.repeat.set(64, 64);
+  const lakeNormal = cfg.theme === 'akina' || cfg.theme === 'dune' || cfg.theme === 'sakura'
+    ? createOceanNormalTexture() : undefined;
+  if (lakeNormal) {
+    const repeats = cfg.theme === 'akina' ? 28 : 18;
+    lakeNormal.repeat.set(repeats, repeats);
+    disposables.push(lakeNormal);
   }
-  disposables.push(oceanNormal);
 
   const groundSpan =
     cfg.theme === 'manx'
@@ -104,33 +153,13 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
   const groundGeo = new THREE.PlaneGeometry(groundSpan, groundSpan);
   groundGeo.rotateX(-Math.PI / 2);
 
-  let groundMat: THREE.MeshStandardMaterial;
+  let water: WaterMaterial | undefined;
+  let groundMat: THREE.Material;
   if (cfg.theme === 'bridge' || cfg.theme === 'city' || isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'coaster') {
-    const isOcean = cfg.theme === 'bridge' || isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'coaster';
-    groundMat = new THREE.MeshStandardMaterial({
-      color:
-        cfg.theme === 'fjord'
-          ? 0x061b30
-          : cfg.theme === 'coaster'
-            ? 0x090d24
-            : cfg.theme === 'nujiang'
-            ? 0x0e5e68
-            : cfg.theme === 'manx'
-              ? 0x0e2538
-              : cfg.theme === 'island'
-                ? 0x0b243c
-                : cfg.theme === 'bridge'
-                  ? 0x0d223a
-                  : 0x070f1c,
-      normalMap: oceanNormal,
-      normalScale: new THREE.Vector2(
-        cfg.theme === 'nujiang' ? 0.92 : cfg.theme === 'manx' ? 0.72 : isOcean ? 0.82 : 0.45,
-        cfg.theme === 'nujiang' ? 0.92 : cfg.theme === 'manx' ? 0.72 : isOcean ? 0.82 : 0.45
-      ),
-      roughness: cfg.theme === 'fjord' ? 0.24 : cfg.theme === 'nujiang' ? 0.26 : cfg.theme === 'manx' ? 0.30 : isOcean ? 0.28 : 0.46,
-      metalness: cfg.theme === 'fjord' ? 0.55 : cfg.theme === 'nujiang' ? 0.40 : cfg.theme === 'manx' ? 0.46 : isOcean ? 0.50 : 0.28,
-      envMapIntensity: cfg.theme === 'fjord' ? 1.15 : cfg.theme === 'nujiang' ? 1.0 : cfg.theme === 'manx' ? 0.95 : isOcean ? 0.98 : 0.48,
-    });
+    const normal = createWaveNormal();
+    disposables.push(normal);
+    water = new WaterMaterial(cfg.theme, normal, skyTex);
+    groundMat = water;
   } else {
     groundMat = new THREE.MeshStandardMaterial({
       color:
@@ -162,21 +191,24 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
   }
 
   // 4. Concrete viaduct piers and bank-aligned crossbeams.
+  const manxModel = cfg.theme === 'manx' ? createManxTerrainModel(spline, groundPlane.position.y) : undefined;
   const viaduct = createViaductSupports(spline, () => {
     const map = createConcreteTexture();
     const material = new THREE.MeshStandardMaterial({ map, color: 0x64748b, roughness: 0.84, metalness: 0.1 });
     disposables.push(map, material);
     return material;
-  });
+  }, manxModel);
   if (viaduct) {
-    group.add(viaduct.columns, viaduct.caps);
+    addShadowCasters(group, viaduct.columns, viaduct.caps);
     disposables.push(viaduct.columns.geometry, viaduct.caps.geometry);
   }
 
+  // All yield points precede kit acquisition and GPU upload. Superseded
+  // construction can be dropped without keeping a reference to any kit.
+  yield;
   // 5. Theme-Specific Photorealistic World Architecture
   const animatedFans: THREE.Object3D[] = [];
   const animatedBeacons: THREE.Object3D[] = [];
-  const animatedFlags: { mesh: THREE.Object3D; phase: number }[] = [];
   const animatedAuroras: { mesh: THREE.Mesh; baseY: number; phase: number }[] = [];
   const animatedUpdaters: ((dt: number, elapsed: number) => void)[] = [];
 
@@ -189,9 +221,9 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
   } else if (cfg.theme === 'island') {
     buildGrandIslandWorld(spline, group, disposables, rand, groundPlane.position.y, animatedBeacons);
   } else if (cfg.theme === 'manx') {
-    buildIsleOfManWorld(spline, group, disposables, rand, groundPlane.position.y, animatedBeacons);
+    yield* buildIsleOfManWorld(spline, group, disposables, rand, groundPlane.position.y, sceneryLod, kits, fullTerrain(preset), manxModel);
   } else if (cfg.theme === 'nujiang') {
-    buildNujiangGorgeWorld(spline, group, disposables, rand, groundPlane.position.y, animatedFlags);
+    yield* buildNujiangGorgeWorld(spline, group, disposables, rand, groundPlane.position.y, animatedUpdaters, sceneryLod, kits, fullTerrain(preset));
   } else if (cfg.theme === 'fjord') {
     buildAuroraFjordWorld(
       spline,
@@ -203,13 +235,13 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
       animatedAuroras
     );
   } else if (cfg.theme === 'akina') {
-    buildSuperAkinaWorld(spline, group, disposables, rand, groundPlane.position.y, oceanNormal);
+    buildSuperAkinaWorld(spline, group, disposables, rand, groundPlane.position.y, lakeNormal!);
   } else if (cfg.theme === 'canyon') {
     buildRedrockCanyonWorld(spline, group, disposables, rand, groundPlane.position.y);
   } else if (cfg.theme === 'dune') {
-    buildSolarDuneWorld(spline, group, disposables, rand, groundPlane.position.y, oceanNormal, animatedBeacons);
+    buildSolarDuneWorld(spline, group, disposables, rand, groundPlane.position.y, lakeNormal!, animatedBeacons);
   } else if (cfg.theme === 'sakura') {
-    buildSakuraCloudlineWorld(spline, group, disposables, rand, groundPlane.position.y, oceanNormal, animatedUpdaters);
+    buildSakuraCloudlineWorld(spline, group, disposables, rand, groundPlane.position.y, lakeNormal!, animatedUpdaters);
   } else if (cfg.theme === 'coaster') {
     buildApexCoasterWorld(spline, group, disposables, rand, groundPlane.position.y, animatedUpdaters);
   } else {
@@ -220,6 +252,13 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
   // (>= 36K total triangles) into a coarse 3x3 quadrant grid so Three.js skips 60-75% of heavy
   // off-screen forests/rocks behind the camera without exploding Draw Calls on lightweight boxes!
   chunkLargeInstancedMeshes(group);
+  // Include terrain, walls and all replacement buckets, excluding unlit sky and effects.
+  group.traverse((obj) => {
+    if (obj instanceof THREE.Mesh && (obj.material instanceof THREE.MeshStandardMaterial ||
+        obj.material instanceof THREE.MeshLambertMaterial) && !obj.material.transparent) {
+      obj.receiveShadow = true;
+    }
+  });
 
   // Off-track mobile optimization: downgrade background buildings/trees/mountains/concrete
   // from heavy per-pixel PBR+PMREM to fast MeshLambertMaterial while keeping Hero Cars & Road 100% full PBR!
@@ -229,11 +268,23 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
 
   return {
     group,
+    kitsReady: kits.whenReady(),
+    setQualityPreset: (preset, msaa) => {
+      kits.setMSAA(msaa);
+      for (const resource of disposables) {
+        if (resource instanceof TriplanarTerrainMaterial) resource.setFullQuality(fullTerrain(preset));
+      }
+      sceneryLod.setPreset(preset);
+    },
     update: (dt: number, elapsed: number, camPos: THREE.Vector3) => {
       skyDome.position.copy(camPos);
-      if (cfg.theme === 'bridge' || cfg.theme === 'city' || isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'dune' || cfg.theme === 'sakura' || cfg.theme === 'coaster') {
-        oceanNormal.offset.y += dt * (cfg.theme === 'nujiang' ? 0.18 : cfg.theme === 'akina' || cfg.theme === 'dune' || cfg.theme === 'sakura' ? 0.045 : 0.08);
-        oceanNormal.offset.x = Math.sin(elapsed * 0.25) * 0.08;
+      kits.update(elapsed);
+      sceneryLod.update(camPos);
+      if (water) {
+        water.update(elapsed);
+      } else if (lakeNormal) {
+        lakeNormal.offset.y += dt * 0.045;
+        lakeNormal.offset.x = Math.sin(elapsed * 0.25) * 0.08;
       }
       for (const fn of animatedUpdaters) {
         fn(dt, elapsed);
@@ -244,9 +295,6 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
       for (const beacon of animatedBeacons) {
         beacon.rotation.y += dt * 0.85;
       }
-      for (const flag of animatedFlags) {
-        flag.mesh.rotation.x = Math.sin(elapsed * 4.2 + flag.phase) * 0.22;
-      }
       for (const aur of animatedAuroras) {
         aur.mesh.position.y = aur.baseY + Math.sin(elapsed * 0.45 + aur.phase) * 18;
         const mat = aur.mesh.material as THREE.MeshBasicMaterial;
@@ -254,6 +302,8 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
       }
     },
     dispose: () => {
+      disposed = true;
+      kits.dispose();
       group.traverse((obj) => {
         if (obj instanceof THREE.InstancedMesh) {
           obj.dispose();
@@ -272,7 +322,7 @@ export function buildScenery(spline: TrackSpline): SceneryBuildResult {
 function chunkLargeInstancedMeshes(root: THREE.Group): void {
   const candidates: THREE.InstancedMesh[] = [];
   root.traverse((obj) => {
-    if (obj instanceof THREE.InstancedMesh && obj.count >= 64) {
+    if (obj instanceof THREE.InstancedMesh && obj.name !== 'manx_loading_trees' && obj.count >= 64) {
       const geo = obj.geometry;
       const triCount = geo.index
         ? geo.index.count / 3
@@ -286,7 +336,6 @@ function chunkLargeInstancedMeshes(root: THREE.Group): void {
   });
 
   const mat4 = new THREE.Matrix4();
-  const color = new THREE.Color();
 
   for (const inst of candidates) {
     const parent = inst.parent;
@@ -308,53 +357,49 @@ function chunkLargeInstancedMeshes(root: THREE.Group): void {
       inst.computeBoundingSphere();
       continue;
     }
-    const cellSize = Math.max(850, span / 3);
-    const hasColors = inst.instanceColor !== null;
-    const buckets = new Map<string, number[]>();
 
+    // For mega-maps (Isle of Man / Nujiang / Grand Island), partition into ~700m spatial buckets
+    // so Three.js frustum-culls 85-95% of distant trees/rocks/buildings automatically!
+    const matrices: THREE.Matrix4[] = [];
+    const colors: THREE.Color[] | undefined = inst.instanceColor ? [] : undefined;
     for (let i = 0; i < inst.count; i++) {
-      inst.getMatrixAt(i, mat4);
-      const x = mat4.elements[12];
-      const z = mat4.elements[14];
-      const key = `${Math.floor((x - minX) / cellSize)}_${Math.floor((z - minZ) / cellSize)}`;
-      let list = buckets.get(key);
-      if (!list) {
-        list = [];
-        buckets.set(key, list);
+      const m = new THREE.Matrix4();
+      inst.getMatrixAt(i, m);
+      matrices.push(m);
+      if (colors) {
+        const c = new THREE.Color();
+        inst.getColorAt(i, c);
+        colors.push(c);
       }
-      list.push(i);
     }
-
-    if (buckets.size < 3) {
+    const cellSize = span > 3000 ? 700 : Math.max(450, Math.ceil(span / 3));
+    const bucketed = buildSpatialInstancedBuckets(
+      inst.geometry,
+      inst.material as THREE.Material,
+      matrices,
+      {
+        cellSize,
+        colors,
+        boundsPadding: 4.0,
+      }
+    );
+    if (bucketed.bucketCount > 1) {
+      for (const chunk of bucketed.meshes) {
+        chunk.position.copy(inst.position);
+        chunk.quaternion.copy(inst.quaternion);
+        chunk.scale.copy(inst.scale);
+        chunk.renderOrder = inst.renderOrder;
+        chunk.castShadow = inst.castShadow;
+        parent.add(chunk);
+      }
+      parent.remove(inst);
+      inst.dispose();
+    } else {
+      for (const m of bucketed.meshes) {
+        m.dispose();
+      }
       inst.computeBoundingSphere();
-      continue;
     }
-
-    for (const indices of buckets.values()) {
-      const chunk = new THREE.InstancedMesh(inst.geometry, inst.material, indices.length);
-      chunk.position.copy(inst.position);
-      chunk.quaternion.copy(inst.quaternion);
-      chunk.scale.copy(inst.scale);
-      chunk.renderOrder = inst.renderOrder;
-      chunk.frustumCulled = true;
-
-      for (let j = 0; j < indices.length; j++) {
-        const srcIdx = indices[j];
-        inst.getMatrixAt(srcIdx, mat4);
-        chunk.setMatrixAt(j, mat4);
-        if (hasColors) {
-          inst.getColorAt(srcIdx, color);
-          chunk.setColorAt(j, color);
-        }
-      }
-      chunk.instanceMatrix.needsUpdate = true;
-      if (chunk.instanceColor) chunk.instanceColor.needsUpdate = true;
-      chunk.computeBoundingSphere();
-      parent.add(chunk);
-    }
-
-    parent.remove(inst);
-    inst.dispose();
   }
 }
 
@@ -371,6 +416,7 @@ function optimizeOffTrackSceneryForMobile(
   const matCache = new Map<THREE.MeshStandardMaterial, THREE.MeshLambertMaterial>();
 
   const convertMat = (mat: THREE.Material): THREE.Material => {
+    if (mat.userData?.preserveShader) return mat;
     if (!(mat instanceof THREE.MeshStandardMaterial)) return mat;
     if (mat.normalMap) {
       // Keep animated ocean water normal-mapped, but disable costly HDR PMREM reflections on flat bay water
@@ -701,7 +747,7 @@ function buildRealisticSuspensionBridge(
       }
     }
     pylonGroup.add(cableInst);
-    group.add(pylonGroup);
+    addShadowCasters(group, pylonGroup);
   }
 
   // Distant illuminated coastal harbor skyline
@@ -907,7 +953,7 @@ function buildRealisticMountainPass(
     dummy.updateMatrix();
     fol3Inst.setMatrixAt(i, dummy.matrix);
   });
-  group.add(trunkInst, fol1Inst, fol2Inst, fol3Inst);
+  addShadowCasters(group, trunkInst, fol1Inst, fol2Inst, fol3Inst);
 
   // 3. Authentic Traditional Japanese Vermilion Shrine Torii Gates straddling Pass Overlooks
   const vermilionMat = new THREE.MeshStandardMaterial({
@@ -1263,7 +1309,7 @@ function buildGrandIslandWorld(
         }
       }
     }
-    group.add(pylonGroup);
+    addShadowCasters(group, pylonGroup);
   }
 
   // 3. West Harbor Waterfront Skyscraper Skyline (Sector 1 & 6 Marina District)
@@ -1397,7 +1443,7 @@ function buildGrandIslandWorld(
     dummy.updateMatrix();
     fol3Inst.setMatrixAt(i, dummy.matrix);
   });
-  group.add(trunkInst, fol1Inst, fol2Inst, fol3Inst);
+  addShadowCasters(group, trunkInst, fol1Inst, fol2Inst, fol3Inst);
 
   // 4 Traditional Vermilion Mountain Torii Gates framing the Volcanic Pass
   const vermilionMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.52, metalness: 0.1 });
@@ -1515,182 +1561,79 @@ function buildGrandIslandWorld(
 }
 
 /**
- * Authentic Isle of Man TT Snaefell Mountain Course World (17.25km / 37.73-mile tribute):
+ * Authentic Isle of Man TT Snaefell Mountain Course World (60.7km / 37.73-mile tribute):
  * - 3D sculpted emerald rolling Manx pastures, windswept golden-gorse & purple-heather moorland + 350m Snaefell peak
  * - Iconic Douglas TT Grandstand, pit-lane garages & Manx crimson/white Timing Tower at Glencrutchery Road
  * - Historic Ballaugh Bridge weathered stone arch parapets flanking the flying humpback jump
- * - 240 instanced whitewashed Manx cottages with dark slate roofs & glowing windows + Creg-ny-Baa Pub landmark
- * - 720 rounded broadleaf British lowland valley trees (leaving the A18 Snaefell Mountain authentically tree-free!)
+ * - Instanced whitewashed Manx cottages with dark slate roofs & glowing windows + Creg-ny-Baa Pub landmark
+ * - Broadleaf woodland in lowland valleys (leaving the A18 Snaefell Mountain authentically tree-free!)
  * - Classic black-and-white Manx coastal lighthouse overlooking Ramsey Bay
  */
-function buildIsleOfManWorld(
+export function* buildIsleOfManWorld(
   spline: TrackSpline,
   group: THREE.Group,
   disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[],
   rand: () => number,
   waterY: number,
-  animatedBeacons: THREE.Object3D[]
-): void {
+  sceneryLod: SceneryLOD,
+  kits: EnvironmentKitLoader,
+  fullTerrain: boolean,
+  manxModel = createManxTerrainModel(spline, waterY)
+): Generator<void> {
   // 1. Dual-Layer 60.7km Isle of Man 3D Terrain:
-  //    Layer A: Curvature-safe 12m-resolution Roadside Rolling Hills Ribbon along ALL 60.7km (0% clipping by construction!)
-  //    Layer B: Macro 240x240 Whole-Island Massif + 621m Snaefell Peak carved generously >=14.5m below road corridors!
-  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  for (const s of spline.samples) {
-    if (s.pos.x < minX) minX = s.pos.x;
-    if (s.pos.x > maxX) maxX = s.pos.x;
-    if (s.pos.z < minZ) minZ = s.pos.z;
-    if (s.pos.z > maxZ) maxZ = s.pos.z;
-  }
-  const spanX = Math.max(maxX - minX, 1000);
-  const spanZ = Math.max(maxZ - minZ, 1000);
-  const centerX = (minX + maxX) * 0.5;
-  const centerZ = (minZ + maxZ) * 0.5;
-  const rx = spanX * 0.54;
-  const rz = spanZ * 0.54;
-  // Snaefell summit sits in the eastern-central uplands beside A18 Mountain Road!
-  const snaefellX = centerX + spanX * 0.25;
-  const snaefellZ = centerZ + spanZ * 0.04;
-  const westHillsX = centerX - spanX * 0.30;
-  const westHillsZ = centerZ - spanZ * 0.12;
-  const scaleFactor = spanX / 7500;
-
-  const fbm = (x: number, z: number): number => {
-    const f = 1 / Math.max(scaleFactor, 0.75);
-    const n1 = Math.sin(x * 0.0012 * f + 0.7) * Math.cos(z * 0.0011 * f - 0.5);
-    const n2 = Math.sin(x * 0.0031 * f - z * 0.0027 * f + 1.8) * 0.5;
-    const n3 = Math.cos(x * 0.0074 * f + z * 0.0068 * f) * 0.22;
-    return (n1 + n2 + n3) * 0.5 + 0.5;
-  };
-
-  const computeRawManxY = (vx: number, vz: number): number => {
-    const coastNoise = (fbm(vx * 0.55, vz * 0.55) - 0.5) * 0.22;
-    const u = (vx - centerX) / rx;
-    const v = (vz - centerZ) / rz;
-    const rad = Math.sqrt(u * u + v * v) + coastNoise;
-    const landMask = smoothstep(1.08, 0.74, rad);
-
-    const sDist = Math.hypot((vx - snaefellX) / (spanX * 0.25), (vz - snaefellZ) / (spanZ * 0.26));
-    const snaefellMassif = Math.pow(smoothstep(1.25, 0.0, sDist), 1.55) * 485;
-    const wDist = Math.hypot((vx - westHillsX) / (spanX * 0.22), (vz - westHillsZ) / (spanZ * 0.24));
-    const westHills = Math.pow(smoothstep(1.2, 0.0, wDist), 1.6) * 145;
-    const ridgeNoise = fbm(vx, vz);
-
-    return waterY - 18 + landMask * (28 + ridgeNoise * 92 + snaefellMassif + westHills);
-  };
+  //    Layer A: Rolling lowland hills with a gap across the mountain viaduct.
+  //    Layer B: Whole-island terrain carved below road corridors.
+  const { centerX, centerZ, spanX, spanZ, rawY: computeRawManxY, viaductFactorAt, townGradeAt } = manxModel;
 
   const col = new THREE.Color();
+  // Sunlit golden-hour British Isles vertex tinting (calibrated to multiply cleanly with manx-terrain.webp!)
   const shadeManx = (vx: number, vz: number, finalY: number, outArr: Float32Array | number[], baseIdx: number) => {
     const elev = finalY - waterY;
-    const grain = ((Math.sin(vx * 0.055) * Math.cos(vz * 0.055)) * 0.5 + 0.5) * 0.028;
-    const hedgerowPatch = ((Math.sin(vx * 0.011) * Math.sin(vz * 0.011)) * 0.5 + 0.5) * 0.032;
-    if (elev < 2.0) {
-      col.setRGB(0.035 + grain * 0.4, 0.068 + grain * 0.5, 0.082 + grain * 0.6);
-    } else if (elev < 68) {
-      col.setRGB(0.042 + grain * 0.6 + hedgerowPatch * 0.4, 0.138 + grain + hedgerowPatch, 0.052 + grain * 0.5);
-    } else if (elev < 185) {
-      const m = clamp((elev - 68) / 117, 0, 1);
+    const grain = ((Math.sin(vx * 0.055) * Math.cos(vz * 0.055)) * 0.5 + 0.5) * 0.09;
+    const hedgerowPatch = ((Math.sin(vx * 0.011) * Math.sin(vz * 0.011)) * 0.5 + 0.5) * 0.11;
+    if (elev < 3.0) {
+      // Damp coastal shingle & weathered grey-brown tidal rock
+      col.setRGB(0.42 + grain * 0.4, 0.44 + grain * 0.4, 0.46 + grain * 0.5);
+    } else if (elev < 72) {
+      // Sunlit Manx emerald meadows & golden gorse hedgerow patches
       col.setRGB(
-        0.075 + m * 0.058 + grain,
-        0.118 - m * 0.028 + grain * 0.8,
-        0.058 + m * 0.045 + grain * 0.8
+        0.54 + grain * 0.7 + hedgerowPatch * 0.6,
+        0.74 + grain * 0.8 + hedgerowPatch * 0.4,
+        0.46 + grain * 0.4
+      );
+    } else if (elev < 195) {
+      // Highland purple-heather & russet bracken moorland
+      const m = clamp((elev - 72) / 123, 0, 1);
+      col.setRGB(
+        0.58 + m * 0.14 + grain,
+        0.64 - m * 0.14 + grain * 0.7,
+        0.52 + m * 0.14 + grain * 0.8
       );
     } else {
-      col.setRGB(0.092 + grain, 0.096 + grain, 0.108 + grain);
+      // Wind-swept Snaefell granite & slate massif
+      col.setRGB(0.56 + grain, 0.57 + grain, 0.62 + grain);
     }
     outArr[baseIdx] = col.r;
     outArr[baseIdx + 1] = col.g;
     outArr[baseIdx + 2] = col.b;
   };
 
-  const manxGroundTex = createConcreteTexture();
-  manxGroundTex.repeat.set(160, 160);
-  const manxTerrainMat = new THREE.MeshStandardMaterial({
-    map: manxGroundTex,
-    vertexColors: true,
-    roughness: 0.95,
-    metalness: 0.02,
-    envMapIntensity: 0.18,
-  });
-  disposables.push(manxGroundTex, manxTerrainMat);
+  const manxAerial: AerialPerspectiveConfig = {
+    mistColor: 0x8294ad,
+    sunColor: 0xffc684,
+    sunDir: getTrackLighting('manx').sunDir,
+    baseHeight: waterY + 18,
+    heightFalloff: 155,
+    nearStart: 240,
+    farEnd: 1750,
+    maxDensity: 0.64,
+    sunScatterStrength: 0.52,
+  };
 
-  // Layer A: Curvature-safe High-Detail Roadside Rolling Hills Ribbon along ALL 60.7km!
-  const ribStep = spline.sampleCount > 14000 ? 5 : 4;
-  const ribIndices: number[] = [];
-  for (let i = 0; i < spline.sampleCount; i += ribStep) ribIndices.push(i);
-  const ribRows = ribIndices.length;
-  const latProfile = [-135, -82, -46, -26, 0, 26, 46, 82, 135];
-  const cols = latProfile.length;
+  const manxTerrainMat = new TriplanarTerrainMaterial('manx', manxAerial, fullTerrain);
+  disposables.push(manxTerrainMat);
 
-  const ribVertCount = (ribRows + 1) * cols;
-  const ribPos = new Float32Array(ribVertCount * 3);
-  const ribCol = new Float32Array(ribVertCount * 3);
-  const ribUv = new Float32Array(ribVertCount * 2);
-  const ribIdx: number[] = [];
-
-  for (let r = 0; r <= ribRows; r++) {
-    const s = spline.samples[ribIndices[r % ribRows]];
-    const bankDrop = spline.halfWidth * Math.sin(Math.abs(s.bank));
-    const bedY = s.pos.y - bankDrop - 10.5;
-    const absK = Math.abs(s.curvature);
-    const turnSign = Math.sign(s.curvature); // >0 turning right => +lat is inside of curve
-    const maxInsideSpan = absK > 0.002 ? Math.max(30, 0.72 / absK) : 135;
-    const vUv = (r === ribRows ? spline.totalLength : s.s) / 90;
-
-    for (let c = 0; c < cols; c++) {
-      let lat = latProfile[c];
-      // Prevent inner-wing self-folding on tight 180° hairpins!
-      if (turnSign !== 0 && lat * turnSign > 0 && Math.abs(lat) > maxInsideSpan) {
-        lat = Math.sign(lat) * maxInsideSpan;
-      }
-      const wx = s.pos.x + s.flatRight.x * lat;
-      const wz = s.pos.z + s.flatRight.z * lat;
-
-      const absLat = Math.abs(lat);
-      let fy: number;
-      if (absLat <= 28) {
-        fy = Math.min(bedY, computeRawManxY(wx, wz));
-      } else {
-        const rawY = computeRawManxY(wx, wz);
-        const wingBlend = smoothstep(28, 125, absLat);
-        // Sculpt gentle rolling Manx hedgerow banks rising naturally from road shoulder
-        const bankRise = Math.min(rawY, s.pos.y + (absLat - 28) * 0.28);
-        fy = bedY * (1 - wingBlend) + bankRise * wingBlend;
-        // Strict O(1) cross-road safety clamp: never poke near ANY adjacent road leg!
-        const near = spline.getNearestRoadInfo(wx, wz, 130);
-        if (near) {
-          const safeCap = near.y - near.bankDrop - 10.5;
-          const clrBlend = smoothstep(spline.halfWidth + 20, spline.halfWidth + 75, near.dist);
-          fy = Math.min(fy, safeCap) * (1 - clrBlend) + fy * clrBlend;
-        }
-      }
-
-      const vi = r * cols + c;
-      ribPos[vi * 3] = wx;
-      ribPos[vi * 3 + 1] = fy;
-      ribPos[vi * 3 + 2] = wz;
-      ribUv[vi * 2] = c / (cols - 1);
-      ribUv[vi * 2 + 1] = vUv;
-      shadeManx(wx, wz, fy, ribCol, vi * 3);
-    }
-
-    if (r < ribRows) {
-      for (let c = 0; c < cols - 1; c++) {
-        const a = r * cols + c;
-        const b = a + cols;
-        ribIdx.push(a, a + 1, b, a + 1, b + 1, b);
-      }
-    }
-  }
-
-  const ribGeo = new THREE.BufferGeometry();
-  ribGeo.setAttribute('position', new THREE.BufferAttribute(ribPos, 3));
-  ribGeo.setAttribute('color', new THREE.BufferAttribute(ribCol, 3));
-  ribGeo.setAttribute('uv', new THREE.BufferAttribute(ribUv, 2));
-  ribGeo.setIndex(ribIdx);
-  ribGeo.computeVertexNormals();
-  group.add(new THREE.Mesh(ribGeo, manxTerrainMat));
-  disposables.push(ribGeo);
-
+  yield;
   // Layer B: Macro 240x240 Whole-Island Massif + 621m Snaefell Summit (carved strictly >=14.5m below road!)
   const margin = 650;
   const widthX = spanX + margin * 2;
@@ -1707,6 +1650,7 @@ function buildIsleOfManWorld(
   for (let i = 0; i < posAttr.count; i++) {
     const vx = posAttr.getX(i) + centerX;
     const vz = posAttr.getZ(i) + centerZ;
+    if (i && i % 8192 === 0) yield;
     const rawManxY = computeRawManxY(vx, vz);
 
     let finalY = rawManxY;
@@ -1723,15 +1667,157 @@ function buildIsleOfManWorld(
 
   terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   terrainGeo.computeVertexNormals();
-  group.add(new THREE.Mesh(terrainGeo, manxTerrainMat));
+  const island = new THREE.Mesh(terrainGeo, manxTerrainMat);
+  island.name = 'manx_island';
+  group.add(island);
   disposables.push(terrainGeo);
 
-  // Shared Manx Architectural Materials
+  yield;
+  const sampleIsland = createPlaneSampler(terrainGeo);
+  // Layer A follows the lowlands and merges into the carved island at its edges.
+  const ribStep = spline.sampleCount > 14000 ? 5 : 4;
+  const ribIndices: number[] = [];
+  for (let i = 0; i < spline.sampleCount; i += ribStep) ribIndices.push(i);
+  const ribRows = ribIndices.length;
+  // Separate the buried deck edge from the lawn. A single centre-to-lawn
+  // triangle would cut straight through the girder beneath the apron.
+  const latProfile = [-180, -135, -82, -48, -26, -15.5, -15, 0, 15, 15.5, 26, 48, 82, 135, 180];
+  const cols = latProfile.length;
+
+  const ribVertCount = (ribRows + 1) * cols;
+  const ribPos = new Float32Array(ribVertCount * 3);
+  const ribCol = new Float32Array(ribVertCount * 3);
+  const ribUv = new Float32Array(ribVertCount * 2);
+  const ribIdx: number[] = [];
+
+  for (let r = 0; r <= ribRows; r++) {
+    if (r && r % 1024 === 0) yield;
+    const sampleIdx = ribIndices[r % ribRows];
+    const s = spline.samples[sampleIdx];
+    const bankDrop = spline.halfWidth * Math.sin(Math.abs(s.bank));
+    const roadY = s.pos.y - bankDrop;
+    const bedY = roadY - 10.5;
+    const tg = townGradeAt(sampleIdx);
+    const vf = viaductFactorAt(sampleIdx);
+    const nextVf = viaductFactorAt(ribIndices[(r + 1) % ribRows]);
+    const radial = ((s.pos.x - centerX) * s.flatRight.x + (s.pos.z - centerZ) * s.flatRight.z) / spanX;
+    const absK = Math.abs(s.curvature);
+    const turnSign = Math.sign(s.curvature); // >0 turning right => +lat is inside of curve
+    const maxInsideSpan = absK > 0.002 ? Math.max(30, 0.72 / absK) : 180;
+    const vUv = (r === ribRows ? spline.totalLength : s.s) / 90;
+
+    for (let c = 0; c < cols; c++) {
+      let lat = latProfile[c];
+      // Prevent inner-wing self-folding on tight 180° hairpins!
+      if (turnSign !== 0 && lat * turnSign > 0 && Math.abs(lat) > maxInsideSpan) {
+        lat = Math.sign(lat) * maxInsideSpan;
+      }
+      const wx = s.pos.x + s.flatRight.x * lat;
+      const wz = s.pos.z + s.flatRight.z * lat;
+
+      const absLat = Math.abs(lat);
+      const rawY = computeRawManxY(wx, wz);
+      const innerY = lerp(bedY, Math.min(bedY, rawY), vf);
+      // Retain the valley floor on both sides. Roll off earlier towards
+      // open sea, leaving room for pasture on the inland side of the road.
+      const coast = smoothstep(-0.05, 0.32, Math.sign(lat) * radial) * (1 - smoothstep(waterY, waterY + 12, rawY));
+      const rise = Math.min(rawY, s.pos.y + (absLat - 28) * 0.28);
+      const pasture = bedY + 5 + 3 * Math.sin(wx * 0.022) * Math.cos(wz * 0.019);
+      const wing = lerp(Math.max(pasture, rise), rise, coast);
+      let countryY = lerp(innerY, wing, smoothstep(28, 112, absLat));
+      const near = absLat > 28 || tg > 0 ? spline.getNearestRoadInfo(wx, wz, 130) : null;
+      if (near && absLat > 28) {
+        const safeCap = near.y - near.bankDrop - 10.5;
+        const clrBlend = smoothstep(spline.halfWidth + 20, spline.halfWidth + 75, near.dist);
+        countryY = lerp(Math.min(countryY, safeCap), countryY, clrBlend);
+      }
+
+      let fy = countryY;
+      if (tg > 0 && absLat < 135) {
+        let townY = roadY - 4.1;
+        if (absLat >= 15.5) {
+          const lawn = 0.18 * Math.sin(wx * 0.061) * Math.cos(wz * 0.048);
+          const rise = absLat <= 26 ? lerp(-0.55, -0.35, (absLat - 15.5) / 10.5)
+            : lerp(-0.35, 0.45 + lawn, smoothstep(26, 48, absLat));
+          townY = lerp(roadY + rise, countryY, smoothstep(48, 135, absLat));
+        }
+        fy = lerp(countryY, townY, tg);
+      }
+
+      // Sink the outer seam and the two ends into the actual macro mesh,
+      // including shortened rows on the inside of a hairpin.
+      const reach = lat * turnSign > 0 ? Math.min(maxInsideSpan, 180) : 180;
+      const join = Math.max(smoothstep(reach * 0.48, reach, absLat), smoothstep(0.72, 0.975, vf));
+      if (join > 0) fy = lerp(fy, (sampleIsland(wx, wz)?.y ?? rawY) - 2, join);
+      // Apply after the seam blend too, including hairpins near another leg.
+      if (near && near.dist < spline.halfWidth + 3) {
+        const clearance = near.dist < spline.halfWidth + 1.2 ? 3.6 : 0.45;
+        fy = Math.min(fy, near.y - near.bankDrop - clearance);
+      }
+
+      const vi = r * cols + c;
+      ribPos[vi * 3] = wx;
+      ribPos[vi * 3 + 1] = fy;
+      ribPos[vi * 3 + 2] = wz;
+      ribUv[vi * 2] = c / (cols - 1);
+      ribUv[vi * 2 + 1] = vUv;
+      shadeManx(wx, wz, fy, ribCol, vi * 3);
+    }
+
+    if (r < ribRows && vf < 0.98 && nextVf < 0.98) {
+      for (let c = 0; c < cols - 1; c++) {
+        const a = r * cols + c;
+        const b = a + cols;
+        ribIdx.push(a, a + 1, b, a + 1, b + 1, b);
+      }
+    }
+  }
+
+  const ribGeo = new THREE.BufferGeometry();
+  ribGeo.setAttribute('position', new THREE.BufferAttribute(ribPos, 3));
+  ribGeo.setAttribute('color', new THREE.BufferAttribute(ribCol, 3));
+  ribGeo.setAttribute('uv', new THREE.BufferAttribute(ribUv, 2));
+  ribGeo.setIndex(ribIdx);
+  ribGeo.computeVertexNormals();
+  const hills = new THREE.Mesh(ribGeo, manxTerrainMat);
+  hills.name = 'manx_hills';
+  group.add(hills);
+  disposables.push(ribGeo);
+
+  yield;
+  const sampleSurface = createManxSurfaceSampler(ribGeo, terrainGeo, waterY);
+  const sites: { x: number; z: number; radius: number }[] = [];
+  function reserve(group: THREE.Group) {
+    const bounds = new THREE.Box3().setFromObject(group);
+    const { x, z } = bounds.getCenter(new THREE.Vector3());
+    sites.push({ x, z, radius: Math.hypot(bounds.max.x - x, bounds.max.z - z) });
+  }
+  // Shared Manx Architectural Materials backed by shared-trim.webp + normal map + aerial perspective
+  const trimTex = loadWorldTexture('shared-trim', { repeatX: 1, repeatY: 1, anisotropy: 4 });
+  const trimNorm = loadWorldTexture('shared-trim-norm', { repeatX: 1, repeatY: 1, anisotropy: 4 });
+  const trimWallMat = new THREE.MeshStandardMaterial({
+    map: trimTex,
+    normalMap: trimNorm,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughness: 0.82,
+    metalness: 0.04,
+  });
+  applyAerialPerspective(trimWallMat, manxAerial, undefined, 'manx_trim');
+
   const whitewashMat = new THREE.MeshStandardMaterial({ color: 0xe8e2d5, roughness: 0.78, metalness: 0.04 });
   const slateRoofMat = new THREE.MeshStandardMaterial({ color: 0x262d38, roughness: 0.68, metalness: 0.15 });
   const manxCrimsonMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.48, metalness: 0.14 });
   const darkIronMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.52, metalness: 0.6 });
-  const stoneWallMat = new THREE.MeshStandardMaterial({ color: 0x625d55, roughness: 0.92, metalness: 0.05 });
+  const stoneWallMat = new THREE.MeshStandardMaterial({
+    map: trimTex,
+    normalMap: trimNorm,
+    normalScale: new THREE.Vector2(1.05, 1.05),
+    roughness: 0.90,
+    metalness: 0.04,
+  });
+  applyAerialPerspective(whitewashMat, manxAerial, undefined, 'manx_arch');
+  applyAerialPerspective(slateRoofMat, manxAerial, undefined, 'manx_arch');
+  applyAerialPerspective(stoneWallMat, manxAerial, undefined, 'manx_trim');
   const warmWindowMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color(0xffdfa0).multiplyScalar(1.35),
     toneMapped: false,
@@ -1741,6 +1827,7 @@ function buildIsleOfManWorld(
     toneMapped: false,
   });
   disposables.push(
+    trimTex, trimNorm, trimWallMat,
     whitewashMat, slateRoofMat, manxCrimsonMat, darkIronMat, stoneWallMat, warmWindowMat, racingGoldMat
   );
 
@@ -1803,10 +1890,19 @@ function buildIsleOfManWorld(
     pitBlock, pitRoof, pitStripe,
     towerBody, towerBand, towerGlass, towerRoof
   );
+  // Continue the grandstand, pits and tower down to the valley floor.
+  for (const block of [gsBase, pitBlock, towerBody]) {
+    const { width, depth } = block.geometry.parameters;
+    const foundation = new THREE.Mesh(new THREE.BoxGeometry(width, 18, depth), stoneWallMat);
+    foundation.position.set(block.position.x, -8.95, block.position.z);
+    gsGroup.add(foundation);
+    disposables.push(foundation.geometry);
+  }
+  reserve(gsGroup);
   group.add(gsGroup);
 
   // 3. Historic Ballaugh Bridge Weathered Stone Parapets framing Jump Ramp #2 (t = 0.391..0.3926)
-  const bbFrame = spline.getFrameAtDistance(0.3918 * spline.totalLength);
+  const bbFrame = spline.getFrameAtDistance(forwardT(spline, 0.3918) * spline.totalLength);
   const bbGroup = new THREE.Group();
   bbGroup.position.copy(bbFrame.pos);
   basis.makeBasis(bbFrame.right, bbFrame.up, bbFrame.tangent.clone().negate());
@@ -1825,80 +1921,12 @@ function buildIsleOfManWorld(
     butt.position.set(side * (spline.halfWidth + 2.2), -8.5, 0);
     bbGroup.add(wall, coping, butt);
   }
-  group.add(bbGroup);
-
-  // 4. 560 Traditional Whitewashed Manx Cottages & Village Streetscapes + Iconic Creg-ny-Baa Pub!
-  const cotWallGeo = new THREE.BoxGeometry(1, 1, 1);
-  const cotRoofGeo = new THREE.ConeGeometry(0.76, 0.58, 4);
-  cotRoofGeo.rotateY(Math.PI / 4);
-  const cotWinGeo = new THREE.BoxGeometry(1.03, 0.16, 1.03);
-  const cotChimGeo = new THREE.BoxGeometry(0.14, 0.38, 0.14);
-  disposables.push(cotWallGeo, cotRoofGeo, cotWinGeo, cotChimGeo);
-
-  // Town & village t-windows faithful to the 60.7km Isle of Man course
-  const villageZones: [number, number][] = [
-    [0.003, 0.055], // Douglas, Bray Hill & Quarterbridge
-    [0.065, 0.168], // Braddan, Union Mills, Crosby & Ballacraine
-    [0.328, 0.402], // Kirk Michael, Bishopscourt & Ballaugh Village
-    [0.485, 0.588], // Sulby, Ginger Hall, Parliament Square & Ramsey Town
-    [0.958, 0.996], // Signpost Corner, Governor's Bridge & Douglas
-  ];
-
-  const cottages: { x: number; y: number; z: number; w: number; h: number; d: number; rotY: number }[] = [];
-  let cotAttempts = 0;
-  while (cottages.length < 560 && cotAttempts < 6400) {
-    cotAttempts++;
-    const zone = villageZones[Math.floor(rand() * villageZones.length)];
-    const t = zone[0] + rand() * (zone[1] - zone[0]);
-    const f = spline.getFrameAtDistance(t * spline.totalLength);
-    const side = rand() > 0.5 ? 1 : -1;
-    const w = 9 + rand() * 8;
-    const d = 7.5 + rand() * 6.5;
-    const h = 6.2 + rand() * 4.5;
-    const offset = spline.halfWidth + 14 + Math.max(w, d) * 0.55 + rand() * 54;
-    const cx = f.pos.x + f.flatRight.x * side * offset + (rand() - 0.5) * 18;
-    const cz = f.pos.z + f.flatRight.z * side * offset + (rand() - 0.5) * 18;
-    if (spline.minHorizontalDistanceToTrack(cx, cz) < spline.halfWidth + Math.max(w, d) * 0.72 + 10) continue;
-    const cy = Math.max(waterY + 2, f.pos.y - 3.5 + (rand() - 0.5) * 3.0);
-    const rotY = Math.atan2(f.tangent.x, f.tangent.z) + (rand() - 0.5) * 0.25;
-    cottages.push({ x: cx, y: cy, z: cz, w, h, d, rotY });
-  }
-
-  const cotWallInst = new THREE.InstancedMesh(cotWallGeo, whitewashMat, cottages.length);
-  const cotRoofInst = new THREE.InstancedMesh(cotRoofGeo, slateRoofMat, cottages.length);
-  const cotWinInst = new THREE.InstancedMesh(cotWinGeo, warmWindowMat, cottages.length);
-  const cotChimInst = new THREE.InstancedMesh(cotChimGeo, stoneWallMat, cottages.length);
-  const dummy = new THREE.Object3D();
-
-  cottages.forEach((c, idx) => {
-    dummy.rotation.set(0, c.rotY, 0);
-
-    dummy.position.set(c.x, c.y + c.h * 0.5, c.z);
-    dummy.scale.set(c.w, c.h, c.d);
-    dummy.updateMatrix();
-    cotWallInst.setMatrixAt(idx, dummy.matrix);
-
-    const roofH = c.h * 0.58;
-    dummy.position.set(c.x, c.y + c.h + roofH * 0.5, c.z);
-    dummy.scale.set(c.w * 1.12, roofH, c.d * 1.12);
-    dummy.updateMatrix();
-    cotRoofInst.setMatrixAt(idx, dummy.matrix);
-
-    dummy.position.set(c.x, c.y + c.h * 0.58, c.z);
-    dummy.scale.set(c.w, c.h, c.d);
-    dummy.updateMatrix();
-    cotWinInst.setMatrixAt(idx, dummy.matrix);
-
-    dummy.position.set(c.x, c.y + c.h + roofH * 0.85, c.z);
-    dummy.scale.set(c.w * 0.8, c.h, c.d * 0.8);
-    dummy.updateMatrix();
-    cotChimInst.setMatrixAt(idx, dummy.matrix);
-  });
-  group.add(cotWallInst, cotRoofInst, cotWinInst, cotChimInst);
+  reserve(bbGroup);
+  addShadowCasters(group, bbGroup);
 
   // Iconic Creg-ny-Baa Pub Landmark perched overlooking the sweeping Creg-ny-Baa corner (t = 0.900)!
-  const cnbFrame = spline.getFrameAtDistance(0.900 * spline.totalLength);
-  const cnbPos = cnbFrame.pos.clone().addScaledVector(cnbFrame.flatRight, -38);
+  const cnbFrame = spline.getFrameAtDistance(forwardT(spline, 0.900) * spline.totalLength);
+  const cnbPos = cnbFrame.pos.clone().addScaledVector(cnbFrame.flatRight, spline.config.isReverseVariant ? 38 : -38);
   if (spline.minHorizontalDistanceToTrack(cnbPos.x, cnbPos.z) >= spline.halfWidth + 16) {
     const pubGroup = new THREE.Group();
     pubGroup.position.set(cnbPos.x, cnbFrame.pos.y - 2.5, cnbPos.z);
@@ -1918,94 +1946,38 @@ function buildIsleOfManWorld(
     pWin2.position.y = 3.2;
     disposables.push(pBody.geometry, pRoof.geometry, pFascia.geometry, pWin1.geometry, pWin2.geometry);
     pubGroup.add(pBody, pRoof, pFascia, pWin1, pWin2);
+    const base = new THREE.Mesh(new THREE.BoxGeometry(24.4, 22, 13.4), stoneWallMat);
+    base.position.y = -10.95;
+    disposables.push(base.geometry);
+    pubGroup.add(base);
+    reserve(pubGroup);
     group.add(pubGroup);
   }
 
-  // 5. 1,600 Lush Rounded Broadleaf British Valley Trees (Lowlands ONLY — 18km A18 Snaefell Mountain stays wild & tree-free!)
-  const trunkGeo = new THREE.CylinderGeometry(0.36, 0.58, 5.0, 7);
-  const crownMainGeo = new THREE.DodecahedronGeometry(3.8, 1);
-  const crownTopGeo = new THREE.DodecahedronGeometry(2.8, 1);
-
-  const oakTrunkMat = new THREE.MeshStandardMaterial({ color: 0x332419, roughness: 0.95, envMapIntensity: 0.18 });
-  const oakDeepMat = new THREE.MeshStandardMaterial({ color: 0x13381f, roughness: 0.9, envMapIntensity: 0.22 });
-  const oakBrightMat = new THREE.MeshStandardMaterial({ color: 0x1d4d28, roughness: 0.88, envMapIntensity: 0.24 });
-  disposables.push(trunkGeo, crownMainGeo, crownTopGeo, oakTrunkMat, oakDeepMat, oakBrightMat);
-
-  const valleyTrees: { x: number; y: number; z: number; s: number }[] = [];
-  const valleyStartIdx = Math.floor(spline.sampleCount * 0.045);
-  const valleyEndIdx = Math.floor(spline.sampleCount * 0.582);
-  for (let i = 0; i < 7800 && valleyTrees.length < 1600; i++) {
-    const sampleIdx = valleyStartIdx + Math.floor(rand() * (valleyEndIdx - valleyStartIdx));
-    const sample = spline.samples[sampleIdx];
-    if (sample.pos.y > 90) continue; // Strictly lowland valleys (Braddan, Glen Helen, Kirk Michael, Sulby, Ramsey)
-    const side = rand() > 0.5 ? 1 : -1;
-    const offset = spline.halfWidth + 10.5 + rand() * 88;
-    const tx = sample.pos.x + sample.flatRight.x * side * offset + (rand() - 0.5) * 18;
-    const tz = sample.pos.z + sample.flatRight.z * side * offset + (rand() - 0.5) * 18;
-    if (spline.minHorizontalDistanceToTrack(tx, tz) < spline.halfWidth + 11.0) continue;
-    const ty = sample.pos.y - 4.8 + (rand() - 0.35) * 6;
-    if (ty < waterY + 4) continue;
-    valleyTrees.push({ x: tx, y: ty, z: tz, s: 0.85 + rand() * 1.15 });
-  }
-
-  const vTrunkInst = new THREE.InstancedMesh(trunkGeo, oakTrunkMat, valleyTrees.length);
-  const vCrown1Inst = new THREE.InstancedMesh(crownMainGeo, oakDeepMat, valleyTrees.length);
-  const vCrown2Inst = new THREE.InstancedMesh(crownTopGeo, oakBrightMat, valleyTrees.length);
-
-  valleyTrees.forEach((tr, idx) => {
-    dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-    dummy.scale.setScalar(tr.s);
-
-    dummy.position.set(tr.x, tr.y + 2.4 * tr.s, tr.z);
-    dummy.updateMatrix();
-    vTrunkInst.setMatrixAt(idx, dummy.matrix);
-
-    dummy.position.set(tr.x, tr.y + 6.6 * tr.s, tr.z);
-    dummy.scale.set(tr.s * 1.15, tr.s * 0.92, tr.s * 1.15);
-    dummy.updateMatrix();
-    vCrown1Inst.setMatrixAt(idx, dummy.matrix);
-
-    dummy.position.set(tr.x + 1.1 * tr.s, tr.y + 9.4 * tr.s, tr.z - 0.8 * tr.s);
-    dummy.scale.set(tr.s * 0.95, tr.s * 0.85, tr.s * 0.95);
-    dummy.updateMatrix();
-    vCrown2Inst.setMatrixAt(idx, dummy.matrix);
-  });
-  group.add(vTrunkInst, vCrown1Inst, vCrown2Inst);
-
   // 6. Classic Black-and-White Manx Coastal Lighthouses (Peel West Coast, Ramsey Bay & Douglas Head!)
-  const glassLampMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(0xfff4c2).multiplyScalar(2.4),
-    toneMapped: false,
+  const glassLampMat = new THREE.MeshStandardMaterial({
+    color: 0xdce7f0, roughness: 0.14, metalness: 0.25, envMapIntensity: 1.0,
   });
-  const beamMat = new THREE.MeshBasicMaterial({
-    color: 0xffe49e,
-    transparent: true,
-    opacity: 0.15,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
+  glassLampMat.userData.preserveShader = true;
   const rockGeo = new THREE.CylinderGeometry(15, 24, 15, 12);
+  remapGeometryUvBand(rockGeo, 0.18, 0.375, 9, 0.012);
   const towerGeo = new THREE.CylinderGeometry(3.8, 6.2, 54, 18);
   const blackBandGeo = new THREE.CylinderGeometry(4.6, 5.2, 13, 18);
   const lanternGeo = new THREE.CylinderGeometry(3.0, 3.0, 5.4, 16);
   const roofGeo = new THREE.ConeGeometry(4.0, 5.6, 16);
-  const beamGeo = new THREE.ConeGeometry(18, 260, 18, 1, true);
-  beamGeo.translate(0, -130, 0);
-  beamGeo.rotateX(Math.PI / 2);
-  disposables.push(glassLampMat, beamMat, rockGeo, towerGeo, blackBandGeo, lanternGeo, roofGeo, beamGeo);
+  disposables.push(glassLampMat, rockGeo, towerGeo, blackBandGeo, lanternGeo, roofGeo);
 
   for (const [lhT, lhOffset] of [
     [0.335, -140],
     [0.580, -135],
     [0.975, -165],
   ] as const) {
-    const f = spline.getFrameAtDistance(lhT * spline.totalLength);
-    const lhPos = f.pos.clone().addScaledVector(f.flatRight, lhOffset);
+    const f = spline.getFrameAtDistance(forwardT(spline, lhT) * spline.totalLength);
+    const lhPos = f.pos.clone().addScaledVector(f.flatRight, spline.config.isReverseVariant ? -lhOffset : lhOffset);
     if (spline.minHorizontalDistanceToTrack(lhPos.x, lhPos.z) < spline.halfWidth + 45) continue;
 
     const lhGroup = new THREE.Group();
-    lhGroup.position.set(lhPos.x, waterY, lhPos.z);
+    lhGroup.position.set(lhPos.x, sampleSurface(lhPos.x, lhPos.z)?.y ?? waterY, lhPos.z);
 
     const rock = new THREE.Mesh(rockGeo, stoneWallMat);
     rock.position.y = 7.5;
@@ -2018,17 +1990,91 @@ function buildIsleOfManWorld(
     const roof = new THREE.Mesh(roofGeo, darkIronMat);
     roof.position.y = 75.0;
 
-    const beaconPivot = new THREE.Group();
-    beaconPivot.position.y = 69.5;
-    const bA = new THREE.Mesh(beamGeo, beamMat);
-    const bB = new THREE.Mesh(beamGeo, beamMat);
-    bB.rotation.y = Math.PI;
-    beaconPivot.add(bA, bB);
-    animatedBeacons.push(beaconPivot);
-
-    lhGroup.add(rock, tower, band, lantern, roof, beaconPivot);
+    lhGroup.name = 'manx_lighthouse';
+    lhGroup.add(rock, tower, band, lantern, roof);
+    reserve(lhGroup);
     group.add(lhGroup);
   }
+
+  // 4. Grounded Traditional Manx Stone & Lime-Plaster Cottages (Trim-sheet Georgian windows + Slate Gable Roofs!)
+  const cotWallGeo = new THREE.BoxGeometry(1, 1, 1);
+  remapGeometryUvBand(cotWallGeo, 0.375, 0.75, 1, 0.012); // Band 1: lime plaster + Georgian paned windows + stone plinth
+
+  // Deep weathered dry-stone basement foundation skirt so NO cottage ever floats on sloped hillsides!
+  const cotPlinthGeo = new THREE.BoxGeometry(1.02, 1, 1.02);
+  remapGeometryUvBand(cotPlinthGeo, 0.18, 0.375, 1, 0.012); // Band 2: British dry-stone masonry
+
+  // Authentic pitched British gable roof (triangular prism, NOT a floating pyramid UFO!)
+  const roofShape = new THREE.Shape();
+  roofShape.moveTo(-0.56, 0);
+  roofShape.lineTo(0.56, 0);
+  roofShape.lineTo(0, 0.52);
+  roofShape.closePath();
+  const cotRoofGeo = new THREE.ExtrudeGeometry(roofShape, { depth: 1.08, bevelEnabled: false });
+  cotRoofGeo.translate(0, 0, -0.54);
+  remapGeometryUvBand(cotRoofGeo, 0.75, 1.0, 1.2, 0.015); // Band 0: Welsh slate roof shingles
+
+  const cotChimGeo = new THREE.BoxGeometry(0.15, 0.42, 0.15);
+  remapGeometryUvBand(cotChimGeo, 0.18, 0.375, 0.5, 0.015);
+  disposables.push(cotWallGeo, cotPlinthGeo, cotRoofGeo, cotChimGeo);
+
+  const cottages = manxVillage(spline, rand, sampleSurface, waterY, sites, townGradeAt);
+  const cotWallInst = new THREE.InstancedMesh(cotWallGeo, trimWallMat, cottages.length);
+  const cotPlinthInst = new THREE.InstancedMesh(cotPlinthGeo, stoneWallMat, cottages.length);
+  const cotRoofInst = new THREE.InstancedMesh(cotRoofGeo, trimWallMat, cottages.length);
+  const cotChimInst = new THREE.InstancedMesh(cotChimGeo, stoneWallMat, cottages.length);
+  const dummy = new THREE.Object3D();
+
+  cottages.forEach((c, idx) => {
+    dummy.rotation.set(0, c.rotY, 0);
+
+    // Main 2-story Manx lime-plaster cottage body (Georgian paned windows baked cleanly into trim sheet)
+    dummy.position.set(c.x, c.y + c.h * 0.5, c.z);
+    dummy.scale.set(c.w, c.h, c.d);
+    dummy.updateMatrix();
+    cotWallInst.setMatrixAt(idx, dummy.matrix);
+
+    const plinthH = c.y + 0.15 - (c.minY - 2.1);
+    dummy.position.set(c.x, c.y - plinthH * 0.5 + 0.15, c.z);
+    dummy.scale.set(c.w, plinthH, c.d);
+    dummy.updateMatrix();
+    cotPlinthInst.setMatrixAt(idx, dummy.matrix);
+
+    // Pitched Welsh slate gable roof
+    const roofH = c.h * 0.58;
+    dummy.position.set(c.x, c.y + c.h - 0.08, c.z);
+    dummy.scale.set(c.w, roofH, c.d);
+    dummy.updateMatrix();
+    cotRoofInst.setMatrixAt(idx, dummy.matrix);
+
+    // Stone chimney perched cleanly on gable ridge
+    dummy.position.set(c.x, c.y + c.h + roofH * 0.55, c.z);
+    dummy.scale.set(c.w * 0.85, c.h, c.d * 0.85);
+    dummy.updateMatrix();
+    cotChimInst.setMatrixAt(idx, dummy.matrix);
+  });
+  cotWallInst.name = 'manx_cottages';
+  cotPlinthInst.name = 'manx_plinths';
+  addShadowCasters(group, cotWallInst, cotPlinthInst, cotRoofInst, cotChimInst);
+
+  // Keep only a small instanced stand-in during decode. It never enters the
+  // long-lived LOD registry and is retired atomically with the first tree mount.
+  const { trees, shrubs } = manxPlantings(spline, rand, sampleSurface, waterY, sites);
+  const fallbackGeo = new THREE.ConeGeometry(0.34, 1, 5).translate(0, 0.5, 0);
+  const fallbackMat = new THREE.MeshLambertMaterial({ color: 0x35522b });
+  const fallback = new THREE.InstancedMesh(fallbackGeo, fallbackMat, trees.length);
+  fallback.name = 'manx_loading_trees';
+  trees.forEach((matrix, i) => fallback.setMatrixAt(i, matrix));
+  group.add(fallback);
+  fallback.addEventListener('dispose', () => {
+    fallbackGeo.dispose();
+    fallbackMat.dispose();
+  });
+  void kits.mount('island_tree_01', trees, manxAerial, 'near', 0xffffff, () => {
+    group.remove(fallback);
+    fallback.dispose();
+  });
+  void kits.mount('shrub_04', shrubs, manxAerial, 'detail', 0xffffff);
 }
 
 /**
@@ -2040,14 +2086,17 @@ function buildIsleOfManWorld(
  * - Traditional Tibetan White Chorten (Stupa) with golden spire at Yela Mountain Pass & Tongni Overlook.
  * - Sparse weathered ochre boulders & high-altitude plateau scrub tufts (InstancedMesh).
  */
-function buildNujiangGorgeWorld(
+export function* buildNujiangGorgeWorld(
   spline: TrackSpline,
   group: THREE.Group,
   disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[],
   rand: () => number,
   waterY: number,
-  animatedFlags: { mesh: THREE.Object3D; phase: number }[]
-): void {
+  animatedUpdaters: ((dt: number, elapsed: number) => void)[],
+  sceneryLod: SceneryLOD,
+  kits: EnvironmentKitLoader,
+  fullTerrain: boolean
+): Generator<void> {
   // 1. Build fast 80m local spatial grid over all spline samples (stride 2) for multi-tier zero-clipping carving!
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (const s of spline.samples) {
@@ -2109,33 +2158,50 @@ function buildNujiangGorgeWorld(
     };
   };
 
-  // 2. Sculpted 200x200 Hengduan Ochre Canyon & Snow-Capped Outer Peaks
+  // 2. Sculpted 260x260 Eroded Hengduan Canyon & Layered Ridged Himalayan Massifs
   const margin = 460;
   const widthX = maxX - minX + margin * 2;
   const depthZ = maxZ - minZ + margin * 2;
   const centerX = (minX + maxX) * 0.5;
   const centerZ = (minZ + maxZ) * 0.5;
-  const segs = 200;
+  const segs = 260;
 
   const terrGeo = new THREE.PlaneGeometry(widthX, depthZ, segs, segs);
   terrGeo.rotateX(-Math.PI / 2);
   const posAttr = terrGeo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(posAttr.count * 3);
 
-  const cRiverBed = new THREE.Color(0x1f2d34);
-  const cGorgeRock = new THREE.Color(0x5b4c3f);
-  const cOchreEarth = new THREE.Color(0x966340);
-  const cRustSlope = new THREE.Color(0x7c5338);
-  const cAlpineSlate = new THREE.Color(0x636975);
-  const cSnowPeak = new THREE.Color(0xeaf2fb);
+  const cRiverBed = new THREE.Color(0x4b5c62);
+  const cGorgeRock = new THREE.Color(0x887d73);
+  const cOchreEarth = new THREE.Color(0xcab098);
+  const cRustSlope = new THREE.Color(0xb8967c);
+  const cAlpineSlate = new THREE.Color(0x959aa4);
+  const cSnowPeak = new THREE.Color(0xb8bec8);
   const tmpColor = new THREE.Color();
 
   const evalTerrainHeight = (wx: number, wz: number): number => {
-    // Dramatic Tibetan canyon profile: deep river chasm along x ≈ -85, towering walls East (+X), West (-X) & Summit (+Z)
+    const backdrop = smoothstep(-540, -800, wx) * smoothstep(-1060, -1320, wz);
+    // Domain-warped coordinates break up regular grid-aligned sine blobs into organic eroded Himalayan spurs & gullies!
+    const warpX = wx + Math.sin(wz * 0.0046 + 0.5) * 82 + Math.cos((wx - wz) * 0.0082) * 34;
+    const warpZ = wz + Math.cos(wx * 0.0043 - 0.7) * 82 + Math.sin((wx + wz) * 0.0078) * 34;
+
+    const a = Math.sin(warpX * 0.0031 + warpZ * 0.0024);
+    const b = Math.cos(warpX * 0.0062 - warpZ * 0.0054 + 0.8);
+    const c = Math.sin(warpX * 0.0128 + warpZ * 0.0112 - 0.4);
+    const d = Math.cos(warpX * 0.0255 - warpZ * 0.0224 + 1.4);
+
+    // Smooth-crested ridged multifractal octaves (sharp alpine spines without sharp C0 triangle-grid needle artifacts)
+    const ridge1 = 1 - Math.sqrt(a * a + 0.055);
+    const ridge2 = 1 - Math.sqrt(b * b + 0.045);
+    const gully3 = 1 - Math.sqrt(c * c + 0.08);
+    const crag4 = d * (0.55 + 0.45 * ridge2);
+
     const fbm =
-      Math.sin(wx * 0.0048) * Math.cos(wz * 0.0044) * 44 +
-      Math.sin(wx * 0.0115 + 1.3) * Math.sin(wz * 0.0108 + 0.7) * 20 +
-      Math.cos((wx + wz) * 0.022) * 8;
+      (ridge1 * ridge1 - 0.34) * 76 +
+      (ridge2 * (0.45 + 0.55 * ridge1) - 0.28) * 42 +
+      (gully3 - 0.45) * 19 +
+      crag4 * 8.5 +
+      Math.sin(wx * 0.0042) * Math.cos(wz * 0.0038) * 26;
 
     // Central Nujiang River Gorge carved deep below waterY=4 along x ≈ -85 (z < -180)
     const riverAxisX = -85 + Math.sin(wz * 0.0032) * 38;
@@ -2143,14 +2209,27 @@ function buildNujiangGorgeWorld(
     const northFactor = smoothstep(-80, -340, wz);
     const riverCarve = (1 - smoothstep(26, 145, distFromRiver)) * northFactor;
 
-    // Mountain backdrop rises steeply toward Yela Pass (+Z) and outside East/West canyon rims
-    const slopeNorthToSouth = clamp((wz + 1220) / 1380, 0, 1.25) * 185;
-    const rimEast = smoothstep(320, 760, wx) * 195;
-    const rimWest = smoothstep(-360, -820, wx) * 205;
-    const rimSouth = smoothstep(60, 440, wz) * 180;
-    const rimNorth = smoothstep(-1190, -1580, wz) * 210;
+    // Domain-warped outer canyon rims so mountain walls have irregular rocky shoulders & side ravines instead of smooth ramps
+    const slopeNorthToSouth = clamp((wz + 1220) / 1420, 0, 1.2) * 168;
+    const rimEast = smoothstep(270, 880, wx + Math.sin(wz * 0.0055) * 75) * 188;
+    const rimWest = smoothstep(-310, -920, wx + Math.cos(wz * 0.0051) * 75) * 194;
+    const rimSouth = smoothstep(50, 520, wz + Math.sin(wx * 0.005) * 65) * 162;
+    const rimNorth = smoothstep(-1160, -1660, wz + Math.cos(wx * 0.0048) * 70) * 195;
 
     let h = 14 + slopeNorthToSouth + rimEast + rimWest + rimSouth + rimNorth + fbm;
+    // Subtle rocky bench terracing on high mountain slopes (authentic sedimentary Himalayan strata!)
+    const rimWeight = smoothstep(80, 220, h);
+    h += rimWeight * Math.sin(h * 0.14 + ridge2 * 3.0) * 3.2;
+
+    if (backdrop > 0) {
+      // Roll down behind a broad, asymmetric alpine massif before the mesh ends.
+      const west = wx - (minX - margin), north = wz - (minZ - margin);
+      const summit = Math.exp(-(((west - 155) / 135) ** 2 + ((north - 122) / 115) ** 2));
+      const shoulder = Math.exp(-(((west - 78) / 80) ** 2 + ((north - 204) / 70) ** 2));
+      const folds = Math.sin(warpX * 0.028 + warpZ * 0.019) * Math.cos(warpZ * 0.032 - warpX * 0.012);
+      h += backdrop * (74 * summit + 62 * shoulder + 14 * folds
+        - 76 * smoothstep(90, 0, west) - 65 * smoothstep(78, 0, north));
+    }
     // Deepen the central Nujiang River gorge channel so turquoise water flows visibly down the canyon floor!
     h = h * (1 - riverCarve) + (waterY - 6.5) * riverCarve;
 
@@ -2169,15 +2248,14 @@ function buildNujiangGorgeWorld(
     return h;
   };
 
-  const terrHeights = new Float32Array((segs + 1) * (segs + 1));
   for (let i = 0; i < posAttr.count; i++) {
     const lx = posAttr.getX(i);
     const lz = posAttr.getZ(i);
     const wx = lx + centerX;
     const wz = lz + centerZ;
+    if (i && i % 8192 === 0) yield;
     const h = evalTerrainHeight(wx, wz);
     posAttr.setY(i, h);
-    terrHeights[i] = h;
 
     // Rich Tibetan Hengduan elevation-stratified vertex coloring
     const patch = 0.5 + 0.5 * Math.sin(wx * 0.017 + wz * 0.014);
@@ -2197,24 +2275,42 @@ function buildNujiangGorgeWorld(
     colors[i * 3 + 2] = tmpColor.b;
   }
 
+  yield;
+  const nujiangAerial: AerialPerspectiveConfig = {
+    mistColor: 0x9c827b,
+    sunColor: 0xffbc78,
+    sunDir: getTrackLighting('nujiang').sunDir,
+    baseHeight: waterY + 25,
+    heightFalloff: 175,
+    nearStart: 200,
+    farEnd: 1550,
+    maxDensity: 0.68,
+    sunScatterStrength: 0.56,
+  };
+
+  const njTrimTex = loadWorldTexture('shared-trim', { repeatX: 1, repeatY: 1, anisotropy: 4 });
+  const njTrimNorm = loadWorldTexture('shared-trim-norm', { repeatX: 1, repeatY: 1, anisotropy: 4 });
+
   terrGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   terrGeo.computeVertexNormals();
-  const terrMat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.93,
-    metalness: 0.04,
-  });
+  const terrMat = new TriplanarTerrainMaterial('nujiang', nujiangAerial, fullTerrain);
+  const terrain = createPlaneSampler(terrGeo, centerX, centerZ);
+  const sampleMeshTerrainY = (x: number, z: number) => terrain(x, z)?.y ?? -Infinity;
+  const rocks = gorgePlacements(spline, rand, sampleMeshTerrainY, waterY);
   const terrMesh = new THREE.Mesh(terrGeo, terrMat);
+  terrMesh.name = 'nujiang_terrain';
   terrMesh.position.set(centerX, 0, centerZ);
   group.add(terrMesh);
-  disposables.push(terrGeo, terrMat);
+  disposables.push(terrGeo, terrMat, njTrimTex, njTrimNorm);
 
+  yield;
   // 3. Nujiang River Red-Steel Canyon Bridge (spanning the turquoise river at t = 0.498..0.528!)
   const bridgeRedMat = new THREE.MeshStandardMaterial({
     color: 0xb91c1c,
     metalness: 0.58,
     roughness: 0.36,
   });
+  applyAerialPerspective(bridgeRedMat, nujiangAerial, undefined, 'nujiang_bridge');
   const cableSteelMat = new THREE.MeshStandardMaterial({
     color: 0xdbeafe,
     metalness: 0.85,
@@ -2228,7 +2324,7 @@ function buildNujiangGorgeWorld(
   const basis = new THREE.Matrix4();
   const hw = spline.halfWidth;
   for (const towerT of [0.502, 0.526]) {
-    const f = spline.getFrameAtDistance(towerT * spline.totalLength);
+    const f = spline.getFrameAtDistance(forwardT(spline, towerT) * spline.totalLength);
     const tower = new THREE.Group();
     tower.position.set(f.pos.x, waterY, f.pos.z);
     basis.makeBasis(f.flatRight, new THREE.Vector3(0, 1, 0), f.tangent.clone().negate());
@@ -2263,10 +2359,49 @@ function buildNujiangGorgeWorld(
         }
       }
     }
-    group.add(tower);
+    addShadowCasters(group, tower);
   }
 
-  // 4. Fluttering 5-Color Tibetan Prayer Flag Spans across Yela Pass & Key Cliff Overlooks!
+  // A through truss follows the actual deck, even on the reversed route.
+  const members: THREE.Matrix4[] = [];
+  const member = new THREE.Object3D();
+  const axis = new THREE.Vector3(0, 1, 0);
+  const span = new THREE.Vector3();
+  const brace = (a: THREE.Vector3, b: THREE.Vector3, thickness: number) => {
+    span.subVectors(b, a);
+    member.position.lerpVectors(a, b, 0.5);
+    member.scale.set(thickness, span.length(), thickness);
+    member.quaternion.setFromUnitVectors(axis, span.normalize());
+    member.updateMatrix();
+    members.push(member.matrix.clone());
+  };
+  const bays = Math.ceil(0.024 * spline.totalLength / 14);
+  const anchor = (i: number, side: number, height: number) => {
+    const t = forwardT(spline, 0.502 + i * 0.024 / bays);
+    const f = spline.getFrameAtDistance(t * spline.totalLength);
+    return f.pos.clone().addScaledVector(f.right, side * (hw + 2.65)).addScaledVector(f.up, height);
+  };
+  for (let i = 0; i < bays; i++) {
+    for (const side of [-1, 1]) {
+      const a = anchor(i, side, -0.45), b = anchor(i + 1, side, -0.45);
+      const c = anchor(i, side, 10.8), d = anchor(i + 1, side, 10.8);
+      brace(a, b, 1.4);
+      brace(c, d, 0.64);
+      brace(a, c, 0.55);
+      brace(a, d, 0.36);
+      brace(c, b, 0.36);
+      brace(c, anchor(i + 1, -side, 10.8), 0.35);
+    }
+    brace(anchor(i, -1, 10.8), anchor(i, 1, 10.8), 0.55);
+  }
+  const memberGeo = new THREE.BoxGeometry();
+  const truss = new THREE.InstancedMesh(memberGeo, bridgeRedMat, members.length);
+  truss.name = 'nujiang_red_truss';
+  members.forEach((matrix, i) => truss.setMatrixAt(i, matrix));
+  addShadowCasters(group, truss);
+  disposables.push(memberGeo);
+
+  // 4. Fluttering 5-Color Tibetan Prayer Flag Spans (batched into 1 GPU-animated InstancedMesh: 90 DC -> 1 DC!)
   const poleWoodMat = new THREE.MeshStandardMaterial({
     color: 0x5c4033,
     roughness: 0.9,
@@ -2274,179 +2409,308 @@ function buildNujiangGorgeWorld(
   });
   const ropeMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
   const flagColors = [0x1d4ed8, 0xf8fafc, 0xdc2626, 0x16a34a, 0xeab308]; // Traditional Tibetan Blue-White-Red-Green-Yellow
-  const flagMats = flagColors.map(
-    (hex) =>
-      new THREE.MeshStandardMaterial({
-        color: hex,
-        emissive: hex,
-        emissiveIntensity: 0.16,
-        roughness: 0.72,
-        side: THREE.DoubleSide,
-      })
-  );
-  const flagPoleGeo = new THREE.CylinderGeometry(0.18, 0.24, 15.0, 7);
-  const flagGeo = new THREE.PlaneGeometry(1.35, 1.65);
-  flagGeo.translate(0, -0.82, 0); // Pivot at top edge so flags flutter downward naturally!
-  const ropeGeo = new THREE.CylinderGeometry(0.04, 0.04, spline.roadWidth + 4.4, 6);
-  ropeGeo.rotateZ(Math.PI / 2);
-  disposables.push(poleWoodMat, ropeMat, flagPoleGeo, flagGeo, ropeGeo, ...flagMats);
+  const flagTimeUniform = { value: 0 };
+  const flagMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.72,
+    metalness: 0.02,
+    side: THREE.DoubleSide,
+  });
+  flagMat.userData.preserveShader = true;
+  flagMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uFlagTime = flagTimeUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+attribute float aFlagPhase;
+uniform float uFlagTime;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+float flagSwing = sin(uFlagTime * 4.2 + aFlagPhase + position.x * 1.4) * 0.22 * clamp(-position.y / 1.65, 0.0, 1.0);
+transformed.z += flagSwing * 1.15;
+transformed.y += abs(flagSwing) * 0.12;`
+      );
+  };
+  flagMat.customProgramCacheKey = () => 'nujiang_prayer_flag_v1';
 
-  for (const [idx, flagT] of [0.010, 0.150, 0.308, 0.468, 0.725, 0.968].entries()) {
-    const f = spline.getFrameAtDistance(flagT * spline.totalLength);
+  const flagPoleGeo = new THREE.CylinderGeometry(0.18, 0.24, 15.0, 7);
+  const flagGeo = new THREE.PlaneGeometry(1.35, 1.65, 1, 3);
+  flagGeo.translate(0, -0.825, 0); // Pivot at top edge so flags flutter downward naturally!
+  const ropeGeo = new THREE.CylinderGeometry(0.04, 0.04, spline.roadWidth + 2.4, 6);
+  ropeGeo.rotateZ(Math.PI / 2);
+  disposables.push(poleWoodMat, ropeMat, flagMat, flagPoleGeo, flagGeo, ropeGeo);
+
+  const flagSpanTs = [0.010, 0.150, 0.308, 0.468, 0.725, 0.968];
+  const numFlagsPerSpan = 15;
+  const totalFlags = flagSpanTs.length * numFlagsPerSpan;
+  const flagPhases = new Float32Array(totalFlags);
+  const flagInst = new THREE.InstancedMesh(flagGeo, flagMat, totalFlags);
+  const flagDummy = new THREE.Object3D();
+  const flagColorTmp = new THREE.Color();
+  const spanQuat = new THREE.Quaternion();
+  const flagLocalPos = new THREE.Vector3();
+  let flagIdx = 0;
+
+  for (const [idx, flagT] of flagSpanTs.entries()) {
+    const f = spline.getFrameAtDistance(forwardT(spline, flagT) * spline.totalLength);
     const spanGroup = new THREE.Group();
     spanGroup.position.copy(f.pos);
     basis.makeBasis(f.right, f.up, f.tangent.clone().negate());
-    spanGroup.quaternion.setFromRotationMatrix(basis);
+    spanQuat.setFromRotationMatrix(basis);
+    spanGroup.quaternion.copy(spanQuat);
 
     for (const side of [-1, 1] as const) {
       const pole = new THREE.Mesh(flagPoleGeo, poleWoodMat);
-      pole.position.set(side * (hw + 2.1), 7.5, 0);
+      pole.position.set(side * (hw + 1.08), 7.38, 0);
       spanGroup.add(pole);
     }
 
     const rope = new THREE.Mesh(ropeGeo, ropeMat);
     rope.position.set(0, 14.2, 0);
     spanGroup.add(rope);
+    group.add(spanGroup);
 
-    const numFlags = 15;
     const totalW = spline.roadWidth + 1.6;
-    for (let k = 0; k < numFlags; k++) {
-      const u = (k + 0.5) / numFlags;
+    for (let k = 0; k < numFlagsPerSpan; k++) {
+      const u = (k + 0.5) / numFlagsPerSpan;
       const fx = (u - 0.5) * totalW;
       const sag = Math.sin(u * Math.PI) * 1.15;
-      const fm = new THREE.Mesh(flagGeo, flagMats[(k + idx) % flagMats.length]);
-      fm.position.set(fx, 14.2 - sag, 0);
-      spanGroup.add(fm);
-      animatedFlags.push({ mesh: fm, phase: idx * 1.7 + k * 0.55 });
+      flagLocalPos.set(fx, 14.2 - sag, 0).applyQuaternion(spanQuat).add(f.pos);
+      flagDummy.position.copy(flagLocalPos);
+      flagDummy.quaternion.copy(spanQuat);
+      flagDummy.scale.set(1, 1, 1);
+      flagDummy.updateMatrix();
+      flagInst.setMatrixAt(flagIdx, flagDummy.matrix);
+      flagColorTmp.setHex(flagColors[(k + idx) % flagColors.length]);
+      flagInst.setColorAt(flagIdx, flagColorTmp);
+      flagPhases[flagIdx] = idx * 1.7 + k * 0.55;
+      flagIdx++;
     }
-    group.add(spanGroup);
   }
-
-  // 5. Traditional Tibetan White Chorten (Stupa) Landmarks at Yela Pass Summit & Tongni Overlook!
-  const stupaWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.76, metalness: 0.05 });
-  const stupaGoldMat = new THREE.MeshStandardMaterial({
-    color: 0xfacc15,
-    emissive: 0xca8a04,
-    emissiveIntensity: 0.25,
-    metalness: 0.78,
-    roughness: 0.28,
+  flagGeo.setAttribute('aFlagPhase', new THREE.InstancedBufferAttribute(flagPhases, 1));
+  flagInst.instanceMatrix.needsUpdate = true;
+  if (flagInst.instanceColor) flagInst.instanceColor.needsUpdate = true;
+  flagInst.computeBoundingSphere();
+  group.add(flagInst);
+  animatedUpdaters.push((_dt, elapsed) => {
+    flagTimeUniform.value = elapsed;
   });
-  const stupaRedMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.68 });
-  const sBaseGeo = new THREE.BoxGeometry(10.5, 4.2, 10.5);
-  const sStepGeo = new THREE.BoxGeometry(7.8, 2.2, 7.8);
-  const sDomeGeo = new THREE.CylinderGeometry(2.8, 3.6, 4.8, 14);
-  const sTrimGeo = new THREE.BoxGeometry(3.2, 1.4, 3.2);
-  const sSpireGeo = new THREE.ConeGeometry(1.4, 5.2, 12);
+
+  // 5. Sculpted Multi-Tier Tibetan White Chorten (Stupa) Landmarks at Yela Pass & Tongni Overlook!
+  const stupaWhiteMat = new THREE.MeshStandardMaterial({
+    color: 0xe9e4db,
+    roughness: 0.84,
+    metalness: 0.04,
+  });
+  const stupaStoneMat = new THREE.MeshStandardMaterial({
+    map: njTrimTex,
+    normalMap: njTrimNorm,
+    normalScale: new THREE.Vector2(1.0, 1.0),
+    color: 0x9c8e80,
+    roughness: 0.90,
+    metalness: 0.05,
+  });
+  const stupaGoldMat = new THREE.MeshStandardMaterial({
+    color: 0xeab308,
+    emissive: 0x854d0e,
+    emissiveIntensity: 0.14,
+    metalness: 0.84,
+    roughness: 0.26,
+  });
+  const stupaRedMat = new THREE.MeshStandardMaterial({ color: 0x8c2420, roughness: 0.72, metalness: 0.06 });
+  applyAerialPerspective(stupaWhiteMat, nujiangAerial, undefined, 'stupa_w');
+  applyAerialPerspective(stupaStoneMat, nujiangAerial, undefined, 'stupa_s');
+  applyAerialPerspective(stupaRedMat, nujiangAerial, undefined, 'stupa_r');
+
+  // Retaining mountain-stone terrace + 3-stepped masonry throne + sculpted LatheGeometry bumpa & 13-ring spire
+  const sTerraceGeo = new THREE.BoxGeometry(11.4, 5.6, 11.4);
+  const sStep1Geo = new THREE.BoxGeometry(8.6, 1.5, 8.6);
+  const sRedBandGeo = new THREE.BoxGeometry(8.8, 0.34, 8.8);
+  const sStep2Geo = new THREE.BoxGeometry(7.2, 1.15, 7.2);
+  const sStep3Geo = new THREE.BoxGeometry(5.9, 0.85, 5.9);
+  const sHarmikaGeo = new THREE.BoxGeometry(2.55, 1.15, 2.55);
+  const sHarmikaCapGeo = new THREE.BoxGeometry(3.05, 0.28, 3.05);
+  const sNicheGeo = new THREE.BoxGeometry(1.15, 1.75, 0.28);
+  const sBollardGeo = new THREE.BoxGeometry(0.65, 1.05, 0.65);
+
+  // Classical curved Tibetan bell-shaped bumpa (vase dome)
+  const bumpaProfile: THREE.Vector2[] = [
+    new THREE.Vector2(2.75, 0.0),
+    new THREE.Vector2(2.45, 0.35),
+    new THREE.Vector2(2.22, 0.78),
+    new THREE.Vector2(2.58, 1.65),
+    new THREE.Vector2(2.82, 2.65),
+    new THREE.Vector2(2.68, 3.55),
+    new THREE.Vector2(2.20, 4.25),
+    new THREE.Vector2(1.52, 4.65),
+    new THREE.Vector2(1.38, 4.85),
+  ];
+  const sBumpaGeo = new THREE.LatheGeometry(bumpaProfile, 24);
+
+  // Authentic 13-ring conical chokhor spire + lotus parasol + finial
+  const spireProfile: THREE.Vector2[] = [new THREE.Vector2(1.22, 0.0)];
+  for (let r = 0; r < 13; r++) {
+    const u0 = r / 13;
+    const u1 = (r + 0.55) / 13;
+    const u2 = (r + 1) / 13;
+    const radOuter = 1.16 * (1 - u0 * 0.72);
+    const radInner = radOuter * 0.84;
+    spireProfile.push(
+      new THREE.Vector2(radOuter, u0 * 3.85),
+      new THREE.Vector2(radOuter, u1 * 3.85),
+      new THREE.Vector2(radInner, u2 * 3.85)
+    );
+  }
+  spireProfile.push(
+    new THREE.Vector2(0.82, 4.02),
+    new THREE.Vector2(0.96, 4.24),
+    new THREE.Vector2(0.32, 4.55),
+    new THREE.Vector2(0.42, 4.92),
+    new THREE.Vector2(0.12, 5.45),
+    new THREE.Vector2(0.01, 5.75)
+  );
+  const sSpireGeo = new THREE.LatheGeometry(spireProfile, 20);
+
   disposables.push(
     stupaWhiteMat,
+    stupaStoneMat,
     stupaGoldMat,
     stupaRedMat,
-    sBaseGeo,
-    sStepGeo,
-    sDomeGeo,
-    sTrimGeo,
+    sTerraceGeo,
+    sStep1Geo,
+    sRedBandGeo,
+    sStep2Geo,
+    sStep3Geo,
+    sHarmikaGeo,
+    sHarmikaCapGeo,
+    sNicheGeo,
+    sBollardGeo,
+    sBumpaGeo,
     sSpireGeo
   );
 
   for (const [stupaT, side] of [
-    [0.006, 1],
+    [0.014, 1],
     [0.304, 1],
     [0.985, -1],
   ] as const) {
-    const f = spline.getFrameAtDistance(stupaT * spline.totalLength);
-    const pos = f.pos.clone().addScaledVector(f.flatRight, side * (hw + 19));
-    if (spline.minHorizontalDistanceToTrack(pos.x, pos.z) < hw + 13) continue;
-
+    const f = spline.getFrameAtDistance(forwardT(spline, stupaT) * spline.totalLength);
+    const outward = spline.config.isReverseVariant ? -side : side;
+    // Sit on the flatter part of the existing shelf. A centre-only sample
+    // can bury the uphill steps where the canyon starts to rise.
+    const pos = f.pos.clone().addScaledVector(f.flatRight, outward * (hw + 17));
+    if (spline.minHorizontalDistanceToTrack(pos.x, pos.z) < hw + 15) continue;
     const stupa = new THREE.Group();
-    stupa.position.set(pos.x, f.pos.y - 1.2, pos.z);
-    const base = new THREE.Mesh(sBaseGeo, stupaWhiteMat);
-    base.position.y = 2.1;
-    const step = new THREE.Mesh(sStepGeo, stupaWhiteMat);
-    step.position.y = 5.3;
-    const dome = new THREE.Mesh(sDomeGeo, stupaWhiteMat);
-    dome.position.y = 8.8;
-    const trim = new THREE.Mesh(sTrimGeo, stupaRedMat);
-    trim.position.y = 11.9;
+    stupa.name = 'nujiang_chorten';
+    stupa.rotation.y = Math.atan2(-f.flatRight.x * outward, -f.flatRight.z * outward);
+    const probe = new THREE.Vector3();
+    let low = Infinity, high = -Infinity;
+    for (const dx of [-5.7, 0, 5.7]) for (const dz of [-5.7, 0, 5.7]) {
+      probe.set(dx, 0, dz).applyQuaternion(stupa.quaternion).add(pos);
+      const y = sampleMeshTerrainY(probe.x, probe.z);
+      low = Math.min(low, y);
+      high = Math.max(high, y);
+    }
+    if (low <= waterY) continue;
+    stupa.position.set(pos.x, high, pos.z);
+
+    const terrace = new THREE.Mesh(sTerraceGeo, stupaStoneMat);
+    const height = Math.max(5.6, high - low + 1.4);
+    terrace.scale.y = height / 5.6;
+    terrace.position.y = 0.4 - height / 2;
+    terrace.castShadow = terrace.receiveShadow = true;
+    const step1 = new THREE.Mesh(sStep1Geo, stupaWhiteMat);
+    step1.position.y = 1.15;
+    step1.castShadow = step1.receiveShadow = true;
+    const redBand = new THREE.Mesh(sRedBandGeo, stupaRedMat);
+    redBand.position.y = 1.92;
+    const step2 = new THREE.Mesh(sStep2Geo, stupaWhiteMat);
+    step2.position.y = 2.62;
+    const step3 = new THREE.Mesh(sStep3Geo, stupaWhiteMat);
+    step3.position.y = 3.62;
+    const bumpa = new THREE.Mesh(sBumpaGeo, stupaWhiteMat);
+    bumpa.position.y = 4.02;
+    bumpa.castShadow = bumpa.receiveShadow = true;
+    const niche = new THREE.Mesh(sNicheGeo, stupaGoldMat);
+    niche.position.set(0, 6.45, 2.74);
+    const harmika = new THREE.Mesh(sHarmikaGeo, stupaRedMat);
+    harmika.position.y = 9.42;
+    const harmikaCap = new THREE.Mesh(sHarmikaCapGeo, stupaGoldMat);
+    harmikaCap.position.y = 10.12;
     const spire = new THREE.Mesh(sSpireGeo, stupaGoldMat);
-    spire.position.y = 15.2;
-    stupa.add(base, step, dome, trim, spire);
+    spire.position.y = 10.26;
+    stupa.add(terrace, step1, redBand, step2, step3, bumpa, niche, harmika, harmikaCap, spire);
+
+    for (const bx of [-4.9, 4.9]) {
+      for (const bz of [-4.9, 4.9]) {
+        const bollard = new THREE.Mesh(sBollardGeo, stupaStoneMat);
+        bollard.position.set(bx, 0.92, bz);
+        stupa.add(bollard);
+      }
+    }
     group.add(stupa);
   }
 
-  // 6. Instanced Weathered Ochre Cliff Boulders & Sparse Tibetan Highland Scrub
-  const boulderGeo = new THREE.DodecahedronGeometry(2.6, 0);
-  const boulderMat = new THREE.MeshStandardMaterial({
-    color: 0x7c5a43,
-    roughness: 0.94,
-    metalness: 0.04,
-  });
-  const scrubGeo = new THREE.ConeGeometry(1.9, 3.4, 6);
-  const scrubMat = new THREE.MeshStandardMaterial({
-    color: 0x4d5d36,
-    roughness: 0.92,
-  });
-  disposables.push(boulderGeo, boulderMat, scrubGeo, scrubMat);
+  void kits.mount('mountainside', rocks.mountainside, nujiangAerial, 'mid', 0xffc69e);
+  void kits.mount('coastal_cliff_01', rocks.coastal, nujiangAerial, 'mid', 0xffddbb);
+  void kits.mount('boulder_01', rocks.boulders, nujiangAerial, 'near', 0xffc399);
 
-  const sampleMeshTerrainY = (wx: number, wz: number): number => {
-    const fx = ((wx - (centerX - widthX * 0.5)) / widthX) * segs;
-    const fz = ((wz - (centerZ - depthZ * 0.5)) / depthZ) * segs;
-    const ix = clamp(Math.floor(fx), 0, segs - 1);
-    const iz = clamp(Math.floor(fz), 0, segs - 1);
-    const tx = clamp(fx - ix, 0, 1);
-    const tz = clamp(fz - iz, 0, 1);
-    const stride = segs + 1;
-    const h00 = terrHeights[iz * stride + ix];
-    const h10 = terrHeights[iz * stride + ix + 1];
-    const h01 = terrHeights[(iz + 1) * stride + ix];
-    const h11 = terrHeights[(iz + 1) * stride + ix + 1];
-    return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
-  };
-
-  const boulders: { x: number; y: number; z: number; sx: number; sy: number; sz: number }[] = [];
-  const scrubs: { x: number; y: number; z: number; s: number }[] = [];
-  for (let i = 0; i < 2400 && (boulders.length < 260 || scrubs.length < 180); i++) {
-    const wx = minX - 240 + rand() * (maxX - minX + 480);
-    const wz = minZ - 240 + rand() * (maxZ - minZ + 480);
-    const env = queryRoadEnvelope(wx, wz);
-    if (env.minDist < hw + 22) continue;
-    const wy = sampleMeshTerrainY(wx, wz);
-    if (wy < waterY + 6 || wy > 230) continue;
-    if (boulders.length < 260 && rand() < 0.6) {
-      boulders.push({
-        x: wx,
-        y: wy - 1.2,
-        z: wz,
-        sx: 0.8 + rand() * 2.2,
-        sy: 0.6 + rand() * 1.4,
-        sz: 0.8 + rand() * 2.0,
-      });
-    } else if (scrubs.length < 180 && wy < 170) {
-      scrubs.push({ x: wx, y: wy + 0.2, z: wz, s: 0.7 + rand() * 1.0 });
-    }
-  }
+  // Weathered Sichuan-Tibet highway concrete rock-fall retaining buttresses (Band 3 of shared-trim.webp)
+  const retainGeo = new THREE.BoxGeometry(1.6, 4.6, 12.0);
+  remapGeometryUvBand(retainGeo, 0.0, 0.18, 1.8, 0.015);
+  const retainMat = new THREE.MeshStandardMaterial({
+    map: njTrimTex,
+    normalMap: njTrimNorm,
+    normalScale: new THREE.Vector2(1.1, 1.1),
+    color: 0xd6c7b8,
+    roughness: 0.88,
+    metalness: 0.05,
+  });
+  applyAerialPerspective(retainMat, nujiangAerial, undefined, 'nujiang_trim');
+  disposables.push(retainGeo, retainMat);
 
   const dummy = new THREE.Object3D();
-  if (boulders.length > 0) {
-    const bInst = new THREE.InstancedMesh(boulderGeo, boulderMat, boulders.length);
-    boulders.forEach((b, idx) => {
-      dummy.position.set(b.x, b.y, b.z);
-      dummy.rotation.set(rand() * 2, rand() * 6, rand() * 2);
-      dummy.scale.set(b.sx, b.sy, b.sz);
+
+  // Place weathered Sichuan-Tibet highway concrete rock-fall retaining buttresses along mountain bends
+  const retainMatrices: THREE.Matrix4[] = [];
+  const retainQuat = new THREE.Quaternion();
+  const negTanRet = new THREE.Vector3();
+  for (let s = 40; s < spline.totalLength - 40; s += 26) {
+    const f = spline.getFrameAtDistance(s);
+    if (Math.abs(f.curvature) < 0.0025 && (Math.floor(s / 26) % 2 !== 0)) continue;
+    negTanRet.copy(f.tangent).negate();
+    basis.makeBasis(f.right, f.up, negTanRet);
+    retainQuat.setFromRotationMatrix(basis);
+
+    // Check which side has rising mountain slope and hug that shoulder with a concrete retaining wall
+    for (const side of [-1, 1] as const) {
+      const rx = f.pos.x + f.flatRight.x * side * (hw + 2.8);
+      const rz = f.pos.z + f.flatRight.z * side * (hw + 2.8);
+      const probeX = f.pos.x + f.flatRight.x * side * (hw + 22);
+      const probeZ = f.pos.z + f.flatRight.z * side * (hw + 22);
+      if (sampleMeshTerrainY(probeX, probeZ) < f.pos.y + 1.5 ||
+          sampleMeshTerrainY(rx, rz) < f.pos.y - 1) continue;
+      if (spline.minHorizontalDistanceToTrack(rx, rz) < hw + 1.9) continue;
+
+      dummy.position.set(rx, f.pos.y + 1.2, rz);
+      dummy.quaternion.copy(retainQuat);
+      dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
-      bInst.setMatrixAt(idx, dummy.matrix);
-    });
-    group.add(bInst);
+      retainMatrices.push(dummy.matrix.clone());
+    }
   }
-  if (scrubs.length > 0) {
-    const sInst = new THREE.InstancedMesh(scrubGeo, scrubMat, scrubs.length);
-    scrubs.forEach((sc, idx) => {
-      dummy.position.set(sc.x, sc.y, sc.z);
-      dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-      dummy.scale.setScalar(sc.s);
-      dummy.updateMatrix();
-      sInst.setMatrixAt(idx, dummy.matrix);
+  if (retainMatrices.length > 0) {
+    const rBuckets = buildSpatialInstancedBuckets(retainGeo, retainMat, retainMatrices, {
+      cellSize: 450,
+      boundsPadding: 4.0,
+      parent: group,
+      namePrefix: 'nj_retaining',
     });
-    group.add(sInst);
+    rBuckets.meshes.forEach(castSunShadow);
+    sceneryLod.addInstancedBuckets(rBuckets.meshes, 'near');
   }
 }
 
@@ -2789,7 +3053,7 @@ function buildAuroraFjordWorld(
       dummy.updateMatrix();
       c2Inst.setMatrixAt(idx, dummy.matrix);
     });
-    group.add(tInst, c1Inst, c2Inst);
+    addShadowCasters(group, tInst, c1Inst, c2Inst);
   }
 
   if (cabins.length > 0) {
@@ -2809,7 +3073,7 @@ function buildAuroraFjordWorld(
       dummy.updateMatrix();
       gInst.setMatrixAt(idx, dummy.matrix);
     });
-    group.add(wInst, rInst, gInst);
+    addShadowCasters(group, wInst, rInst, gInst);
   }
 
   // 5. Rotating Arctic Headland Lighthouse on the tall North-East Spire overlooking the entire fjord!
@@ -3258,7 +3522,7 @@ function buildSuperAkinaWorld(
       dummy.updateMatrix();
       c3Inst.setMatrixAt(idx, dummy.matrix);
     });
-    group.add(tInst, c1Inst, c2Inst, c3Inst);
+    addShadowCasters(group, tInst, c1Inst, c2Inst, c3Inst);
   }
 
   if (maplesRed.length > 0) {
@@ -3275,7 +3539,7 @@ function buildSuperAkinaWorld(
       dummy.updateMatrix();
       mInst.setMatrixAt(idx, dummy.matrix);
     });
-    group.add(tInst, mInst);
+    addShadowCasters(group, tInst, mInst);
   }
 
   // 7. Glowing Ikaho Onsen Night Town (160 Japanese Timber Ryokan Inns lining Sector 4's 2.55km Super-Straight!)
@@ -4258,7 +4522,7 @@ function buildSolarDuneWorld(
       dummy.updateMatrix();
       canopyInst.setMatrixAt(idx, dummy.matrix);
     });
-    group.add(trunkInst, canopyInst);
+    addShadowCasters(group, trunkInst, canopyInst);
     disposables.push(pTrunkGeo, pCanopyGeo, pTrunkMat, pLeafMat);
   }
 }
@@ -4705,7 +4969,7 @@ function buildSakuraCloudlineWorld(
       dummy.updateMatrix();
       whiteInst.setMatrixAt(idx, dummy.matrix);
     });
-    group.add(trunkInst, pinkInst, whiteInst);
+    addShadowCasters(group, trunkInst, pinkInst, whiteInst);
     disposables.push(trunkGeo, crownPinkGeo, crownLightGeo, trunkMat, sakuraPinkMat, sakuraWhiteMat);
   }
 

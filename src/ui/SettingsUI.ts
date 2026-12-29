@@ -4,6 +4,7 @@ import {
   AIDifficulty,
   AntiAliasingMode,
   BloomMode,
+  ChaseCameraStyle,
   DrawDistanceMode,
   FpsCap,
   NitroIntensityMode,
@@ -35,6 +36,8 @@ export interface SettingsUICallbacks {
   isFullscreen?: () => boolean;
   onNotify?: (msg: string) => void;
   onAnyInteract?: () => void;
+  canRunBenchmark?: () => boolean;
+  onRunBenchmark?: () => void;
 }
 
 export class SettingsUI {
@@ -245,6 +248,12 @@ export class SettingsUI {
         )}
         <div class="set-hint-box">${t(hintKey)}</div>
       </div>
+      ${this.callbacks.canRunBenchmark?.() ? `
+        <div class="set-section bench-card">
+          <div><strong class="set-label-strong">${t('benchTitle')}</strong>
+            <div class="bench-desc">${t('benchDesc')}</div></div>
+          <button type="button" class="bench-btn bench-primary" id="btn-run-benchmark">${t('benchStart')}</button>
+        </div>` : ''}
 
       <div class="set-group-label">${i18n.lang === 'en' ? '// RENDER PIPELINE' : '// 渲染与画面细节'}</div>
       <div class="set-grid">
@@ -375,6 +384,11 @@ export class SettingsUI {
       </div>
     `;
 
+    this.bodyEl.querySelector('#btn-run-benchmark')?.addEventListener('click', () => {
+      this.callbacks.onAnyInteract?.();
+      this.close();
+      this.callbacks.onRunBenchmark?.();
+    });
     this.bodyEl.querySelector('#btn-auto-quality')?.addEventListener('click', () => {
       this.callbacks.onAnyInteract?.();
       const rec = settingsManager.autoDetectGraphics();
@@ -512,6 +526,21 @@ export class SettingsUI {
           )}
         </div>
 
+        <div class="set-row">
+          <div class="set-row-info">
+            <span class="set-row-title">${t('optChaseStyle')}</span>
+            <span class="set-row-desc">${t('optChaseStyleDesc')}</span>
+          </div>
+          ${this.segGroupHtml<ChaseCameraStyle>(
+            'chaseStyle',
+            [
+              { value: 'classic', label: t('chaseClassic') },
+              { value: 'cinematic', label: t('chaseCinematic') },
+            ],
+            c.chaseCameraStyle ?? 'classic'
+          )}
+        </div>
+
         <div class="set-row set-row-inline">
           <div class="set-row-info">
             <span class="set-row-title">${t('optAutoThrottle')}</span>
@@ -623,6 +652,7 @@ export class SettingsUI {
     this.bindSeg('steerAssist', (v) => settingsManager.updateControls({ steeringAssist: v as SteeringAssistMode }));
     this.bindSeg('nitroIntensity', (v) => settingsManager.updateControls({ nitroIntensity: v as NitroIntensityMode }));
     this.bindSeg('cam', (v) => settingsManager.updateControls({ defaultCamera: v as CameraMode }));
+    this.bindSeg('chaseStyle', (v) => settingsManager.updateControls({ chaseCameraStyle: v as ChaseCameraStyle }));
 
     this.bodyEl.querySelector('#sw-speed-assist')?.addEventListener('click', () => {
       this.callbacks.onAnyInteract?.();

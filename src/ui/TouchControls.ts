@@ -114,6 +114,15 @@ export class TouchControls {
   private joyOriginX = 0;
   private joyOriginY = 0;
   private joyMaxRadius = 48;
+  private cachedZoneRect: DOMRect | null = null;
+  private cachedSteerSplitX: number | null = null;
+  private cachedActionRects: Record<RightActionKey, { cx: number; cy: number; radius: number } | null> = {
+    drift: null,
+    nitro: null,
+    brake: null,
+    gas: null,
+  };
+  private rectCacheDirty = true;
   private touchSteerAxis = 0;
   private tiltSteerAxis = 0;
   private buttonSteerAxis = 0;
@@ -376,6 +385,7 @@ export class TouchControls {
   }
 
   public applyHudLayout(): void {
+    this.invalidateRectCache();
     const profile = this.customLayoutOverride ?? resolveActiveHudLayout(this.activeLayoutConfig);
     if (!this.enabled) {
       this.clearCustomInlineStyles();
@@ -721,11 +731,45 @@ export class TouchControls {
     }
   };
 
+  private invalidateRectCache(): void {
+    this.rectCacheDirty = true;
+    this.cachedZoneRect = null;
+    this.cachedSteerSplitX = null;
+    this.cachedActionRects.drift = null;
+    this.cachedActionRects.nitro = null;
+    this.cachedActionRects.brake = null;
+    this.cachedActionRects.gas = null;
+  }
+
+  private ensureActionRectCache(): void {
+    if (!this.rectCacheDirty) return;
+    this.rectCacheDirty = false;
+    const keys: RightActionKey[] = ['drift', 'nitro', 'brake', 'gas'];
+    for (const key of keys) {
+      const el = this.rightButtons[key].el;
+      if (el.classList.contains('hidden')) {
+        this.cachedActionRects[key] = null;
+        continue;
+      }
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) {
+        this.cachedActionRects[key] = null;
+        continue;
+      }
+      this.cachedActionRects[key] = {
+        cx: rect.left + rect.width * 0.5,
+        cy: rect.top + rect.height * 0.5,
+        radius: Math.max(rect.width, rect.height) * 0.5,
+      };
+    }
+  }
+
   private beginJoystickAt(clientX: number, clientY: number): void {
     // Stop any return animation before measuring home on a rapid re-touch.
     this.joystickBase.classList.add('dragging');
     this.joystickBase.style.transform = 'translate3d(0px, 0px, 0px)';
     const baseRect = this.joystickBase.getBoundingClientRect();
+    this.cachedZoneRect = this.joystickZone.getBoundingClientRect();
 
     this.joyHomeX = baseRect.left + baseRect.width * 0.5;
     this.joyHomeY = baseRect.top + baseRect.height * 0.5;
@@ -752,7 +796,7 @@ export class TouchControls {
       const pull = dist - followLimit;
       const ux = dx / dist;
       const uy = dy / dist;
-      const zoneRect = this.joystickZone.getBoundingClientRect();
+      const zoneRect = this.cachedZoneRect ?? (this.cachedZoneRect = this.joystickZone.getBoundingClientRect());
       const pad = 26;
       this.joyOriginX = clamp(this.joyOriginX + ux * pull, zoneRect.left + pad, zoneRect.right - pad);
       this.joyOriginY = clamp(this.joyOriginY + uy * pull, zoneRect.top + pad, zoneRect.bottom - pad);
@@ -972,10 +1016,16 @@ export class TouchControls {
     };
 
     const resolveSteerKeyAtX = (clientX: number): SteerButtonKey => {
-      const lRect = this.steerLeftBtn.getBoundingClientRect();
-      const rRect = this.steerRightBtn.getBoundingClientRect();
-      const splitX = (lRect.right + rRect.left) * 0.5;
-      return clientX < splitX ? 'steerLeft' : 'steerRight';
+      if (this.cachedSteerSplitX === null) {
+        const lRect = this.steerLeftBtn.getBoundingClientRect();
+        const rRect = this.steerRightBtn.getBoundingClientRect();
+        if (lRect.width > 0 && rRect.width > 0) {
+          this.cachedSteerSplitX = (lRect.right + rRect.left) * 0.5;
+        } else {
+          return clientX < (lRect.right + rRect.left) * 0.5 ? 'steerLeft' : 'steerRight';
+        }
+      }
+      return clientX < this.cachedSteerSplitX ? 'steerLeft' : 'steerRight';
     };
 
     // Bind directly to the entire steering pad wrapper (eliminates dead gap between ◀ and ▶ + outer edge!)
@@ -1048,21 +1098,17 @@ export class TouchControls {
     const actionKeys: RightActionKey[] = ['drift', 'nitro', 'brake', 'gas'];
 
     const resolveActionAt = (clientX: number, clientY: number, slopOverride?: number): RightActionKey | null => {
+      this.ensureActionRectCache();
       let bestKey: RightActionKey | null = null;
       let bestDist = Infinity;
 
       for (const key of actionKeys) {
-        const el = this.rightButtons[key].el;
-        if (el.classList.contains('hidden')) continue;
-        const rect = el.getBoundingClientRect();
-        if (rect.width <= 0 || rect.height <= 0) continue;
-        const cx = rect.left + rect.width * 0.5;
-        const cy = rect.top + rect.height * 0.5;
-        const radius = Math.max(rect.width, rect.height) * 0.5;
-        const dist = Math.hypot(clientX - cx, clientY - cy);
+        const cached = this.cachedActionRects[key];
+        if (!cached) continue;
+        const dist = Math.hypot(clientX - cached.cx, clientY - cached.cy);
         const slopPx = slopOverride !== undefined ? Math.min(slopOverride, this.activeHitPads[key]) : this.activeHitPads[key];
-        if (dist <= radius + slopPx && dist - radius < bestDist) {
-          bestDist = dist - radius;
+        if (dist <= cached.radius + slopPx && dist - cached.radius < bestDist) {
+          bestDist = dist - cached.radius;
           bestKey = key;
         }
       }

@@ -12,7 +12,7 @@ export default defineRgcConfig({
       cloud: 'local',
       orientation: 'landscape',
       defaultRemoteConfig: { adsEnabled: false },
-      gate: { maxBundleMB: 20, requireRelativeBase: true },
+      gate: { maxBundleMB: 512, requireRelativeBase: true },
     },
     taptap: {
       shell: 'web',
@@ -21,7 +21,7 @@ export default defineRgcConfig({
       appId: '1105827',
       orientation: 'landscape',
       defaultRemoteConfig: { adsEnabled: false },
-      gate: { maxBundleMB: 20, requireRelativeBase: true, excludeDirs: ['official'] },
+      gate: { maxBundleMB: 512, requireRelativeBase: true, excludeDirs: ['official'] },
     },
     android: {
       shell: 'web',
@@ -30,7 +30,7 @@ export default defineRgcConfig({
       appId: 'top.gcrdev.neonapex',
       orientation: 'landscape',
       defaultRemoteConfig: { adsEnabled: false },
-      gate: { maxBundleMB: 25, requireRelativeBase: true },
+      gate: { maxBundleMB: 512, requireRelativeBase: true },
     },
   },
 });

@@ -1,9 +1,8 @@
 # NEON APEX — 项目交接手册与阶段工作总结（Project Handoff & Summary）
 
-> **更新日期**：2026-12-19
-> **当前分支与状态**：`main`（tag `v2.5.5` 纯单机离线发布基线）
-> **当前代码基线版本**：`v2.5.5`（Android `versionCode = 26` / Windows `2.5.5.0`）。
-> **TapTap 线上状态**：`v2.5.4`（`V-20261218-1`）已审核通过上线；`v2.5.5`（修复移动端氮气按钮实时百分比显示）已同步提交 TapTap 审核。
+> **更新日期**：2026-12-29
+> **当前分支与状态**：`main`（`v2.5.8-staging`：现代 3D PBR 外景升级 + 原版立体高架结构保护 + 165Hz 性能深度优化 + 双轨 AAA 性能基准测试系统）
+> **当前发布基线版本**：`v2.5.7`（Android `versionCode = 28` / Windows `2.5.7.0`；`v2.5.8-staging` 待正式发版时统一升版本号）。
 
 ---
 
@@ -20,8 +19,8 @@
 | **多端统一底座** | `@rgc/game-kit v0.1.3`（`rgc.config.ts` 统一管理 `web / taptap / android` 三端构建与裁剪门禁） |
 | **存档与离线合规** | 当前 Android / Windows 发布包为**纯单机离线构建**（`cloud: 'local'`，无 TapSDK / TapADN / OkHttp 联网依赖，无自有域名外链），完整保留本地双槽原子存档 + `NAP2` 离线存档码 + `.neonapex` 文件导出/导入（未来若办理工信部 APP 备案，可从 Git 历史一键恢复 TapSDK 云存档） |
 | **玩法与资产规模** | **14 条原创主题赛道 / 36 条可玩路线**（14 标准 + 10 逆向 + 11 单人分段计时 + 1 驾照考证）、**5 台离线 Draco `.glb` 超跑**、**深度改装车间 2.0（真实 3D 离屏棚拍配件缩略图 + 5 阶机械图标 + 10 款实时配色拉花卡 + 9 款动态材质球 + 每车 6 槽实车 3D 涂装方案与赛前一键换装）**、**专属车行 + 动态改装分级车库 + 18 项成就 + 6 级 Rank/PI + 4 档 PI 匹配 AI**、**20:9 全面屏触屏 HUD 布局与编辑器**、**100% 离线字体与资产** |
-| **三端裁剪门禁** | `npm run check:strip` 全绿：最近一次全量门禁约为 `taptap 8.16 MB / 20 MB`、`android 8.16 MB / 25 MB`、`web 8.15 MB / 20 MB`（`0 src/dev` 泄漏、`0` 实验室符号） |
-| **本轮交接状态** | 已完成浮动摇杆默认恢复、移动端多指输入修复、弯道提示稳定化、地图支撑/锥形凸起修复与回归脚本；本次只完善本地代码和文档，未执行 `git push`、Release、TapTap 上传或强制覆盖操作 |
+| **三端裁剪与兼容门禁** | `npm run check:strip` 全绿（独立端 `512 MB` 预算，当前 `dist ≈ 30.64 MiB`，含 8 首主题 BGM + Poly Haven CC0 2K PBR/HDRI/Draco 外景资产，`0 src/dev` 泄漏）+ `node scripts/check_webview_compat.mjs` `0` 问题（Chrome 70 / ES2018 兼容） |
+| **本轮交接状态** | 已完成 Phase 1B 空间分块合批 + 现代 3D 写实外景（HDRI/阴影/2K 扫描路面/钢桁架发车门/多层藏式白塔/双尺度三平面侵蚀山脉/真实 3D 树木/马恩岛居民区平地接壤与高架自然过渡）+ 玩家内置过场基准测试 & 开发者 CLI 基准工具 + 165 FPS 深度减载优化（RTX 4070 Ti Ultra 平均 GPU 耗时 `-37.6%`、马恩岛 `-45.1%`、怒江 `-41.0%`）；全部 26 组单测、正反向 3D 射线校验与多视口 Chrome 截图均已验收通过 |
 
 ---
 
@@ -138,6 +137,19 @@ npm run test:v240
 - 当前分支是 `main`，相对 `origin/main` 本地领先 `1` 个提交；工作树包含输入、HUD、地图支撑、测试脚本、构建脚本和文档修改。交接前请先看 `git status --short` 和 `git diff --stat`，不要用整文件覆盖或 `git reset` 丢失这些改动。
 - 关键文件：`src/ui/TouchControls.ts`、`src/vehicle/CarPhysics.ts`、`src/ui/HUD.ts`、`src/style.css`、`src/track/SceneryBuilder.ts`、`src/track/CoasterSupports.ts`、`src/track/ViaductSupports.ts`、`scripts/validate_track_geometry.mjs`、`scripts/test_corner_callout_stability.ts`、`scripts/test_touch_controls.mjs`。
 
+### 阶段 8：Phase 1B 空间分块 + 现代 3D PBR 外景升级 + 165 FPS 深度优化 + 双轨 AAA 基准测试（`v2.5.8-staging` · 2026-12-29）
+- **Phase 1B 空间分块与合批**：新增 `src/track/spatial/`（600m 空间分块 + 视距剔除，马恩岛剔除 >88%）、`GhostSystem` 批处理、`DestructibleProps` 空间哈希、`TouchControls` rect 缓存，在不触碰任何物理参数的前提下大幅降低每帧 CPU/DrawCall 负载。
+- **现代 3D 写实外景（Poly Haven CC0 资产落盘 `public/world/`，`THIRD_PARTY_NOTICES.md` 登记）**：
+  - `WorldLighting` + `SunShadowController`（HDRI IBL 与昼夜分层纹素对齐实时阴影：昼间 Ultra `1536²/84m`、夜间 `1024²/64m`）；
+  - `RoadSurfaceMaterial` + `RoadsideGeometry`（去除程序化色斑的 2K 扫描 PBR 柏油、1.35m 混凝土护肩与镀锌波形钢护栏）；
+  - 全 13 条赛道升级开放式 F1/GT 钢桁架发车龙门架；怒江 72 拐升级 13 环 `LatheGeometry` 藏式白塔、260×260 域扭曲侵蚀山脉、`78m/14m` 双尺度三平面岩层与自然积雪过渡；
+  - **严格保护原版高架结构**：撤除贴在高架桥旁的 `verge_bank` 土墙，保留马恩岛 Snaefell 盘山高架与怒江多层交错盘山高架爽感；仅在马恩岛 4 处天然平坦居民区通过 `townGradeAt` 直接微调 `ribGeo` 实现 ~270m 平缓斜坡过渡与选段去桥墩；通过共享真实三角形射线采样器（`createManxSurfaceSampler`）保证全岛 230 栋民居、2,076–2,288 棵 3D 树木与 620 簇低矮灌木正反向均实现 **0 埋山、0 悬空、0 沉海**（固化进 `scripts/test_world_surfaces.ts`）；
+  - 新增设置项「车尾视角风格（经典速度感 / 电影广角）」与大厅切车/切图零卡顿缓存 + 全 6 车与隐藏套件材质预编译。
+- **双轨 AAA 性能基准测试与 165Hz 深度减载**：
+  - 玩家侧内置 3 阶段过场动画基准测试（`设置 → 画质 → 性能基准测试` / `?benchmark=1&benchAuto=1`），实时采集 Avg / 1% Low / 0.1% Low / P95 / P99 / GPU ms 与 S/A/B/C/D 评级；
+  - 开发者侧零依赖 Chrome CDP 基准工具 `scripts/benchmark_perf.mjs`（支持 `--label`、`--preset`、`--baseline` 与金帧对比截图）；
+  - 实测 RTX 4070 Ti Ultra 下总评 **A → S（165Hz 满帧）**，Avg GPU **`4.61ms → 2.87ms`（-37.6%）**，Avg CPU **`3.97ms → 2.02ms`（-49.3%）**，马恩岛 GPU **-45.1%**、怒江 GPU **-41.0%**。
+
 ---
 
 ## 四、 本机开发与多端编译环境清单
@@ -154,7 +166,7 @@ npm run test:v240
 
 ### 1. 同步递增三端版本号
 - [ ] `package.json` → `"version": "x.y.z"`
-- [ ] `android/app/build.gradle` → 递增 `versionCode`（当前 `23`），同步 `versionName "x.y.z"`
+- [ ] `android/app/build.gradle` → 递增 `versionCode`（当前 `28`，对应 `v2.5.7`），同步 `versionName "x.y.z"`
 - [ ] `desktop/NeonApexDesktop.csproj` → 同步 `<Version>`、`<FileVersion>`、`<AssemblyVersion>`
 - [ ] `CHANGELOG.md` → 将 `[Unreleased]` 归档为正式版本号并注明日期
 
@@ -191,12 +203,12 @@ Compress-Archive -Path releases\NEON-APEX-vX.Y.Z-win64\* -DestinationPath releas
 
 ## 六、 下阶段待办与交接注意事项（Next Steps & Handoff Notes）
 
-1. **本地修复定版（下一步）**：
-   - 先审阅 `git diff`，确认输入、HUD、支撑几何和文档改动均属于本轮范围；再由用户明确决定是否提交、推送、打包或上传 TapTap。
-   - 如需发版，必须以实际构建产物、Android 真机回归和 TapTap 审核状态为准，不能把本地 `v2.5.2` 或测试通过当作已上架证明。
+1. **正式发版与多端打标（待用户确认时执行）**：
+   - `v2.5.8-staging` 已完成代码、测试与文档同步并准备推送至 GitHub `main`；如需正式发布 `v2.5.8`，按第五节同步递增 `package.json`、`android/app/build.gradle`（`versionCode` 升至 `29`）、`desktop/NeonApexDesktop.csproj` 与 `CHANGELOG.md`，再触发云端 Android 构建、本地 Windows 打包与真机/TapTap 提审。
+   - 如需验证视觉/性能回归，优先使用 `node scripts/benchmark_perf.mjs --label <tag> --preset ultra` 对比基线数据（注意关闭后台高占用 WebView/多开标签页后再采数）。
 2. **商业化广告正式开启条件**：
    - 软著审批及 TapADN 正式媒体资质通过后，仅需将 `rgc.config.ts` 中目标平台的 `defaultRemoteConfig.adsEnabled` 置为 `true`（或通过远端配置下发）即可无感启用每日补给与赛后翻倍激励视频。
 3. **中长期内容扩充规划**：
-   - **更多车辆 / 赛道 / 音乐**：静态包体门禁已放宽至 `20 MB`（Android `25 MB`），动态分级车库与车行会自动识别未来新增的 `C / B / A / S1 / S2 / X` 车型；若未来启动微信小游戏分包方案，再单独配置小游戏包体门禁。
+   - **更多赛道高清写实化 & 新玩法**：独立端静态包体门禁已调整为 `512 MB`（当前 `dist ≈ 30.64 MiB`），后续将其余赛道逐步升级为现代 3D PBR 外景时，严格遵循 `AGENTS.md §3.G`（保护原版高架结构、真实三角形射线贴地校验、双尺度三平面材质、165Hz 阴影与预编译规范）与 `GAME_DEV_MASTER_ARCHITECTURE.md §6.5`。
    - **全服计时排行榜**：在现有 `rgc-studio-portal` 单 Worker 上直接挂载 Cloudflare D1（严禁为单游戏新增独立 Worker），保持核心竞速 100% 离线可玩。
-4. **保留回归资产**：`scripts/qa_phase_a.mjs`、`.post-tmp/` 和本轮测试脚本先不要删除；待用户确认交接完成、并确认没有后续复现需求后再清理。
+4. **临时文件说明**：`.post-tmp/` 已清理；旧会话遗留的 `scripts/qa_phase_a.mjs` 未纳入本轮提交，待确认无复现需求后可直接删除。

@@ -1,0 +1,174 @@
+import * as THREE from 'three';
+import { isDaytimeTrack } from '../lighting/WorldLighting';
+import type { TrackConfig, TrackTheme } from '../../types';
+
+type Scan = 'asphalt-mountain' | 'asphalt-track' | 'shoulder-gravel';
+
+// The same three samplers stay bound during loading. Small neutral maps also let
+// the paint shader run on the first frame and survive an offline asset failure.
+function placeholder(rgb: number[], color: boolean): THREE.Texture {
+  let texture: THREE.Texture;
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    texture = new THREE.DataTexture(new Uint8Array([...rgb, 255]), 1, 1);
+  } else {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = 'rgb(' + rgb.join(',') + ')';
+    ctx.fillRect(0, 0, 64, 64);
+    if (color) {
+      ctx.fillStyle = 'rgba(0,0,0,.16)';
+      for (let i = 0; i < 800; i++) ctx.fillRect(Math.random() * 64, Math.random() * 64, 1, 1);
+    }
+    texture = new THREE.CanvasTexture(canvas);
+  }
+  texture.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+type ScanMaps = { map: THREE.Texture; normalMap: THREE.Texture; orm: THREE.Texture };
+const scans = new Map<string, ScanMaps>();
+
+// On context loss, detach GPU listeners even for scans from inactive routes.
+// Preserve decoded images so the restored renderer can upload them again.
+export function releaseRoadTextureBuffers(): void {
+  for (const { map, normalMap, orm } of scans.values()) {
+    map.dispose();
+    normalMap.dispose();
+    orm.dispose();
+  }
+}
+
+export function disposeRoadTextures(): void {
+  releaseRoadTextureBuffers();
+  for (const { map, normalMap, orm } of scans.values()) {
+    for (const texture of [map, normalMap, orm]) {
+      if (typeof ImageBitmap !== 'undefined' && texture.image instanceof ImageBitmap) texture.image.close();
+    }
+  }
+  scans.clear();
+}
+
+function getScan(scan: Scan, entry: boolean): ScanMaps {
+  const key = scan + (entry ? '-1k' : '-2k');
+  const cached = scans.get(key);
+  if (cached) return cached;
+  const gravel = scan === 'shoulder-gravel';
+  const map = placeholder(gravel ? [124, 101, 78] : scan === 'asphalt-track' ? [37, 36, 38] : [88, 89, 90], true);
+  const normalMap = placeholder([128, 128, 255], false);
+  const orm = placeholder([255, 210, 0], false);
+  const maps = { map, normalMap, orm };
+  scans.set(key, maps);
+
+  if (typeof window !== 'undefined' && typeof Image !== 'undefined') {
+    const load = async (texture: THREE.Texture, channel: string) => {
+      const url = `${import.meta.env.BASE_URL}world/road/${scan}-${channel}.webp`;
+      let image: HTMLImageElement | HTMLCanvasElement | ImageBitmap;
+      // Decode from the compressed blob. Passing an HTMLImageElement to
+      // createImageBitmap forces a synchronous decode on desktop Chrome.
+      try {
+        const response = await fetch(url);
+        if (!response.ok) return;
+        image = await createImageBitmap(await response.blob(), {
+          imageOrientation: 'flipY', colorSpaceConversion: 'none',
+          ...(entry ? { resizeWidth: 1024, resizeHeight: 1024 } : {}),
+        });
+      } catch {
+        // Older WebViews may lack ImageBitmap or its flip/resize options.
+        try {
+          const original = await new THREE.ImageLoader().loadAsync(url);
+          if (entry && original.width > 1024) {
+            image = document.createElement('canvas');
+            image.width = image.height = 1024;
+            image.getContext('2d')!.drawImage(original, 0, 0, 1024, 1024);
+          } else image = original;
+        } catch { return; } // Leave the neutral placeholder intact offline.
+      }
+      if (scans.get(key) !== maps) {
+        if ('close' in image) image.close();
+        return;
+      }
+      // Release immutable WebGL storage before changing the image dimensions.
+      texture.dispose();
+      texture.image = image;
+      texture.anisotropy = entry ? 2 : 8;
+      texture.needsUpdate = true;
+    };
+    load(map, 'albedo');
+    load(normalMap, 'norm');
+    load(orm, 'orm');
+  }
+  return maps;
+}
+
+function scannedSurface(scan: Scan, entry: boolean): THREE.MeshStandardMaterial {
+  const { map, normalMap, orm } = getScan(scan, entry);
+  const material = new THREE.MeshStandardMaterial({
+    map, normalMap, roughnessMap: orm, aoMap: orm, aoMapIntensity: 0.55,
+    normalScale: new THREE.Vector2(0.65, 0.65),
+  });
+  material.userData.preserveShader = true;
+  return material;
+}
+
+export function createShoulderMaterial(theme: TrackTheme, entry = false): THREE.MeshStandardMaterial {
+  if (['city', 'bridge', 'coaster', 'tunnel', 'fjord', 'manx', 'nujiang'].includes(theme)) {
+    const apron = new THREE.MeshStandardMaterial({ color: 0x353e50, roughness: 0.87, metalness: 0.02 });
+    apron.name = 'concrete';
+    return apron;
+  }
+  const material = scannedSurface('shoulder-gravel', entry);
+  material.name = 'gravel';
+  // This gravel ORM has a near-black G channel. Keep dry aggregate diffuse.
+  material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>',
+      '#include <roughnessmap_fragment>\nroughnessFactor = 0.83 + 0.14 * roughnessFactor;');
+  };
+  material.customProgramCacheKey = () => 'gravel_v1';
+  return material;
+}
+
+export function createRoadSurfaceMaterial(cfg: TrackConfig, entry = false): THREE.MeshStandardMaterial {
+  const mountain = ['nujiang', 'mountain', 'akina', 'canyon', 'sakura'].includes(cfg.theme);
+  const wet = cfg.theme === 'manx';
+  const material = scannedSurface(mountain ? 'asphalt-mountain' : 'asphalt-track', entry);
+  // Match the two scans' different reflectances in linear space. Leave envMap
+  // unset so r170 uses the scene's PMREM and environmentIntensity.
+  if (mountain) material.color.setRGB(0.22, 0.24, 0.28);
+  else if (isDaytimeTrack(cfg.theme)) material.color.setRGB(0.46, 0.49, 0.54);
+  else material.color.setRGB(0.54, 0.58, 0.65);
+  material.normalScale.setScalar(wet ? 0.64 : 0.52);
+  material.roughness = wet ? 0.68 : mountain ? 0.84 : 0.69;
+  material.onBeforeCompile = shader => {
+    shader.uniforms.uRoad = { value: new THREE.Vector3(cfg.roadWidth * 0.5, wet ? 1 : 0, mountain ? 1 : 0) };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+uniform vec3 uRoad;
+float stripe(float distanceM, float halfWidth, float aa) {
+  return (1.0 - smoothstep(halfWidth - aa, halfWidth + aa, abs(distanceM))) * min(1.0, halfWidth / aa);
+}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+vec2 roadM = vMapUv * 6.0;
+float lateral = abs(roadM.x);
+float aa = max(0.002, 0.55 * fwidth(roadM.x));
+float yellow = stripe(lateral - 0.16, 0.084, aa);
+float edge = uRoad.x - 1.15;
+float dash = stripe(mod(roadM.y, 9.0) - 4.5, 1.85, max(0.01, 0.5 * fwidth(roadM.y)));
+float white = max(stripe(lateral - edge, 0.115, aa), dash * stripe(lateral - edge * 0.5, 0.095, aa));
+float paint = max(white, yellow);
+float dust = smoothstep(edge - 1.0, edge + 1.2, lateral) * uRoad.z;
+diffuseColor.rgb *= mix(vec3(1.0), vec3(1.65, 1.26, 0.97), dust);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.69, 0.73, 0.77), white * 0.85);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.55, 0.025), yellow * 0.94);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+float grain = texelRoughness.g - 0.8;
+float dryR = roughness + grain * 0.14;
+float wetR = clamp(roughness + grain * 0.12, 0.62, 0.74);
+roughnessFactor = mix(mix(dryR, clamp(dryR, 0.76, 0.88), uRoad.z), wetR, uRoad.y);
+roughnessFactor = mix(roughnessFactor, 0.72, paint);`);
+  };
+  material.customProgramCacheKey = () => 'metric_road_v3';
+  return material;
+}
