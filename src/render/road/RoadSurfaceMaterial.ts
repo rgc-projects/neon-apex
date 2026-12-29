@@ -157,19 +157,25 @@ uniform vec2 uLampParams;
   if (mask > 0.0) {
     vec3 axis = normalize(vLampRight.xyz - vLampLeft.xyz);
     vec3 V = geometryViewDir;
+    float viewDist = length(vViewPosition);
     PhysicalMaterial film = material;
-    film.roughness = mix(0.29, 0.40, smoothstep(12.0, 85.0, length(vViewPosition)));
-    float sheen = uLampParams.y * (1.0 - paint * 0.78);
+    film.roughness = mix(0.46, 0.56, smoothstep(14.0, 85.0, viewDist));
+    // Anchor the primary illumination to a stationary IES diffuse pool directly beneath each lamp
+    // (dark asphalt has ~0.03 linear albedo, so diffuse gain compensates while keeping lane paint crisp),
+    // and keep damp-asphalt GGX specular restrained inside the pool so reflections never slide away
+    // from the lamp base or create a bright glare puddle beneath the chase camera.
+    float diffGain = uLampParams.x * mix(mix(5.2, 4.2, uRoad.z), 1.35, paint);
+    float sheen = uLampParams.y * 0.32 * smoothstep(6.0, 18.0, viewDist) * (1.0 - paint * 0.82);
     for (int head = 0; head < 2; ++head) {
       vec3 delta = head == 0 ? vLampLeft.xyz : vLampRight.xyz;
-      vec3 L = normalize(delta);
+      float dist2 = max(dot(delta, delta), 16.0);
+      vec3 L = delta * inversesqrt(dist2);
       float lateralM = dot(delta, axis);
-      float radius2 = pow2(lateralM / 7.5) + pow2(ds / 12.0);
-      vec3 incident = uLampColor * (mask * saturate(dot(normal, L)));
-      reflectedLight.directDiffuse += incident * material.diffuseColor * uLampParams.x * exp(-radius2);
-      // The damp film reflects the source further down the road than the
-      // diffuse footprint. GGX positions the streak relative to the viewer.
-      reflectedLight.directSpecular += incident * BRDF_GGX(L, V, normal, film) * sheen * exp(-0.35 * radius2);
+      float radius2 = pow2(lateralM / 6.8) + pow2(ds / 11.5);
+      float heightAtten = min(1.0, 118.0 / dist2);
+      vec3 incident = uLampColor * (mask * heightAtten * saturate(dot(normal, L)));
+      reflectedLight.directDiffuse += incident * material.diffuseColor * diffGain * exp(-1.15 * radius2);
+      reflectedLight.directSpecular += incident * BRDF_GGX(L, V, normal, film) * sheen * exp(-0.85 * radius2);
     }
   }
 }`);
