@@ -1606,8 +1606,7 @@ transformed.y += abs(flagSwing) * 0.12;`
     group.add(stupa);
   }
 
-  void kits.mount('mountainside', rocks.mountainside, nujiangAerial, 'mid', 0xffc69e);
-  void kits.mount('coastal_cliff_01', rocks.coastal, nujiangAerial, 'mid', 0xffddbb);
+  void kits.mount('mountainside', [...rocks.mountainside, ...rocks.coastal], nujiangAerial, 'mid', 0xffcea6);
   void kits.mount('boulder_01', rocks.boulders, nujiangAerial, 'near', 0xffc399);
 
   // Weathered Sichuan-Tibet highway concrete rock-fall retaining buttresses (Band 3 of shared-trim.webp)
@@ -1775,8 +1774,7 @@ export function* buildRedrockCanyonWorld(spline: TrackSpline, group: THREE.Group
   const sage = scatter(spline, land, rand, 'shrub', 280, 1.3, 2.8, 8, 83);
   yield;
   void kits.mount('boulder_01', boulders, land.aerial, 'near', 0xffb080);
-  void kits.mount('mountainside', cliffs.slice(0, 32), land.aerial, 'mid', 0xff996a);
-  void kits.mount('coastal_cliff_01', cliffs.slice(32), land.aerial, 'mid', 0xffaf77);
+  void kits.mount('mountainside', cliffs, land.aerial, 'mid', 0xffa070);
   void kits.mount('shrub_04', sage, land.aerial, 'detail', 0xffffff, undefined, { leafTint: 0xa09661 });
 }
 

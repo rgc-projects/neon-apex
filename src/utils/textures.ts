@@ -139,7 +139,7 @@ export function createCurbTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(128, 512);
   for (let y = 0; y < 512; y += 64) {
     const isRed = (y / 64) % 2 === 0;
-    ctx.fillStyle = isRed ? '#ed1736' : '#f1f5fc';
+    ctx.fillStyle = isRed ? '#ed1736' : '#dce2ec';
     ctx.fillRect(0, y, 128, 64);
     // Subtle rubber scuff marks
     ctx.fillStyle = 'rgba(10,12,16,0.18)';
@@ -650,6 +650,30 @@ export function createParticleGlowTexture(): THREE.CanvasTexture {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 64, 64);
 
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Soft wispy multi-lobe tire smoke cloud texture (eliminates hard white bokeh-ball appearance on sunlit tarmac) */
+export function createSoftSmokeTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(64, 64);
+  ctx.clearRect(0, 0, 64, 64);
+  const puffs = [
+    [32, 32, 30, 0.38],
+    [24, 28, 20, 0.26],
+    [40, 34, 21, 0.24],
+    [30, 40, 18, 0.22],
+    [36, 24, 17, 0.20],
+  ];
+  for (const [cx, cy, r, a] of puffs) {
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, `rgba(210,216,226,${a})`);
+    g.addColorStop(0.45, `rgba(195,202,214,${(a * 0.55).toFixed(3)})`);
+    g.addColorStop(1, 'rgba(185,192,205,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+  }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;

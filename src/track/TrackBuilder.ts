@@ -485,8 +485,8 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     const isNightCurb = !isDaytimeTrack(cfg.theme);
     const curbMat = new THREE.MeshStandardMaterial({
       map: curbTex,
-      roughness: isNightCurb ? 0.48 : 0.55,
-      metalness: 0.08,
+      roughness: isNightCurb ? 0.56 : 0.64,
+      metalness: 0.05,
       emissive: isNightCurb ? 0xffffff : 0x000000,
       emissiveMap: isNightCurb ? curbTex : null,
       emissiveIntensity: isNightCurb ? 0.075 : 0,
@@ -520,22 +520,28 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     map: concreteTex,
     color:
       cfg.theme === 'manx'
-        ? 0x8a8175
+        ? 0x7c766d
         : cfg.theme === 'nujiang'
-          ? 0x8e8072
+          ? 0x7f7366
           : cfg.theme === 'fjord'
-            ? 0x475569
-            : cfg.theme === 'akina'
-              ? 0xdbe2ea
-              : cfg.theme === 'dune'
-                ? 0xe8cc99
-                : cfg.theme === 'sakura'
-                  ? 0xe9e2ea
-                  : cfg.theme === 'coaster'
-                    ? 0x334155
-                    : 0xffffff,
-    roughness: cfg.theme === 'manx' || cfg.theme === 'nujiang' ? 0.92 : 0.82,
-    metalness: cfg.theme === 'manx' || cfg.theme === 'nujiang' ? 0.04 : 0.14,
+            ? 0x465263
+            : cfg.theme === 'akina' || cfg.theme === 'mountain'
+              ? 0x5b636e
+              : cfg.theme === 'island' || cfg.theme === 'bridge'
+                ? 0x6c6b70
+                : cfg.theme === 'city' || cfg.theme === 'tunnel'
+                  ? 0x646c78
+                  : cfg.theme === 'dune'
+                    ? 0xb59c78
+                    : cfg.theme === 'sakura'
+                      ? 0x9b969e
+                      : cfg.theme === 'canyon'
+                        ? 0x8c7262
+                        : cfg.theme === 'coaster'
+                          ? 0x323f52
+                          : 0x727882,
+    roughness: 0.90,
+    metalness: 0.04,
     side: THREE.DoubleSide,
   });
   attachChunkedLayer(wallGeo, wallMat, 12, 'track_wall');
@@ -543,8 +549,9 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   const railOffset = rural ? 0.82 : 0.04;
   yield;
   const rail = buildRoadsideRibbon(spline, true, railOffset);
+  // Weathered galvanized highway W-beam steel (eliminates glowing silver-white bar at dusk & midday glare)
   const steelMat = new THREE.MeshStandardMaterial({
-    color: 0xc4cbd2, roughness: 0.38, metalness: 0.68, vertexColors: true, side: THREE.DoubleSide,
+    color: 0x86909c, roughness: 0.52, metalness: 0.52, vertexColors: true, side: THREE.DoubleSide,
   });
   let railSpill: Uint8Array | null = null;
   if (lamps.spill) {
@@ -563,7 +570,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   applyRoadsideLighting(rail.geometry, steelMat, railSpill, lamps.style, !entry, railTunnel, railTunnelOcc);
   attachChunkedLayer(rail.geometry, steelMat, rail.indicesPerSeg, 'track_steel');
   yield;
-  const postMat = new THREE.MeshStandardMaterial({ color: 0x939faa, roughness: 0.46, metalness: 0.64 });
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x737e8a, roughness: 0.54, metalness: 0.54 });
   disposables.push(postMat, addRailPosts(spline, group, railOffset, postMat));
 
   // Subtle architectural LED reflector strip along barrier crown (urban & coaster spectacle only)
@@ -1459,8 +1466,8 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
       map: dtTex,
       emissive: 0xffffff,
       emissiveMap: dtTex,
-      emissiveIntensity: 0.25,
-      roughness: 0.35,
+      emissiveIntensity: isDaytimeTrack(cfg.theme) ? 0.0 : 0.06,
+      roughness: 0.68,
     });
     distMats[m] = dtMat;
     disposables.push(dtTex, dtMat);

@@ -35,8 +35,8 @@ function* forest(land: TwilightSurface, ...[spline, group, resources, rand, , lo
   }
   void kits.mount('shrub_04', shrubs, land.aerial, 'detail', 0xffffff, undefined, { leafTint: 0x648846 });
   void kits.mount('boulder_01', rocks, land.aerial, 'near', 0x949ca4);
-  if (!island) void kits.mount('mountainside', akina ? cliffs.slice(36) : cliffs, land.aerial, 'mid', 0x858795);
-  if (island || akina) void kits.mount('coastal_cliff_01', akina ? cliffs.slice(0, 36) : cliffs, land.aerial, 'mid', 0x92979e);
+  // Use solid mountainside peaks across all terrestrial slopes (avoids coastal_cliff_01 thin overhang claw artifacts)
+  void kits.mount('mountainside', cliffs, land.aerial, 'mid', island ? 0x8e939a : 0x858795);
 }
 
 export function* buildSuperAkinaWorld(...args: [...WorldArgs, WaterMaterial]) {
@@ -83,12 +83,13 @@ export function* buildRealisticSuspensionBridge(...args: [...WorldArgs, THREE.Pl
   yield;
   // Marine formations extend through the waterline. Reject the whole
   // rotated footprint against the highway and harbor before mounting.
-  const names = ['mountainside', 'coastal_cliff_01', 'boulder_01'] as const;
+  const names = ['mountainside', 'boulder_01'] as const;
   const stacks = new Map<typeof names[number], THREE.Matrix4[]>();
   for (const name of names) {
     const matrices: THREE.Matrix4[] = [];
-    const size = name === 'mountainside' ? 210 : name === 'coastal_cliff_01' ? 122 : 62;
-    for (let i = 0; i < 900 && matrices.length < 8; i++) {
+    const size = name === 'mountainside' ? 190 : 62;
+    const cap = name === 'mountainside' ? 16 : 8;
+    for (let i = 0; i < 1800 && matrices.length < cap; i++) {
       const f = spline.samples[Math.floor(rand() * spline.sampleCount)];
       const dist = (260 + rand() * 350) * (rand() < 0.5 ? -1 : 1);
       const x = f.pos.x + dist * f.flatRight.x, z = f.pos.z + dist * f.flatRight.z;
@@ -119,7 +120,8 @@ export function* buildRealisticSuspensionBridge(...args: [...WorldArgs, THREE.Pl
   const lava = new THREE.MeshStandardMaterial({ map, normalMap, color: 0x888e9b, roughness: 0.81 });
   applyAerialPerspective(lava, aerial);
   resources.push(shelf, lava, map, normalMap);
-  const bases = new THREE.InstancedMesh(shelf, lava, names.length * 8);
+  const totalStacks = [...stacks.values()].reduce((sum, list) => sum + list.length, 0);
+  const bases = new THREE.InstancedMesh(shelf, lava, totalStacks);
   bases.name = 'bay_shelves';
   let index = 0;
   for (const matrices of stacks.values()) for (const m of matrices) bases.setMatrixAt(index++, m);

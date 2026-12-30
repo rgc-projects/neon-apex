@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { CarModel } from '../vehicle/CarModel';
 import { isMobileDevice } from '../settings/SettingsManager';
-import { createParticleGlowTexture } from '../utils/textures';
+import { createParticleGlowTexture, createSoftSmokeTexture } from '../utils/textures';
 
 interface Particle {
   x: number;
@@ -341,6 +341,7 @@ class NitroRibbonTrail {
 export class ParticleSystem {
   public readonly group = new THREE.Group();
   private readonly glowTex: THREE.CanvasTexture;
+  private readonly smokeTex: THREE.CanvasTexture;
   private readonly sparks: PooledPointsLayer;
   private readonly smoke: PooledPointsLayer;
   private readonly trailLeft: NitroRibbonTrail;
@@ -363,16 +364,17 @@ export class ParticleSystem {
   constructor() {
     this.isMobile = isMobileDevice();
     this.glowTex = createParticleGlowTexture();
+    this.smokeTex = createSoftSmokeTexture();
 
     // Mobile-tuned pool caps & compact smoke footprints cut TBDR alpha overdraw by ~75%
-    // while keeping crisp, punchy sparks and clean tire smoke trails!
+    // while keeping crisp, punchy sparks and wispy translucent tire smoke trails!
     const sparkPool = this.isMobile ? 420 : 1000;
     const smokePool = this.isMobile ? 44 : 180;
-    const smokeSize = this.isMobile ? 0.92 : 1.24;
-    const smokeOpacity = this.isMobile ? 0.25 : 0.21;
+    const smokeSize = this.isMobile ? 1.15 : 1.55;
+    const smokeOpacity = this.isMobile ? 0.19 : 0.15;
 
     this.sparks = new PooledPointsLayer(sparkPool, 0.14, this.glowTex, true, 0.94, 0.04);
-    this.smoke = new PooledPointsLayer(smokePool, smokeSize, this.glowTex, false, smokeOpacity, 0.045);
+    this.smoke = new PooledPointsLayer(smokePool, smokeSize, this.smokeTex, false, smokeOpacity, 0.045);
     this.trailLeft = new NitroRibbonTrail(this.isMobile ? 11 : 15);
     this.trailRight = new NitroRibbonTrail(this.isMobile ? 11 : 15);
 
@@ -583,5 +585,6 @@ export class ParticleSystem {
     this.trailLeft.dispose();
     this.trailRight.dispose();
     this.glowTex.dispose();
+    this.smokeTex.dispose();
   }
 }

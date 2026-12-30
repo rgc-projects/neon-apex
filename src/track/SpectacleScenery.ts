@@ -180,10 +180,10 @@ export function* buildAuroraFjordWorld(spline: TrackSpline, group: THREE.Group, 
 
   // The decoded scans have normalized bounds [-.5,.5] x [0,1] x [-.5,.5].
   // Check the oriented footprint before reserving its circumscribed circle.
-  for (const name of ['mountainside', 'coastal_cliff_01', 'boulder_01'] as const) {
-    const small = name === 'boulder_01', target = small ? 125 : 44;
+  for (const name of ['mountainside', 'boulder_01'] as const) {
+    const small = name === 'boulder_01', target = small ? 125 : 72;
     const matrices: THREE.Matrix4[] = [];
-    for (let i = 0; i < 12000 && matrices.length < target; i++) {
+    for (let i = 0; i < 16000 && matrices.length < target; i++) {
       const f = spline.samples[Math.floor(rand() * spline.sampleCount)];
       const d = (38 + rand() * (small ? 126 : 260)) * (rand() < 0.5 ? 1 : -1);
       const x = f.pos.x + f.flatRight.x * d, z = f.pos.z + f.flatRight.z * d;
@@ -192,7 +192,7 @@ export function* buildAuroraFjordWorld(spline: TrackSpline, group: THREE.Group, 
       if (!clear(x, z, radius)) continue;
       const y = sample(x, z)!.y, angle = rand() * Math.PI * 2;
       const c = Math.cos(angle), s = Math.sin(angle);
-      const h = w * (name === 'mountainside' ? 1.02 : 0.68);
+      const h = w * (small ? 0.68 : 0.88);
       let supported = true;
       for (const a of [-w / 2, 0, w / 2]) for (const b of [-depth / 2, 0, depth / 2]) {
         const hit = sample(x + a * c + b * s, z - a * s + b * c)!;

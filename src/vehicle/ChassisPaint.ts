@@ -182,8 +182,21 @@ material.roughness = min(1.0, sqrt(roughnessFactor * roughnessFactor + variance)
 
 function filterSpecular(fragment: string): string {
   return fragment.replace('#include <lights_physical_fragment>', filteredPaint)
-    // Specular peaks on aligned flat mirrors can still exceed the FP16 scene buffer.
-    .replace('#include <opaque_fragment>', 'outgoingLight = min(outgoingLight, vec3(65000.0));\n#include <opaque_fragment>');
+    // Hue-preserving highlight shoulder (>0.78 Y) prevents pearl-white & silver paint from clipping to
+    // chalky flat white under midday sun or dusk rim while leaving dark/saturated paints 100% untouched.
+    .replace(
+      '#include <opaque_fragment>',
+      `{
+        float paintY = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+        if (paintY > 0.78) {
+          float over = paintY - 0.78;
+          float softY = 0.78 + over / (1.0 + over * 1.18);
+          outgoingLight *= softY / paintY;
+        }
+      }
+      outgoingLight = min(outgoingLight, vec3(65000.0));
+      #include <opaque_fragment>`
+    );
 }
 
 export class ChassisPaint {

@@ -201,9 +201,13 @@ export function buildVehicleLightingFragmentChunk(isGlass: boolean): string {
   }
 
   ${isGlass ? '' : `reflectedLight.directDiffuse += limitLuminance(vCarDiffWrap, ${diffKnee}, ${diffMax});
-  // 3. AAA Racing Hero-Car Night/Dusk Readability Fill (decoupled from dark night HDRI horizon; 0 in showroom/daylight)
+  // 3. AAA Racing Hero-Car Night/Dusk Readability Fill (dark-paint adaptive so dark red/black cars pop
+  // while pearl-white / bright-silver paint never glows or blows out; 0 in showroom/daylight)
   float heroW = uCarHeroFill.w;
   if (heroW > 0.002) {
+    float paintAl = max(luma709(material.diffuseColor), luma709(material.specularColor) * 0.72);
+    float darkAdapt = mix(1.0, 0.16, smoothstep(0.18, 0.62, paintAl));
+    float effW = heroW * darkAdapt;
     vec3 heroTint = uCarHeroFill.rgb;
     // Camera-anchored upper-rear-right key restores rich pigment & metallic specular on vertical rear bumpers
     vec3 Lh = normalize(vec3(0.28, 0.68, 0.68));
@@ -211,13 +215,13 @@ export function buildVehicleLightingFragmentChunk(isGlass: boolean): string {
     float wrapH = saturate((dot(carN, Lh) + 0.35) / 1.35);
     float upWrap = 0.55 + 0.45 * clamp(carN.y * 0.5 + 0.5, 0.0, 1.0);
     // Warm-neutral diffuse pigment lift + subtle metallic base-coat IBL floor (prevents 0.84-metalness crimson turning dark brown)
-    vec3 heroDiff = material.diffuseColor * heroTint * (0.22 * wrapH + 0.075 * upWrap) * heroW;
+    vec3 heroDiff = material.diffuseColor * heroTint * (0.22 * wrapH + 0.075 * upWrap) * effW;
     PhysicalMaterial heroBase = material;
     heroBase.roughness = clamp(max(material.roughness * 1.45, 0.28), 0.28, 0.68);
     vec3 heroSpec = heroTint * (
       BRDF_GGX(Lh, carV, carN, heroBase) * (0.38 * ndh + 0.14 * wrapH)
       + material.specularColor * (0.095 * upWrap * (0.45 + 0.55 * saturate(dot(carN, carV))))
-    ) * heroW;
+    ) * effW;
     // Crisp upper-left-rear contour clearcoat rim separates car silhouette cleanly from dark night sky
     #ifdef USE_CLEARCOAT
       vec3 Lr = normalize(vec3(-0.56, 0.62, 0.55));
@@ -226,10 +230,10 @@ export function buildVehicleLightingFragmentChunk(isGlass: boolean): string {
       heroCoat.specularColor = vec3(0.045);
       heroCoat.specularF90 = 1.0;
       heroSpec += heroTint * BRDF_GGX(Lr, carV, clearcoatNormal, heroCoat)
-        * saturate(dot(clearcoatNormal, Lr)) * material.clearcoat * (0.42 * heroW);
+        * saturate(dot(clearcoatNormal, Lr)) * material.clearcoat * (0.42 * effW);
     #endif
-    reflectedLight.indirectDiffuse += limitLuminance(heroDiff, 0.14, 0.24);
-    reflectedLight.indirectSpecular += limitLuminance(heroSpec, 0.28, 0.48);
+    reflectedLight.indirectDiffuse += limitLuminance(heroDiff, 0.13, 0.22);
+    reflectedLight.indirectSpecular += limitLuminance(heroSpec, 0.26, 0.44);
   }`}
 }
 `;
@@ -274,7 +278,7 @@ export class VehicleLightingController {
     if (this.regime === 'DAYLIGHT') {
       this.heroFillStrength = 0;
     } else if (this.regime === 'GOLDEN_DUSK') {
-      this.heroFillStrength = 0.46;
+      this.heroFillStrength = 0.34;
       this.heroFillTint.setRGB(1.0, 0.92, 0.84);
     } else if (this.regime === 'URBAN_NIGHT_AND_TUNNEL') {
       this.heroFillStrength = 0.88;

@@ -738,7 +738,7 @@ function auditDaytime(spline: TrackSpline, world: THREE.Group, mounts: Mount[]) 
   for (const [key, n] of Object.entries(required)) assert.equal(counts[key], n, key);
   assert.ok(counts['boulder_01/near'] > 0);
   if (theme === 'dune') assert.ok(counts.palms > 20 && counts.obelisks > 0 && counts['boulder_01/mid'] > 0);
-  if (theme === 'canyon') assert.ok(counts.cacti > 0 && counts['mountainside/mid'] && counts['coastal_cliff_01/mid']);
+  if (theme === 'canyon') assert.ok(counts.cacti > 0 && counts['mountainside/mid'] > 0);
   if (theme === 'sakura') assert.equal(mounts.filter(m => m.name === 'island_tree_01' && m.tier === 'near').length, 2);
   if (theme !== 'dune') assert.ok(counts['shrub_04/detail'] > 0);
   assert.deepEqual(errors, { floating: 0, buried: 0, road: 0, submerged: 0 });
@@ -955,9 +955,8 @@ function auditTwilight(spline: TrackSpline, world: THREE.Group, mounts: Mount[],
     assert.equal(counts.cedars, theme === 'akina' ? 1650 : theme === 'island' ? 660 : 520);
     assert.equal(counts.pass_torii, theme === 'akina' ? 9 : 4);
     assert.equal(counts.nemaki, counts.pass_torii * 2);
-    assert.ok(counts.shrub_04 && counts.boulder_01);
-    if (theme !== 'mountain') assert.ok(counts.island_tree_01 && counts.coastal_cliff_01);
-    if (theme !== 'island') assert.ok(counts.mountainside);
+    assert.ok(counts.shrub_04 && counts.boulder_01 && counts.mountainside);
+    if (theme !== 'mountain') assert.ok(counts.island_tree_01);
   }
   if (theme === 'akina') {
     assert.equal(counts.ikaho_inns, 160);
@@ -971,7 +970,7 @@ function auditTwilight(spline: TrackSpline, world: THREE.Group, mounts: Mount[],
     assert.equal(counts.pier_caisson, 4);
     assert.equal(counts.steel_stays, 64);
     assert.equal(counts.harbor_glass, bay ? 110 : 145);
-    if (bay) assert.ok(counts.mountainside && counts.coastal_cliff_01 && counts.boulder_01);
+    if (bay) assert.ok(counts.mountainside && counts.boulder_01);
     else assert.equal(counts.headland_lighthouse, 1);
   }
 }
@@ -1329,16 +1328,15 @@ for (const theme of ['nujiang', 'manx', 'canyon', 'dune', 'sakura'] as const) {
       assert.ok(Math.abs(Math.max(...terrain)) < 0.001);
       assert.ok(Math.min(...terrain) > terrace.position.y - terrace.scale.y * 2.8);
     }
-    const rocks = { mountainside: instances.mountainside, coastal: instances.coastal_cliff_01, boulders: instances.boulder_01 };
-    console.log('[Nujiang]', direction, 'mountainsides', rocks.mountainside.length, 'coastal cliffs', rocks.coastal.length);
-    assert.ok(rocks.mountainside.length > 0 && rocks.coastal.length > 0);
-    assert.equal(rocks.mountainside.length + rocks.coastal.length, 96);
+    const rocks = { mountainside: instances.mountainside, boulders: instances.boulder_01 };
+    console.log('[Nujiang]', direction, 'mountainsides', rocks.mountainside.length);
+    assert.equal(rocks.mountainside.length, 96);
     assert.ok(rocks.boulders.length >= 16 && rocks.boulders.length <= 24);
     const footprint = new THREE.Box3(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 1, 0.5));
     const p = new THREE.Vector3(), q = new THREE.Vector3();
     const tri = new THREE.Triangle();
     let maxFootGap = -Infinity;
-    const placements = [...rocks.coastal, ...rocks.mountainside, ...rocks.boulders];
+    const placements = [...rocks.mountainside, ...rocks.boulders];
     for (const matrix of placements) {
       const inv = matrix.clone().invert();
       const center = p.setFromMatrixPosition(matrix);
