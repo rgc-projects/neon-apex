@@ -2,6 +2,7 @@ import { buildAuroraFjordWorld, buildCoasterHarbor } from './SpectacleScenery';
 import { installNightSky } from '../render/world/NightSky';
 import { buildUrbanScenery } from './UrbanScenery';
 import { buildUrbanTunnel } from './UrbanTunnel';
+import { buildContinuousConcreteTunnel } from '../render/lighting/TunnelLighting';
 import { buildSuperAkinaWorld, buildRealisticMountainPass, buildGrandIslandWorld, buildRealisticSuspensionBridge } from './TwilightScenery';
 import { kasagi } from './TwilightLandmarks';
 export { buildSuperAkinaWorld, buildRealisticMountainPass, buildGrandIslandWorld, buildRealisticSuspensionBridge };
@@ -204,10 +205,10 @@ export function* buildScenerySteps(spline: TrackSpline, msaa = false, preset = s
   group.add(groundPlane);
   disposables.push(groundGeo, groundMat);
 
-  // 3. Concrete Highway Arch Tunnel Vaults (for tunnel zones!)
+  // 3. Concrete Highway Arch Tunnel Vaults (unified continuous CIE 88 lighting across all 11 zones!)
   if (cfg.tunnelZones.length > 0) {
     if (cfg.theme === 'city' || cfg.theme === 'tunnel') buildUrbanTunnel(spline, group, disposables);
-    else buildRealisticConcreteTunnel(spline, group, disposables);
+    else buildContinuousConcreteTunnel(spline, group, disposables);
   }
 
   // 4. Concrete viaduct piers and bank-aligned crossbeams.
@@ -464,109 +465,6 @@ function optimizeOffTrackSceneryForMobile(
       }
     }
   });
-}
-
-/** Realistic arched concrete expressway tunnel vault + recessed linear industrial LED ceiling luminaires */
-function buildRealisticConcreteTunnel(
-  spline: TrackSpline,
-  group: THREE.Group,
-  disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[]
-): void {
-  const ribFrames: number[] = [];
-  const step = 4; // tight spacing for continuous vaulted tunnel feel
-  for (let i = 0; i < spline.sampleCount; i += step) {
-    if (spline.isInTunnel(i / spline.sampleCount)) {
-      ribFrames.push(i);
-    }
-  }
-  if (ribFrames.length === 0) return;
-
-  const radius = spline.halfWidth + 2.4;
-  const outerR = radius + 1.8;
-  const shape = new THREE.Shape();
-  const segs = 22;
-
-  for (let s = 0; s <= segs; s++) {
-    const a = -0.05 + (s / segs) * (Math.PI + 0.1);
-    const x = Math.cos(a) * outerR;
-    const y = Math.sin(a) * (outerR * 0.72);
-    if (s === 0) shape.moveTo(x, y);
-    else shape.lineTo(x, y);
-  }
-  for (let s = segs; s >= 0; s--) {
-    const a = -0.05 + (s / segs) * (Math.PI + 0.1);
-    shape.lineTo(Math.cos(a) * radius, Math.sin(a) * (radius * 0.72));
-  }
-  shape.closePath();
-
-  const segDepth = (spline.totalLength / spline.sampleCount) * step * 1.08;
-  const archGeo = new THREE.ExtrudeGeometry(shape, { depth: segDepth, bevelEnabled: false });
-  archGeo.translate(0, 0, -segDepth * 0.5);
-
-  const concreteTex = createConcreteTexture();
-  const archMat = new THREE.MeshStandardMaterial({
-    map: concreteTex,
-    color: 0x3f4754,
-    roughness: 0.76,
-    metalness: 0.12,
-  });
-
-  // Twin industrial overhead white-amber LED roof fixture tubes inside tunnel ceiling
-  const fixtureGeo = new THREE.BoxGeometry(0.45, 0.2, segDepth * 0.62);
-  const fixtureMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(0xfff1d6).multiplyScalar(1.45),
-    toneMapped: false,
-  });
-
-  // Tunnel cylindrical jet ventilation fan housings every 6th segment
-  const fanHousingGeo = new THREE.CylinderGeometry(0.95, 0.95, 2.8, 12);
-  fanHousingGeo.rotateX(Math.PI / 2);
-  const fanMat = new THREE.MeshStandardMaterial({
-    color: 0x334155,
-    metalness: 0.75,
-    roughness: 0.35,
-  });
-
-  const archInst = new THREE.InstancedMesh(archGeo, archMat, ribFrames.length);
-  const fixL = new THREE.InstancedMesh(fixtureGeo, fixtureMat, ribFrames.length);
-  const fixR = new THREE.InstancedMesh(fixtureGeo, fixtureMat, ribFrames.length);
-  const fanInst = new THREE.InstancedMesh(fanHousingGeo, fanMat, Math.ceil(ribFrames.length / 5) + 1);
-
-  const dummy = new THREE.Object3D();
-  const basisMat = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  let fanIdx = 0;
-
-  ribFrames.forEach((sampleIdx, idx) => {
-    const f = spline.samples[sampleIdx];
-    basisMat.makeBasis(f.right, f.up, f.tangent.clone().negate());
-    q.setFromRotationMatrix(basisMat);
-
-    dummy.position.copy(f.pos);
-    dummy.quaternion.copy(q);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    archInst.setMatrixAt(idx, dummy.matrix);
-
-    const ceilH = radius * 0.66;
-    dummy.position.copy(f.pos).addScaledVector(f.right, -5.5).addScaledVector(f.up, ceilH);
-    dummy.updateMatrix();
-    fixL.setMatrixAt(idx, dummy.matrix);
-
-    dummy.position.copy(f.pos).addScaledVector(f.right, 5.5).addScaledVector(f.up, ceilH);
-    dummy.updateMatrix();
-    fixR.setMatrixAt(idx, dummy.matrix);
-
-    if (idx % 5 === 2 && fanIdx < fanInst.count) {
-      dummy.position.copy(f.pos).addScaledVector(f.up, ceilH - 0.6);
-      dummy.updateMatrix();
-      fanInst.setMatrixAt(fanIdx++, dummy.matrix);
-    }
-  });
-  fanInst.count = fanIdx;
-
-  group.add(archInst, fixL, fixR, fanInst);
-  disposables.push(archGeo, concreteTex, archMat, fixtureGeo, fixtureMat, fanHousingGeo, fanMat);
 }
 
 /**

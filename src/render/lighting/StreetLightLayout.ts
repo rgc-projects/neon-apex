@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { TrackSpline } from '../../track/TrackSpline';
 import type { TrackTheme } from '../../types';
+import { buildTunnelRoadAttribute, getTunnelZonesInMeters, TUNNEL_RAIL_OFFSET } from './TunnelLighting';
 import { isDaytimeTrack } from './WorldLighting';
 
 export function getStreetLightStyle(theme: TrackTheme) {
@@ -26,16 +27,11 @@ interface Station {
   right: THREE.Vector3;
 }
 
-export const TUNNEL_LENS_OFFSET = 5.5;
+export const TUNNEL_LENS_OFFSET = TUNNEL_RAIL_OFFSET;
 
-/** Align identical half-pitch end bays to each portal, also in reverse. */
+/** Return CIE 88 tunnel zone spans in meters along the active route direction for every tunnel circuit. */
 export function tunnelLightRuns(spline: TrackSpline) {
-  if (spline.config.theme !== 'city' && spline.config.theme !== 'tunnel') return [];
-  return spline.config.tunnelZones.map(({ tStart, tEnd }) => {
-    const start = tStart * spline.totalLength, end = tEnd * spline.totalLength;
-    const count = Math.max(1, Math.round((end - start) / 12));
-    return { start, end, count, pitch: (end - start) / count };
-  });
+  return getTunnelZonesInMeters(spline);
 }
 
 export function buildStreetLightLayout(spline: TrackSpline) {
@@ -97,22 +93,9 @@ export function buildStreetLightLayout(spline: TrackSpline) {
     road.copyWithin(n * 16, 0, 16);
     spill[n] = spill[0];
   }
-  // Continuous fixture coordinates avoid interpolation across a wrapped phase.
-  // The apron picks up light from the first and last bay just outside the vault.
-  const runs = tunnelLightRuns(spline);
-  const tunnel = runs.length ? new Float32Array((n + 1) * 4) : undefined;
-  if (tunnel) {
-    const step = spline.totalLength / n;
-    for (const { start, end, pitch } of runs) {
-      for (let i = Math.max(0, Math.floor((start - 9) / step)); i <= Math.min(n, Math.ceil((end + 9) / step)); i++) {
-        const s = i * step;
-        const fade = THREE.MathUtils.smoothstep(Math.min(s - start, end - s), -8, 12);
-        const phase = (s - start) / pitch;
-        tunnel[4 * i] = tunnel[4 * i + 2] = phase;
-        tunnel[4 * i + 1] = tunnel[4 * i + 3] = fade;
-      }
-    }
-  }
+  // Continuous CIE 88 tunnel envelope (illuminationScale, presence) for all tunnel circuits.
+  // Eliminates longitudinal fixture phase and 2.5-15 Hz high-speed strobe across every tunnel.
+  const tunnel = buildTunnelRoadAttribute(spline);
   return { style, stations, road, spill, tunnel };
 }
 

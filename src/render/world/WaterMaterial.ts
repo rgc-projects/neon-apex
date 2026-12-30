@@ -2,6 +2,8 @@ import { nightSky } from './NightSky';
 import * as THREE from 'three';
 import { createSeededRandom } from '../../utils/math';
 import type { TrackTheme } from '../../types';
+import { resolveTrackPhotometry } from '../lighting/PhotometryResolver';
+import { PHOTOMETRY_GLSL } from '../lighting/PhotometryShader';
 import { getTrackLighting, urbanSkyGrade } from '../lighting/WorldLighting';
 
 const palette: Partial<Record<TrackTheme, [number, number]>> = {
@@ -56,6 +58,7 @@ export function createWaveNormal(): THREE.DataTexture {
 export class WaterMaterial extends THREE.ShaderMaterial {
   constructor(theme: TrackTheme, normal: THREE.Texture, sky: THREE.Texture) {
     const light = getTrackLighting(theme);
+    const reflLimit = resolveTrackPhotometry(theme).waterReflectionLimit;
     const [deep, reflection] = palette[theme] ?? palette.city!;
     super({
       defines: theme === 'bridge' || theme === 'island' ? { REFLECT_SKY: 1, BAY: 1 }
@@ -71,6 +74,7 @@ export class WaterMaterial extends THREE.ShaderMaterial {
         skyColor: { value: new THREE.Color(reflection) },
         sunDir: { value: light.sunDir },
         sunColor: { value: new THREE.Color(light.sunColor).multiplyScalar(light.sunIntensity) },
+        reflLimit: { value: new THREE.Vector2(reflLimit.knee, reflLimit.ceiling) },
         time: { value: 0 },
         flow: { value: theme === 'nujiang' ? 1.85 : theme === 'akina' ? 0.48 : 1 },
       },
@@ -81,6 +85,7 @@ export class WaterMaterial extends THREE.ShaderMaterial {
           gl_Position = projectionMatrix * viewMatrix * vec4(waterPos, 1.0);
         }`,
       fragmentShader: `
+        ${PHOTOMETRY_GLSL}
         #if defined(ARCTIC) || defined(STAR_PORT)
           ${nightSky}
         #elif defined(MARINA)
@@ -89,6 +94,7 @@ export class WaterMaterial extends THREE.ShaderMaterial {
         uniform sampler2D waves, skyMap;
         uniform mat3 skyTransform;
         uniform vec3 deepColor, skyColor, sunDir, sunColor;
+        uniform vec2 reflLimit;
         uniform float time, flow;
         varying vec3 waterPos;
         void main() {
@@ -128,6 +134,7 @@ export class WaterMaterial extends THREE.ShaderMaterial {
               mist = urbanSky(mist, skyUv.y);
               reflectedSky = urbanSky(reflectedSky, reflectedUv.y);
             #endif
+            reflectedSky = limitLuminance(reflectedSky, reflLimit.x, reflLimit.y);
             water = mix(water, reflectedSky, 0.13 + 0.56 * fresnel);
           #endif
           float haze = max(smoothstep(340.0, 1650.0, dist), 1.0 - smoothstep(0.0, 0.045, V.y));
@@ -163,7 +170,7 @@ export class WaterMaterial extends THREE.ShaderMaterial {
     this.userData.preserveShader = true;
   }
 
-  customProgramCacheKey(): string { return 'water_v1'; }
+  customProgramCacheKey(): string { return 'water_v2'; }
 
   setSky(sky: THREE.Texture): void {
     this.uniforms.skyMap.value = sky;

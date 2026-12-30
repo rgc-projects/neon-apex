@@ -401,29 +401,30 @@ function auditUrban(spline: TrackSpline) {
   }
   const vault = world.group.getObjectByName('urban_vault') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   assert.equal(vault.material.map!.wrapT, THREE.MirroredRepeatWrapping);
+  assert.equal(world.group.getObjectByName('tunnel_lenses'), undefined);
+  assert.equal(world.group.getObjectByName('tunnel_halos'), undefined);
+  const rails = world.group.getObjectByName('tunnel_led_rails') as THREE.Mesh;
+  assert.ok(rails && rails.geometry.getAttribute('position').count > 0);
   const ray = new THREE.Raycaster();
-  const strips = get('tunnel_lenses');
-  assert.deepEqual(strips.instanceMatrix.array, get('tunnel_halos').instanceMatrix.array);
-  let lens = 0;
-  for (const { start, pitch, count } of tunnelLightRuns(spline)) {
-    for (let i = 0; i < count; i++) {
-      const f = spline.getFrameAtDistance(start + (i + 0.5) * pitch);
-      if (i % 5 === 0) {
-        for (const d of [0, spline.halfWidth, -spline.halfWidth]) {
-          ray.set(p.copy(f.pos).addScaledVector(f.right, d), f.up);
-          const hit = ray.intersectObject(vault, false)[0];
-          assert.ok(hit && hit.distance > (d === 0 ? 10 : 4), 'road to tunnel lining clearance');
-        }
+  let railCheckCount = 0;
+  for (const { start, end } of tunnelLightRuns(spline)) {
+    const samples = Math.max(4, Math.floor((end - start) / 40));
+    for (let i = 1; i < samples; i++) {
+      const f = spline.getFrameAtDistance(start + ((end - start) * i) / samples);
+      for (const d of [0, spline.halfWidth, -spline.halfWidth]) {
+        ray.set(p.copy(f.pos).addScaledVector(f.right, d), f.up);
+        const hit = ray.intersectObject(vault, false)[0];
+        assert.ok(hit && hit.distance > (d === 0 ? 10 : 4), 'road to tunnel lining clearance');
       }
       for (const sign of [-1, 1]) {
-        strips.getMatrixAt(lens++, matrix);
-        p.setFromMatrixPosition(matrix).sub(f.pos);
-        assert.ok(Math.abs(p.dot(f.tangent)) < 0.01 && p.dot(f.up) > 9);
-        assert.ok(Math.abs(p.dot(f.right) - sign * TUNNEL_LENS_OFFSET) < 0.002);
+        ray.set(p.copy(f.pos).addScaledVector(f.right, sign * TUNNEL_LENS_OFFSET), f.up);
+        const railHit = ray.intersectObject(rails, false)[0];
+        assert.ok(railHit && railHit.distance > 9, 'continuous LED rail clearance & presence');
+        railCheckCount++;
       }
     }
   }
-  assert.equal(lens, strips.count);
+  assert.ok(railCheckCount > 0);
   const pending = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture | THREE.InstancedMesh>();
   world.group.traverse(obj => {
     assert.ok(!(obj instanceof THREE.PointLight));
@@ -440,7 +441,7 @@ function auditUrban(spline: TrackSpline) {
   }
   world.dispose();
   assert.equal(pending.size, 0);
-  console.log('[Urban raycast]', cfg.id, cfg.isReverseVariant ? 'reverse' : 'forward', buildings.length, 'sites,', piers, 'piers,', lens, 'lenses');
+  console.log('[Urban raycast]', cfg.id, cfg.isReverseVariant ? 'reverse' : 'forward', buildings.length, 'sites,', piers, 'piers,', railCheckCount, 'rail checks');
   return [ground, ...batch].map(mesh => mesh.instanceMatrix.array);
 }
 
@@ -1105,7 +1106,9 @@ loader.dispose();
 for (const cfg of TRACK_CONFIGS) {
   const road = createRoadSurfaceMaterial(cfg);
   const shader = {
-    uniforms: {}, fragmentShader: '#include <common>\n#include <map_fragment>\n#include <roughnessmap_fragment>',
+    uniforms: {},
+    vertexShader: '#include <begin_vertex>',
+    fragmentShader: '#include <common>\n#include <map_fragment>\n#include <roughnessmap_fragment>\n#include <lights_fragment_end>',
   };
   road.onBeforeCompile(shader as Parameters<typeof road.onBeforeCompile>[0], {} as THREE.WebGLRenderer);
   assert.ok(!('uLampColor' in shader.uniforms));
@@ -1131,7 +1134,7 @@ for (const cfg of TRACK_CONFIGS) {
     assert.equal(normal.generateMipmaps, true);
     const water = new WaterMaterial(cfg.theme, normal, sky);
     assert.ok(water.userData.preserveShader);
-    assert.equal(water.customProgramCacheKey(), 'water_v1');
+    assert.equal(water.customProgramCacheKey(), 'water_v2');
     water.update(12);
     assert.equal(water.uniforms.time.value, 12);
     water.dispose();

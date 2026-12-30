@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import type { TrackTheme } from '../../types';
+import { resolveTrackPhotometry } from '../lighting/PhotometryResolver';
+import { PHOTOMETRY_GLSL } from '../lighting/PhotometryShader';
 import { applyAerialPerspective, type AerialPerspectiveConfig } from '../world/AerialPerspective';
 
 export interface WindowPalette {
@@ -54,7 +57,9 @@ const vertex = `
 `;
 
 const functions = `
+  ${PHOTOMETRY_GLSL}
   uniform vec3 uWarm, uCool;
+  uniform vec2 uInteriorLimit;
   float cityHash(vec2 cell) {
     vec3 p = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973));
     p += dot(p, p.yzx + 33.33);
@@ -236,17 +241,25 @@ const facade = `
       metalnessFactor *= glazing;
       glow *= 2.45;
     #endif
-    totalEmissiveRadiance += glow * wall * (0.58 + 0.45 * lobby) * (1.0 - 0.87 * fresnel);
+    vec3 interiorGlow = glow * wall * (0.58 + 0.45 * lobby) * (1.0 - 0.87 * fresnel);
+    totalEmissiveRadiance += limitLuminance(interiorGlow, uInteriorLimit.x, uInteriorLimit.y);
   }
 `;
 
 export class CurtainWallMaterial extends THREE.MeshStandardMaterial {
-  constructor(aerial: AerialPerspectiveConfig, palette: WindowPalette, entryMobile: boolean) {
+  constructor(
+    aerial: AerialPerspectiveConfig,
+    palette: WindowPalette,
+    entryMobile: boolean,
+    theme: TrackTheme = 'city'
+  ) {
     super({ color: palette.glass, roughness: 0.55, metalness: 0.34, precision: 'highp' });
+    const limit = resolveTrackPhotometry(theme).interiorLimit;
     if (entryMobile) this.defines.CITY_ENTRY = 1;
     this.onBeforeCompile = shader => {
       shader.uniforms.uWarm = { value: new THREE.Color(palette.warm) };
       shader.uniforms.uCool = { value: new THREE.Color(palette.cool) };
+      shader.uniforms.uInteriorLimit = { value: new THREE.Vector2(limit.knee, limit.ceiling) };
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
           attribute highp vec3 aBldgDim;
@@ -258,6 +271,6 @@ export class CurtainWallMaterial extends THREE.MeshStandardMaterial {
         .replace('#include <common>', '#include <common>\n' + varyings + functions)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + facade);
     };
-    applyAerialPerspective(this, aerial, undefined, entryMobile ? 'city_wall_entry_v1' : 'city_wall_v1');
+    applyAerialPerspective(this, aerial, undefined, entryMobile ? 'city_wall_entry_v2' : 'city_wall_v2');
   }
 }

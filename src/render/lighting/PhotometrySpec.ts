@@ -1,0 +1,272 @@
+export type LightingRegime =
+  | 'DAYLIGHT'
+  | 'GOLDEN_DUSK'
+  | 'MOONLIT_NIGHT'
+  | 'URBAN_NIGHT_AND_TUNNEL';
+
+export type ShowroomVariant = 'bay' | 'dark' | 'light';
+
+export interface BloomRegimeSpec {
+  readonly threshold: number;
+  readonly softThreshold: number;
+  readonly knee: number;
+  readonly strength: number;
+  readonly softStrength: number;
+  readonly radius: number;
+  readonly softRadius: number;
+}
+
+export interface PhotometryRegimeBudget {
+  readonly regime: LightingRegime;
+  readonly skyZenithY: readonly [number, number];
+  readonly skyHorizonY: readonly [number, number];
+  readonly pollutionDomeMaxY: number;
+  readonly waterReflectionP95MaxY: number;
+  readonly asphaltAlbedoY: readonly [number, number];
+  readonly lampDiffuseMaxDeltaY: number;
+  readonly lampSpecularMaxDeltaY: number;
+  readonly glassReflectionP99MaxY: number;
+  readonly litInteriorY: readonly [number, number];
+  readonly signageEmissionCeilingY: number;
+  readonly cityGroundEmissionCeilingY: number;
+  readonly envIntensityRange: readonly [number, number];
+  readonly rimIntensityRange: readonly [number, number];
+  readonly exposureRange: readonly [number, number];
+  readonly bloom: BloomRegimeSpec;
+}
+
+export interface ShowroomPhotometryProfile {
+  readonly variant: ShowroomVariant;
+  readonly backgroundHex: number;
+  readonly fogDensity: number;
+  readonly envIntensity: number;
+  readonly exposure: number;
+  readonly hemiSkyHex: number;
+  readonly hemiGroundHex: number;
+  readonly hemiIntensity: number;
+  readonly keyHex: number;
+  readonly keyIntensity: number;
+  readonly rimHex: number;
+  readonly rimIntensity: number;
+  readonly pointIntensities: readonly [number, number];
+}
+
+/**
+ * Global photometric invariants enforced across every shader, material and track.
+ * All Y values are scene-linear Rec.709 relative luminance before exposure & ACES.
+ */
+export const GLOBAL_PHOTOMETRY_INVARIANTS = {
+  iblClampKnee: 16,
+  iblClampMax: 32,
+  urbanHorizonToZenithMaxRatio: 6.0,
+  horizonDiscontinuityMaxRatio: 1.25,
+  lampSpecToDiffuseMaxRatio: 0.4,
+  userBrightnessRange: [0.8, 1.4] as readonly [number, number],
+  garageEnvIntensityRange: [1.15, 1.38] as readonly [number, number],
+  garageHemiIntensityRange: [1.42, 2.15] as readonly [number, number],
+  garageKeyIntensityRange: [2.05, 2.35] as readonly [number, number],
+  garageRimIntensityRange: [1.05, 1.5] as readonly [number, number],
+  garageExposureRange: [1.08, 1.18] as readonly [number, number],
+} as const;
+
+export const PHOTOMETRY_REGIMES: Readonly<Record<LightingRegime, PhotometryRegimeBudget>> = {
+  DAYLIGHT: {
+    regime: 'DAYLIGHT',
+    skyZenithY: [0.25, 0.6],
+    skyHorizonY: [0.45, 1.0],
+    pollutionDomeMaxY: 0,
+    waterReflectionP95MaxY: 0.65,
+    asphaltAlbedoY: [0.02, 0.04],
+    lampDiffuseMaxDeltaY: 0,
+    lampSpecularMaxDeltaY: 0,
+    glassReflectionP99MaxY: 0.85,
+    litInteriorY: [0.015, 0.1],
+    signageEmissionCeilingY: 0.45,
+    cityGroundEmissionCeilingY: 0.12,
+    envIntensityRange: [0.4, 0.46],
+    rimIntensityRange: [0.22, 0.28],
+    exposureRange: [1.03, 1.05],
+    bloom: {
+      threshold: 1.18,
+      softThreshold: 1.22,
+      knee: 0.5,
+      strength: 0.18,
+      softStrength: 0.14,
+      radius: 0.34,
+      softRadius: 0.28,
+    },
+  },
+  GOLDEN_DUSK: {
+    regime: 'GOLDEN_DUSK',
+    skyZenithY: [0.07, 0.24],
+    skyHorizonY: [0.2, 0.65],
+    pollutionDomeMaxY: 0.012,
+    waterReflectionP95MaxY: 0.42,
+    asphaltAlbedoY: [0.02, 0.04],
+    lampDiffuseMaxDeltaY: 0.09,
+    lampSpecularMaxDeltaY: 0.035,
+    glassReflectionP99MaxY: 0.6,
+    litInteriorY: [0.06, 0.32],
+    signageEmissionCeilingY: 0.75,
+    cityGroundEmissionCeilingY: 0.24,
+    envIntensityRange: [0.3, 0.32],
+    rimIntensityRange: [0.38, 0.4],
+    exposureRange: [0.96, 1.0],
+    bloom: {
+      threshold: 0.98,
+      softThreshold: 1.02,
+      knee: 0.45,
+      strength: 0.24,
+      softStrength: 0.2,
+      radius: 0.34,
+      softRadius: 0.28,
+    },
+  },
+  MOONLIT_NIGHT: {
+    regime: 'MOONLIT_NIGHT',
+    skyZenithY: [0.004, 0.02],
+    skyHorizonY: [0.015, 0.055],
+    pollutionDomeMaxY: 0.008,
+    waterReflectionP95MaxY: 0.055,
+    asphaltAlbedoY: [0.02, 0.04],
+    lampDiffuseMaxDeltaY: 0.12,
+    lampSpecularMaxDeltaY: 0.045,
+    glassReflectionP99MaxY: 0.28,
+    litInteriorY: [0.1, 0.55],
+    signageEmissionCeilingY: 0.9,
+    cityGroundEmissionCeilingY: 0.32,
+    envIntensityRange: [0.24, 0.29],
+    rimIntensityRange: [0.44, 0.62],
+    exposureRange: [0.96, 1.0],
+    bloom: {
+      threshold: 0.9,
+      softThreshold: 0.92,
+      knee: 0.4,
+      strength: 0.3,
+      softStrength: 0.24,
+      radius: 0.34,
+      softRadius: 0.28,
+    },
+  },
+  URBAN_NIGHT_AND_TUNNEL: {
+    regime: 'URBAN_NIGHT_AND_TUNNEL',
+    skyZenithY: [0.006, 0.025],
+    skyHorizonY: [0.035, 0.095],
+    pollutionDomeMaxY: 0.035,
+    waterReflectionP95MaxY: 0.12,
+    asphaltAlbedoY: [0.02, 0.04],
+    lampDiffuseMaxDeltaY: 0.14,
+    lampSpecularMaxDeltaY: 0.05,
+    glassReflectionP99MaxY: 0.38,
+    litInteriorY: [0.12, 0.65],
+    signageEmissionCeilingY: 1.2,
+    cityGroundEmissionCeilingY: 0.38,
+    envIntensityRange: [0.24, 0.3],
+    rimIntensityRange: [0.52, 0.68],
+    exposureRange: [0.96, 1.0],
+    bloom: {
+      threshold: 0.9,
+      softThreshold: 0.92,
+      knee: 0.4,
+      strength: 0.32,
+      softStrength: 0.26,
+      radius: 0.34,
+      softRadius: 0.28,
+    },
+  },
+};
+
+/**
+ * CIE 088-informed continuous high-speed tunnel photometry contract.
+ * Applies uniformly across all 7 circuits / 11 tunnel zones.
+ */
+export const TUNNEL_PHOTOMETRY = {
+  asphaltInteriorY: [0.035, 0.075] as readonly [number, number],
+  vaultConcreteY: [0.065, 0.16] as readonly [number, number],
+  ledDiffuserY: [1.3, 2.2] as readonly [number, number],
+  amberStripY: [0.35, 0.7] as readonly [number, number],
+  urbanLedTargetY: 1.65,
+  mountainLedTargetY: 1.55,
+  amberStripTargetY: 0.56,
+  maxLongitudinalRipple: 1.15,
+  maxMichelsonModulation: (1.15 - 1) / (1.15 + 1),
+  maxScreeningBandModulation: 0.03,
+  screeningBandHz: [2.5, 15.0] as readonly [number, number],
+  railOffsetM: 5.5,
+  roadTransverse: {
+    baseIrradiance: 0.54,
+    railIrradiance: 1.02,
+    lateralFalloff: 0.036,
+    grazingSpecGain: 0.036,
+    amberEdgeFalloff: 0.58,
+    amberEdgeGain: 0.72,
+    amberSpecGain: 0.024,
+  },
+  portal: {
+    approachM: 35,
+    thresholdM: 45,
+    transitionM: 100,
+    exitM: 70,
+    minInteriorFraction: 0.2,
+  },
+  thresholdBoostByRegime: {
+    DAYLIGHT: 1.45,
+    GOLDEN_DUSK: 1.16,
+    MOONLIT_NIGHT: 1.0,
+    URBAN_NIGHT_AND_TUNNEL: 1.0,
+  } as Readonly<Record<LightingRegime, number>>,
+  exitBoostByRegime: {
+    DAYLIGHT: 1.2,
+    GOLDEN_DUSK: 1.08,
+    MOONLIT_NIGHT: 1.0,
+    URBAN_NIGHT_AND_TUNNEL: 1.0,
+  } as Readonly<Record<LightingRegime, number>>,
+} as const;
+
+export const SHOWROOM_PHOTOMETRY: Readonly<Record<ShowroomVariant, ShowroomPhotometryProfile>> = {
+  bay: {
+    variant: 'bay',
+    backgroundHex: 0x131b29,
+    fogDensity: 0.017,
+    envIntensity: 1.38,
+    exposure: 1.18,
+    hemiSkyHex: 0xeaf3ff,
+    hemiGroundHex: 0x3a4a63,
+    hemiIntensity: 1.85,
+    keyHex: 0xfff7ed,
+    keyIntensity: 2.05,
+    rimHex: 0xbbe4ff,
+    rimIntensity: 1.45,
+    pointIntensities: [1.15, 1.05],
+  },
+  dark: {
+    variant: 'dark',
+    backgroundHex: 0x070b14,
+    fogDensity: 0.018,
+    envIntensity: 1.32,
+    exposure: 1.16,
+    hemiSkyHex: 0xbedeff,
+    hemiGroundHex: 0x162134,
+    hemiIntensity: 1.42,
+    keyHex: 0xfff4e6,
+    keyIntensity: 2.15,
+    rimHex: 0x38bdf8,
+    rimIntensity: 1.5,
+    pointIntensities: [1.0, 1.2],
+  },
+  light: {
+    variant: 'light',
+    backgroundHex: 0xdbe3ee,
+    fogDensity: 0.011,
+    envIntensity: 1.15,
+    exposure: 1.08,
+    hemiSkyHex: 0xffffff,
+    hemiGroundHex: 0x94a3b8,
+    hemiIntensity: 2.15,
+    keyHex: 0xffffff,
+    keyIntensity: 2.35,
+    rimHex: 0xdbeafe,
+    rimIntensity: 1.05,
+    pointIntensities: [0.65, 0.65],
+  },
+};

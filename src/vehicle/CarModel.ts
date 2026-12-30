@@ -102,6 +102,8 @@ export class CarModel {
   private readonly brakeDiscMat: THREE.MeshStandardMaterial;
   private readonly headlightMat: THREE.MeshBasicMaterial;
   private headlightBeamMat: THREE.MeshBasicMaterial | null = null;
+  private headlightBeamBaseOpacity = 0.16;
+  private headlightBeamFactor = 1;
   private headlightBeamL: THREE.Mesh | null = null;
   private headlightBeamR: THREE.Mesh | null = null;
   private readonly wingGlowMat: THREE.MeshBasicMaterial;
@@ -433,14 +435,25 @@ export class CarModel {
     const mult = tint === 'stock' ? 1.55 : 1.28;
     this.headlightMat.color.setHex(projHex).multiplyScalar(mult);
     if (this.headlightBeamMat) {
+      this.headlightBeamBaseOpacity = tint === 'stock' ? 0.16 : 0.28;
       this.headlightBeamMat.color.setHex(beamHex);
-      this.headlightBeamMat.opacity = tint === 'stock' ? 0.16 : 0.28;
+      this.headlightBeamMat.opacity = this.headlightBeamBaseOpacity * this.headlightBeamFactor;
     }
   }
 
-  public setHeadlightBeamsVisible(visible: boolean): void {
+  public setHeadlightBeamFactor(factor: number): void {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(factor) ? factor : 0));
+    this.headlightBeamFactor = clamped;
+    const visible = clamped > 0.005;
+    if (this.headlightBeamMat) {
+      this.headlightBeamMat.opacity = this.headlightBeamBaseOpacity * clamped;
+    }
     if (this.headlightBeamL) this.headlightBeamL.visible = visible;
     if (this.headlightBeamR) this.headlightBeamR.visible = visible;
+  }
+
+  public setHeadlightBeamsVisible(visible: boolean): void {
+    this.setHeadlightBeamFactor(visible ? 1 : 0);
   }
 
   declare readonly inspection: Readonly<{

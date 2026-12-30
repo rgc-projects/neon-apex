@@ -141,32 +141,29 @@ for (const id of ['neo-tokyo', 'monaco-harbor', 'sub-zero']) {
     const shader = { ...THREE.ShaderLib.standard, uniforms: {} } as THREE.WebGLProgramParametersWithUniforms;
     roadMat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
     assert.match(shader.vertexShader, /vTunnelLight = tunnelLight/);
-    assert.match(shader.fragmentShader, /fract\(vTunnelLight.x\)/);
-    assert.match(shader.fragmentShader, /overhead \+ emergency/);
+    assert.doesNotMatch(shader.fragmentShader, /fract\(vTunnelLight/);
+    assert.match(shader.fragmentShader, /uTunnelOverhead/);
     roadMat.dispose();
     for (const [k, run] of runs.entries()) {
-      const { start, end, count, pitch } = run;
-      assert.ok(pitch > 11 && pitch < 13);
+      const { start, end, approachM } = run;
+      assert.ok(end > start);
       assert.ok(Math.abs(start / spline.totalLength - cfg.tunnelZones[k].tStart) < 1e-6);
-      assert.ok(Math.abs((start + count * pitch) - end) < 1e-6);
-      for (let j = 0; j < count; j++) {
-        const row = (start + (j + 0.5) * pitch) / step;
-        const i = Math.floor(row);
-        const phase = THREE.MathUtils.lerp(tunnel[i * 4], tunnel[i * 4 + 4], row - i);
-        assert.ok(Math.abs(phase - j - 0.5) < 0.0001);
-      }
-      for (let i = Math.floor((start - 10) / step); i <= Math.ceil((end + 10) / step); i++) {
+      assert.ok(Math.abs(end / spline.totalLength - cfg.tunnelZones[k].tEnd) < 1e-6);
+      // Verify steady interior (illuminationScale == 1, presence == 1) and smooth portal ramp
+      const midI = Math.round(((start + end) * 0.5) / step);
+      assert.ok(Math.abs(tunnel[4 * midI] - 1) < 1e-5);
+      assert.ok(Math.abs(tunnel[4 * midI + 1] - 1) < 1e-5);
+      for (let i = Math.max(1, Math.floor((start - approachM) / step)); i <= Math.min(spline.sampleCount, Math.ceil((end + approachM) / step)); i++) {
         const d = Math.min(i * step - start, end - i * step);
-        const fade = tunnel[4 * i + 1];
-        assert.equal(fade, tunnel[4 * i + 3]);
-        assert.ok(Math.abs(fade - THREE.MathUtils.smoothstep(d, -8, 12)) < 1e-6);
-        assert.ok(Math.abs(fade - tunnel[4 * i - 3]) < 0.25);
+        const presence = tunnel[4 * i + 1];
+        assert.equal(presence, tunnel[4 * i + 3]);
+        assert.ok(Math.abs(presence - tunnel[4 * (i - 1) + 1]) < 0.25);
         if (d > 0) assert.equal(road[i * 16 + 7], 0);
       }
     }
   }
 }
-console.log('[PASS] Night sky, reverse tunnel phases, portal fade and overhead/emergency road lighting');
+console.log('[PASS] Night sky, continuous tunnel envelopes, portal fade and overhead/emergency road lighting');
 
 const studioBiases = computeShadowBiases(11, 1024, 126, 154);
 assert.ok(studioBiases.normalBias >= studioBiases.texelSize * 2.2 && studioBiases.normalBias < 0.03);

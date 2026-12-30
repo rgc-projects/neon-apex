@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import type { TrackTheme } from '../../types';
+import { resolveTrackPhotometry } from '../lighting/PhotometryResolver';
+import { PHOTOMETRY_GLSL } from '../lighting/PhotometryShader';
 import { applyAerialPerspective, type AerialPerspectiveConfig } from '../world/AerialPerspective';
 
 const varyings = `
@@ -9,11 +12,18 @@ const varyings = `
 
 /** Instanced unit boxes only. The street shader ends at the physical quay edge. */
 export class CityGroundMaterial extends THREE.MeshStandardMaterial {
-  constructor(aerial: AerialPerspectiveConfig, parcelScale: number, lampColor = 0xffb569) {
+  constructor(
+    aerial: AerialPerspectiveConfig,
+    parcelScale: number,
+    lampColor = 0xffb569,
+    theme: TrackTheme = 'city'
+  ) {
     super({ color: 0x394354, roughness: 0.78, metalness: 0.12, precision: 'highp' });
+    const limit = resolveTrackPhotometry(theme).cityGroundLimit;
     this.onBeforeCompile = shader => {
       shader.uniforms.uParcelScale = { value: parcelScale };
       shader.uniforms.uStreetLamp = { value: new THREE.Color(lampColor) };
+      shader.uniforms.uGroundLimit = { value: new THREE.Vector2(limit.knee, limit.ceiling) };
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nuniform float uParcelScale;\n' + varyings)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -22,7 +32,7 @@ export class CityGroundMaterial extends THREE.MeshStandardMaterial {
           vFoundation = 0.5 * extent / uParcelScale;
           vDeck = normal.y;`);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec3 uStreetLamp;\n' + varyings)
+        .replace('#include <common>', `#include <common>\n${PHOTOMETRY_GLSL}\nuniform vec3 uStreetLamp;\nuniform vec2 uGroundLimit;\n` + varyings)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           if (vDeck > 0.5) {
             vec2 gap = abs(vParcel) - vFoundation;
@@ -37,6 +47,7 @@ export class CityGroundMaterial extends THREE.MeshStandardMaterial {
             float spill = exp(-0.47 * dist) * (0.24 + 0.76 * contact);
             float horizon = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
             float detail = 1.0 - smoothstep(3.0, 14.0, max(aa.x, aa.y));
+            vec3 groundGlow = vec3(0.0);
             #ifdef SERVICE_GRID
               // Crisp curb lines, loading bays and staggered service-lane reflectors.
               vec2 curb = 1.0 - smoothstep(vec2(0.085), vec2(0.085) + aa, abs(street - 2.65));
@@ -45,16 +56,17 @@ export class CityGroundMaterial extends THREE.MeshStandardMaterial {
               float lane = max(road.x, road.y);
               float stripe = dot(mark, dash) + 0.53 * (curb.x + curb.y);
               float lines = stripe * (1.0 - smoothstep(0.16, 1.2, max(aa.x, aa.y)));
-              totalEmissiveRadiance += vec3(0.43, 0.69, 1.0) * (0.012 + 0.065 * lines)
+              groundGlow = vec3(0.43, 0.69, 1.0) * (0.012 + 0.065 * lines)
                 + uStreetLamp * (0.011 + 0.046 * lane + 0.10 * spill + 0.46 * pool) * detail;
             #else
-            totalEmissiveRadiance += uStreetLamp * (0.025 + 0.045 * horizon +
-              mix(0.07, 0.65 * pool + 0.38 * spill, detail));
+              groundGlow = uStreetLamp * (0.025 + 0.045 * horizon +
+                mix(0.07, 0.65 * pool + 0.38 * spill, detail));
             #endif
+            totalEmissiveRadiance += limitLuminance(groundGlow, uGroundLimit.x, uGroundLimit.y);
           } else {
             diffuseColor.rgb *= 0.48;
           }`);
     };
-    applyAerialPerspective(this, aerial, undefined, 'city_ground_v1');
+    applyAerialPerspective(this, aerial, undefined, 'city_ground_v2');
   }
 }

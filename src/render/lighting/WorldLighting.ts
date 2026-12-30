@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import type { TrackTheme } from '../../types';
 import { createProceduralEnvMap } from '../../utils/textures';
+import { resolveLightingRegime } from './PhotometryResolver';
+import { GLOBAL_PHOTOMETRY_INVARIANTS } from './PhotometrySpec';
 
 export interface TrackLightingProfile {
   readonly sunDir: THREE.Vector3;
@@ -122,11 +124,11 @@ export function getTrackLighting(theme: TrackTheme): TrackLightingProfile {
 }
 
 export function isDaytimeTrack(theme: TrackTheme): boolean {
-  return theme === 'manx' || theme === 'nujiang' || theme === 'canyon' || theme === 'dune' || theme === 'sakura';
+  return resolveLightingRegime(theme) === 'DAYLIGHT';
 }
 
-const IBL_KNEE = 16;
-const IBL_MAX = 32;
+const IBL_KNEE = GLOBAL_PHOTOMETRY_INVARIANTS.iblClampKnee;
+const IBL_MAX = GLOBAL_PHOTOMETRY_INVARIANTS.iblClampMax;
 const IBL_SPAN = IBL_MAX - IBL_KNEE;
 const IBL_KNEE_HALF = THREE.DataUtils.toHalfFloat(IBL_KNEE);
 

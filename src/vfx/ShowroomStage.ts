@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { resolveShowroomPhotometry } from '../render/lighting/PhotometryResolver';
 import { computeShadowBiases } from '../render/lighting/SunShadowController';
 import { createAutomotiveStudioEnvMap, ShowroomEnvVariant } from '../utils/textures';
 
@@ -111,60 +112,22 @@ export class ShowroomStage {
     this.host.dirRimLight.position.copy(rimWorld).sub(origin).normalize().multiplyScalar(180);
     this.syncShadowFrustum();
 
-    if (next === 'bay') {
-      const bgHex = 0x131b29;
-      this.host.scene.background = new THREE.Color(bgHex);
-      this.host.scene.fog = new THREE.FogExp2(bgHex, 0.017);
-      this.host.scene.environmentIntensity = 1.38;
-      this.host.renderer.toneMappingExposure = 1.18;
+    const profile = resolveShowroomPhotometry(next);
+    this.host.scene.background = new THREE.Color(profile.backgroundHex);
+    this.host.scene.fog = new THREE.FogExp2(profile.backgroundHex, profile.fogDensity);
+    this.host.scene.environmentIntensity = profile.envIntensity;
+    this.host.renderer.toneMappingExposure = profile.exposure;
 
-      this.host.hemiLight.color.setHex(0xeaf3ff);
-      this.host.hemiLight.groundColor.setHex(0x3a4a63);
-      this.host.hemiLight.intensity = 1.85;
-      this.host.dirKeyLight.color.setHex(0xfff7ed);
-      this.host.dirKeyLight.intensity = 2.05;
-      this.host.dirRimLight.color.setHex(0xbbe4ff);
-      this.host.dirRimLight.intensity = 1.45;
-      // Tame harsh pedestal point lights so softboxes & balanced fill lights sculpt cleanly without white blowout
-      this.host.studioPointLights.forEach((l, i) => {
-        l.intensity = i === 0 ? 1.15 : 1.05;
-      });
-    } else if (next === 'dark') {
-      const bgHex = 0x070b14;
-      this.host.scene.background = new THREE.Color(bgHex);
-      this.host.scene.fog = new THREE.FogExp2(bgHex, 0.018);
-      this.host.scene.environmentIntensity = 1.32;
-      this.host.renderer.toneMappingExposure = 1.16;
-
-      this.host.hemiLight.color.setHex(0xbedeff);
-      this.host.hemiLight.groundColor.setHex(0x162134);
-      this.host.hemiLight.intensity = 1.42;
-      this.host.dirKeyLight.color.setHex(0xfff4e6);
-      this.host.dirKeyLight.intensity = 2.15;
-      this.host.dirRimLight.color.setHex(0x38bdf8);
-      this.host.dirRimLight.intensity = 1.5;
-      this.host.studioPointLights.forEach((l, i) => {
-        l.intensity = i === 0 ? 1.0 : 1.2;
-      });
-    } else {
-      // Commercial White Studio (GT7 / Porsche Configurator style)
-      const bgHex = 0xdbe3ee;
-      this.host.scene.background = new THREE.Color(bgHex);
-      this.host.scene.fog = new THREE.FogExp2(bgHex, 0.011);
-      this.host.scene.environmentIntensity = 1.15;
-      this.host.renderer.toneMappingExposure = 1.08;
-
-      this.host.hemiLight.color.setHex(0xffffff);
-      this.host.hemiLight.groundColor.setHex(0x94a3b8);
-      this.host.hemiLight.intensity = 2.15;
-      this.host.dirKeyLight.color.setHex(0xffffff);
-      this.host.dirKeyLight.intensity = 2.35;
-      this.host.dirRimLight.color.setHex(0xdbeafe);
-      this.host.dirRimLight.intensity = 1.05;
-      this.host.studioPointLights.forEach((l) => {
-        l.intensity = 0.65;
-      });
-    }
+    this.host.hemiLight.color.setHex(profile.hemiSkyHex);
+    this.host.hemiLight.groundColor.setHex(profile.hemiGroundHex);
+    this.host.hemiLight.intensity = profile.hemiIntensity;
+    this.host.dirKeyLight.color.setHex(profile.keyHex);
+    this.host.dirKeyLight.intensity = profile.keyIntensity;
+    this.host.dirRimLight.color.setHex(profile.rimHex);
+    this.host.dirRimLight.intensity = profile.rimIntensity;
+    this.host.studioPointLights.forEach((l, i) => {
+      l.intensity = profile.pointIntensities[i] ?? profile.pointIntensities[profile.pointIntensities.length - 1];
+    });
 
     this.buildArchitecturalEnclosure(next);
   }

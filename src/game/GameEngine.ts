@@ -83,6 +83,8 @@ import type { HudLayoutProfile } from '../settings/TouchHudLayout';
 import { clamp, damp, formatTime } from '../utils/math';
 import { disposeRoadTextures, releaseRoadTextureBuffers } from '../render/road/RoadSurfaceMaterial';
 import { getTrackLighting, isDaytimeTrack, WorldLighting } from '../render/lighting/WorldLighting';
+import { computeUserExposure, resolveBloomSettings } from '../render/lighting/PhotometryResolver';
+import { evaluateTunnelHeadlightFactor } from '../render/lighting/TunnelLighting';
 import { SunShadowController } from '../render/lighting/SunShadowController';
 import { FramePacer } from '../runtime/FramePacer';
 import { RaceFeedbackBus } from '../runtime/RaceFeedbackBus';
@@ -1493,8 +1495,10 @@ export class GameEngine {
   }
 
   private syncExposure(): void {
-    const userBrightness = clamp(settingsManager.settings.graphics.brightness ?? 1.0, 0.8, 1.4);
-    this.renderer.toneMappingExposure = this.baseExposure * userBrightness;
+    this.renderer.toneMappingExposure = computeUserExposure(
+      this.baseExposure,
+      settingsManager.settings.graphics.brightness ?? 1.0
+    );
   }
 
   private disposePipeline(): void {
@@ -1674,10 +1678,11 @@ export class GameEngine {
 
   private syncBloom(g: GraphicsSettings): void {
     if (!this.bloomPass) return;
-    const day = isDaytimeTrack(this.spline?.config.theme ?? 'city');
-    const soft = g.bloom === 'soft';
-    this.bloomPass.threshold = day ? (soft ? 1.22 : 1.18) : (soft ? 0.92 : 0.9);
-    this.bloomPass.strength = day ? (soft ? 0.14 : 0.18) : (soft ? 0.26 : 0.32);
+    const bloom = resolveBloomSettings(this.spline?.config.theme ?? 'city', g.bloom);
+    this.bloomPass.threshold = bloom.threshold;
+    this.bloomPass.knee = bloom.knee;
+    this.bloomPass.strength = bloom.strength;
+    this.bloomPass.radius = bloom.radius;
   }
 
   private resetDrivingInputs(): void {
@@ -2803,7 +2808,9 @@ export class GameEngine {
     this.cameraController.resetSnap();
     if (this.playerRacer) {
       const day = isDaytimeTrack(this.spline.config.theme);
-      this.playerRacer.model.setHeadlightBeamsVisible(!day || this.spline.isInTunnel(this.playerRacer.frame.t));
+      this.playerRacer.model.setHeadlightBeamFactor(
+        day ? evaluateTunnelHeadlightFactor(this.spline, this.playerRacer.frame.t) : 1
+      );
     }
     this.audio.setEngineActive(true, !isFreeSolo);
     if (!this.sceneCompiled || !this.raceGridCompiled) {
@@ -3482,7 +3489,9 @@ export class GameEngine {
     if (this.playerRacer) {
       this.sunShadows.update(this.playerRacer.worldPos, this.playerRacer.worldForward);
       if (isDaytimeTrack(this.spline.config.theme)) {
-        this.playerRacer.model.setHeadlightBeamsVisible(this.spline.isInTunnel(this.playerRacer.frame.t));
+        this.playerRacer.model.setHeadlightBeamFactor(
+          evaluateTunnelHeadlightFactor(this.spline, this.playerRacer.frame.t)
+        );
       }
       // Engine vibration visual & live audio revving
       this.playerRacer.model.updateVisuals({
@@ -3880,7 +3889,7 @@ export class GameEngine {
     const isSlowMo = this.state === 'FINISH_SLOWMO';
     this.sunShadows.update(player.worldPos, player.worldForward);
     if (isDaytimeTrack(this.spline.config.theme)) {
-      player.model.setHeadlightBeamsVisible(this.spline.isInTunnel(player.frame.t));
+      player.model.setHeadlightBeamFactor(evaluateTunnelHeadlightFactor(this.spline, player.frame.t));
     }
     this.cameraController.updateRace(rawDt, player, isSlowMo);
     if (this.ghostVisual?.root.visible) {
