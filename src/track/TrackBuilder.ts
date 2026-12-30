@@ -1181,7 +1181,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   const lampLensMat = !lamps.style.enabled
     ? new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.35 })
     : new THREE.MeshBasicMaterial({
-        color: new THREE.Color(lamps.style.lensColor).multiplyScalar(1.6),
+        color: new THREE.Color(lamps.style.lensColor).multiplyScalar(2.4),
         toneMapped: false,
       });
   disposables.push(poleGeo, armGeo, headGeo, lampPoleMat, armHousingMat, lampLensMat);
@@ -1193,7 +1193,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   let haloInst: THREE.InstancedMesh | undefined;
   let mistInst: THREE.InstancedMesh | undefined;
   if (lamps.style.enabled && totalLamps > 0) {
-    const geometry = new THREE.PlaneGeometry(5.6, 5.6);
+    const geometry = new THREE.PlaneGeometry(4.6, 4.6);
     const material = createStreetLightHaloMaterial(lamps.style);
     disposables.push(geometry, material);
     haloInst = new THREE.InstancedMesh(geometry, material, totalLamps);

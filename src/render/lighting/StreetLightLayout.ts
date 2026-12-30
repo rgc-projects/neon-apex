@@ -14,11 +14,12 @@ export function getStreetLightStyle(theme: TrackTheme) {
   return {
     enabled,
     dusk,
-    color: sodium || dusk ? 0xffc266 : 0xcceeff,
-    lensColor: sodium || dusk ? 0xffd28a : 0xe0f2fe,
-    intensity: !enabled ? 0 : dusk ? 0.8 : 1,
-    diffuseIntensity: !enabled ? 0 : sodium ? 1.15 : dusk ? 0.72 : polar ? 1.64 : 0.95,
-    specIntensity: !enabled ? 0 : sodium ? 1.35 : dusk ? 0.95 : polar ? 1.4 : 1.15,
+    // Rich 2400K amber-gold sodium lamps (touge/dusk) vs crisp 5800K LED highway lamps (urban/polar)
+    color: sodium || dusk ? 0xffa838 : 0xcceeff,
+    lensColor: sodium || dusk ? 0xffe4ad : 0xeaf6ff,
+    intensity: !enabled ? 0 : dusk ? 0.96 : sodium ? 1.12 : 1.04,
+    diffuseIntensity: !enabled ? 0 : sodium ? 1.48 : dusk ? 1.18 : polar ? 1.64 : 1.05,
+    specIntensity: !enabled ? 0 : sodium ? 1.52 : dusk ? 1.22 : polar ? 1.42 : 1.22,
   };
 }
 
