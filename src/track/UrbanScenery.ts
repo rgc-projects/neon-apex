@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { buildBayshoreTower } from '../render/city/BayshoreTower';
 import { buildCitySkyline, type CitySite } from '../render/city/CitySkyline';
+import { buildCommercialFrontage } from '../render/city/CommercialFrontage';
 import { CityGroundMaterial } from '../render/city/CityGroundMaterial';
 import { getTrackLighting } from '../render/lighting/WorldLighting';
 import { createSeededRandom } from '../utils/math';
@@ -165,19 +167,46 @@ export function buildUrbanScenery(spline: TrackSpline, group: THREE.Group,
     }
   }
   // A fixed budget across the original 666 parcels, including reserved sites.
+  let bayshoreSite: CitySite | undefined;
   if (tokyo) {
     const selected = candidates.sort((a, b) => a.priority - b.priority).slice(0, 300);
     // Submit roadside towers first so early depth tests skip occluded offices.
-    for (const { site } of selected.sort((a, b) => a.distance - b.distance)) sites.push(site);
+    // Reserve the (720, 576) bayshore headland anchor for the 260m illuminated steel lattice landmark tower.
+    for (const { site } of selected.sort((a, b) => a.distance - b.distance)) {
+      if (site.x === 720 && site.z === 576) {
+        bayshoreSite = site;
+        continue;
+      }
+      sites.push(site);
+    }
   }
   const ground = new THREE.InstancedMesh(geometry, material, decks.length);
   ground.name = 'urban_ground';
   decks.forEach((m, i) => ground.setMatrixAt(i, m));
   const skyline = buildCitySkyline({ profile, sites, aerial, entryMobile, name: 'urban' });
+  const uniqueResources = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture>();
   for (const mesh of [ground, ...skyline]) {
     // Allow the track and tunnel depth to reject hidden facade fragments.
     mesh.renderOrder = 2;
     group.add(mesh);
-    resources.push(mesh.geometry, mesh.material);
+    uniqueResources.add(mesh.geometry);
+    uniqueResources.add(mesh.material as THREE.Material);
+  }
+  for (const r of uniqueResources) resources.push(r);
+
+  if (tokyo && bayshoreSite) {
+    buildBayshoreTower(
+      { x: bayshoreSite.x, y: bayshoreSite.y, z: bayshoreSite.z, height: bayshoreSite.height, aerial },
+      group,
+      resources
+    );
+  }
+
+  if (tokyo || marina) {
+    buildCommercialFrontage(
+      { spline, sites, aerial, theme: cfg.theme, entryMobile, name: 'urban' },
+      group,
+      resources
+    );
   }
 }

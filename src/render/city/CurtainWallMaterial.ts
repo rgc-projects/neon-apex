@@ -3,6 +3,7 @@ import type { TrackTheme } from '../../types';
 import { resolveTrackPhotometry } from '../lighting/PhotometryResolver';
 import { PHOTOMETRY_GLSL } from '../lighting/PhotometryShader';
 import { applyAerialPerspective, type AerialPerspectiveConfig } from '../world/AerialPerspective';
+import { getInteriorAtlasTexture } from './InteriorAtlas';
 
 export interface WindowPalette {
   warm: number;
@@ -14,6 +15,7 @@ const varyings = `
   varying highp vec2 vWallMeters;
   flat varying highp vec4 vWallSize;
   flat varying highp vec4 vBuilding;
+  flat varying float vDiagrid;
   #ifndef TIMBER
     flat varying highp vec4 vPaneLayout;
   #endif
@@ -23,14 +25,15 @@ const varyings = `
 `;
 
 const vertex = `
-  // Unit box. Orient horizontal coordinates to the right on each exterior face.
-  vec3 across = vec3(normal.z, 0.0, -normal.x);
-  vec3 local = position * aBldgDim;
-  float span = dot(abs(across), aBldgDim);
+  // Universal orthonormal facade frame supporting box, chamfer, cylinder, slanted & diagrid towers.
+  vec3 across = normalize(aFaceRight);
+  float isFacade = step(0.5, aWallCoord.z);
+  vDiagrid = step(1.5, aWallCoord.z);
+  float span = length(across * aBldgDim) * aWallCoord.y;
   // Decorrelate faces, successive setbacks and the two wings of a twin tower.
   float section = fract(dot(instanceMatrix[3].xy, vec2(0.071, 0.031)));
-  vWallSize = vec4(span, aBldgDim.y, section + dot(normal, vec3(1.0, 0.0, 2.0)), aBldgBase);
-  vWallMeters = vec2(dot(local, across), local.y) + 0.5 * vWallSize.xy;
+  vWallSize = vec4(span * isFacade, aBldgDim.y, section + dot(normal, vec3(1.0, 0.0, 2.0)), aBldgBase);
+  vWallMeters = vec2(aWallCoord.x * span, (position.y + 0.5) * aBldgDim.y);
   vBuilding = aBldgSeed;
   #ifndef TIMBER
     // Fit whole panes once per face and keep floor numbering across setbacks.
@@ -47,8 +50,7 @@ const vertex = `
     vPaneLayout = vec4(max(0.1, span / panes), aBldgDim.y / floors, panes, firstLevel);
   #endif
   #ifndef CITY_ENTRY
-    // Project the eye-to-surface vector on an orthonormal facade frame.
-    // Strip the box scale before projection to keep all three axes in meters.
+    // Project the eye-to-surface vector onto the orthonormal facade frame in meters.
     highp mat3 axes = mat3(modelViewMatrix) * mat3(instanceMatrix);
     axes = mat3(normalize(axes[0]), normalize(axes[1]), normalize(axes[2]));
     highp vec3 ray = mvPosition.xyz * axes;
@@ -60,6 +62,10 @@ const functions = `
   ${PHOTOMETRY_GLSL}
   uniform vec3 uWarm, uCool;
   uniform vec2 uInteriorLimit;
+  #ifndef CITY_ENTRY
+    uniform sampler2D uInteriorAtlas;
+  #endif
+
   float cityHash(vec2 cell) {
     vec3 p = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973));
     p += dot(p, p.yzx + 33.33);
@@ -77,34 +83,70 @@ const functions = `
     vec2 t = clamp((fract(p) - 0.5) / min(1.6 * width, vec2(1.0)) + 0.5, 0.0, 1.0);
     vec4 suites = vec4(cityHash(cell), cityHash(cell + vec2(1.0, 0.0)),
                        cityHash(cell + vec2(0.0, 1.0)), cityHash(cell + 1.0));
-    // Apply contrast before filtering to preserve average energy during motion.
     suites = 2.25 * smoothstep(vec4(0.23), vec4(0.89), suites);
     vec2 rows = mix(suites.xz, suites.yw, t.x);
     float contrast = 1.0 - smoothstep(0.38, 0.95, max(width.x, width.y));
     return mix(1.0, mix(rows.x, rows.y, t.y), contrast);
   }
 
-  // Analytical interior mapping (Joost van Dongen). Start at the glass, z=0.
-  // The first exit plane of the unit room gives the visible surface in one step.
-  float roomLight(vec2 uv, vec2 pitch, float decor, float pixels) {
-    vec3 origin = vec3(uv, 0.0);
-    vec3 dir = vRoomRay / vec3(pitch, 3.2 + 2.6 * decor);
+  // Analytical 5-face interior ray-box intersection sampling the 16-room 2K interior atlas.
+  // Layout per 512x512 room tile (flipY=false, top-left origin):
+  //   Back [0..0.5, 0..0.5] | Ceiling [0.5..1, 0..0.5]
+  //   Floor [0..0.5, 0.5..1] | Left [0.5..0.75, 0.5..0.75] | Right [0.75..1, 0.5..0.75] | Decor [0.5..1, 0.75..1]
+  vec3 sampleInteriorRoom(vec2 suiteUv, vec2 paneUv, vec2 roomSpan, float roomIdx, float decor) {
+    vec3 origin = vec3(suiteUv, 0.0);
+    vec3 dir = vRoomRay / vec3(roomSpan, 3.6 + 2.4 * decor);
     vec3 positive = step(vec3(0.0), dir);
     vec3 t = mix(origin, 1.0 - origin, positive) / max(abs(dir), vec3(0.00001));
-    vec3 hit = origin + dir * min(t.x, min(t.y, t.z));
-    float light = 0.76 + 0.28 * hit.y;
+    float tHit = min(t.x, min(t.y, t.z));
+    vec3 hit = clamp(origin + dir * tHit, 0.0, 1.0);
+
+    vec2 subOffset;
+    vec2 subSize;
+    vec2 faceUv;
     if (t.x < min(t.y, t.z)) {
-      light = 0.42 + 0.32 * hit.y;
+      if (dir.x < 0.0) {
+        // Left wall
+        subOffset = vec2(0.5, 0.5);
+        subSize = vec2(0.25, 0.25);
+        faceUv = vec2(hit.z, 1.0 - hit.y);
+      } else {
+        // Right wall
+        subOffset = vec2(0.75, 0.5);
+        subSize = vec2(0.25, 0.25);
+        faceUv = vec2(1.0 - hit.z, 1.0 - hit.y);
+      }
     } else if (t.y < t.z) {
-      float band = 1.0 - smoothstep(0.055, 0.055 + 1.0 / pixels, abs(hit.z - 0.46));
-      light = dir.y > 0.0 ? 0.84 + 1.8 * band : 0.25;
+      if (dir.y > 0.0) {
+        // Ceiling
+        subOffset = vec2(0.5, 0.0);
+        subSize = vec2(0.5, 0.5);
+        faceUv = vec2(hit.x, hit.z);
+      } else {
+        // Floor
+        subOffset = vec2(0.0, 0.5);
+        subSize = vec2(0.5, 0.5);
+        faceUv = vec2(hit.x, 1.0 - hit.z);
+      }
+    } else {
+      // Back wall
+      subOffset = vec2(0.0, 0.0);
+      subSize = vec2(0.5, 0.5);
+      faceUv = vec2(hit.x, 1.0 - hit.y);
     }
-    // Drapes and partially lowered blinds lie in the front plane.
-    if (decor < 0.19) light *= 0.4 + 0.6 * smoothstep(0.11, 0.2, min(uv.x, 1.0 - uv.x));
-    if (decor > 0.78 && uv.y > 0.34 + 2.0 * (decor - 0.78)) {
-      light *= 0.45 + 0.12 * cos(uv.y * 62.83) * smoothstep(20.0, 36.0, pixels);
+
+    // Clamp inside 4px extruded gutter to guarantee zero atlas bleed across mips.
+    // Single primary interior texture fetch per resolved lit pane; subtle blinds/drapes stay analytical.
+    vec2 safeFaceUv = mix(vec2(0.025), vec2(0.975), faceUv);
+    vec2 tileOrigin = vec2(mod(roomIdx, 4.0), floor(roomIdx * 0.25)) * 0.25;
+    vec2 atlasUv = tileOrigin + (subOffset + safeFaceUv * subSize) * 0.25;
+    vec3 roomRgb = texture2D(uInteriorAtlas, atlasUv).rgb;
+    if (decor < 0.22) {
+      roomRgb *= 0.48 + 0.52 * smoothstep(0.09, 0.19, min(paneUv.x, 1.0 - paneUv.x));
+    } else if (decor > 0.78 && paneUv.y > 0.38 + 1.8 * (decor - 0.78)) {
+      roomRgb *= 0.52;
     }
-    return light;
+    return roomRgb;
   }
   #endif
 `;
@@ -148,8 +190,6 @@ const facade = `
       float density = mix(occupancy + 0.10 * (floorBand - 0.5), 0.80 + 0.15 * seed, lobby);
     #endif
     float spandrel = style == 2.0 ? 0.19 : style == 3.0 ? 0.16 : 0.11;
-    // On oblique views the floor spacing can still be resolved after the
-    // mullions disappear. Filter each axis before averaging whole suites.
     vec2 border = 0.5 - abs(fract(grid) - 0.5);
     vec2 line = vec2(0.045, spandrel);
     #ifdef LIMESTONE
@@ -176,41 +216,75 @@ const facade = `
       #ifdef TIMBER
         float floorId = cell.y + seed * 431.0 + fract(vWallSize.z) * 17.0;
         float mechanical = 0.0;
+        float suites = max(1.0, vWallSize.x / pitch.x);
+        float suiteCount = suites;
+        vec2 suiteId = vec2(cell.x + 83.0 * vWallSize.z, floorId);
+        vec2 suiteUv = uv;
+        float suiteSpanX = pitch.x;
+        float row = cityHash(vec2(floorId, seed));
+        density += (row - 0.5) * 0.46;
       #else
         float story = firstLevel + cell.y;
         float floorId = story + seed * 431.0;
         float mechanical = float(mod(story, 13.0) == 12.0);
-      #endif
-      float row = cityHash(vec2(floorId, seed));
-      vec2 id = vec2(cell.x + 83.0 * vWallSize.z, floorId);
-      #ifdef TIMBER
-        vec2 suiteId = id;
-        density += (row - 0.5) * 0.46;
-      #else
-        // Distribute any remainder across suites so the last pane never stands alone.
+        float row = cityHash(vec2(floorId, seed));
         float suiteWidth = 2.0 + floor(4.0 * fract(row * 7.0));
-        float suites = min(floor(0.5 * panes), ceil(panes / suiteWidth));
-        vec2 suiteId = vec2(floor(cell.x * suites / panes) + 83.0 * vWallSize.z, floorId);
+        float suiteCount = max(1.0, min(floor(0.5 * panes), ceil(panes / suiteWidth)));
+        float suiteCoord = (cell.x + uv.x) * suiteCount / max(panes, 1.0);
+        vec2 suiteId = vec2(floor(suiteCoord) + 83.0 * vWallSize.z, floorId);
+        vec2 suiteUv = vec2(fract(suiteCoord), uv.y);
+        float suiteSpanX = max(pitch.x, vWallSize.x / suiteCount);
         density = mix(density, 1.0, step(0.96, row) * (1.0 - lobby));
       #endif
       float windowMask = pane.x * pane.y * (1.0 - mechanical);
       float lit = step(cityHash(suiteId), density);
       vec3 tint = mix(uCool, uWarm, step(cityHash(suiteId + 17.31), warm));
-      float room = 0.82;
+      vec3 roomColor = tint * (0.76 + 0.48 * row);
       #ifndef CITY_ENTRY
-        if (pixels > 6.0 && lit * windowMask > 0.0) {
-          room = mix(room, roomLight(uv, pitch, cityHash(id + 3.7), pixels), smoothstep(6.0, 9.0, pixels));
+        if (pixels > 7.5 && lit * windowMask > 0.0) {
+          // Select authentic room variant by floor role (lobby / residential / utility / corporate office)
+          float rPick = cityHash(suiteId + 41.7);
+          float roomIdx = floor(rPick * 4.0);
+          if (lobby > 0.5) {
+            roomIdx = 8.0 + floor(rPick * 4.0);
+          } else if (residential > 0.5) {
+            roomIdx = rPick > 0.82 ? 15.0 : 4.0 + floor(rPick * 4.0 / 0.82);
+          } else {
+            #ifdef UTILITY
+              roomIdx = 12.0 + floor(rPick * 4.0);
+            #else
+              roomIdx = rPick > 0.72 ? (12.0 + floor((rPick - 0.72) / 0.28 * 4.0)) : floor((rPick / 0.72) * 4.0);
+            #endif
+          }
+          roomIdx = clamp(roomIdx, 0.0, 15.0);
+          vec3 atlasRgb = sampleInteriorRoom(suiteUv, uv, vec2(suiteSpanX, pitch.y), roomIdx, cityHash(suiteId + 3.7));
+          // Harmonize room atlas RGB gently with building architectural temperature while preserving furniture colors
+          vec3 detailed = atlasRgb * mix(vec3(1.0), tint * 1.18, 0.28) * (1.05 + 0.35 * row);
+          // Smooth 8px -> 16px transition prevents high-speed distance sparkle
+          roomColor = mix(roomColor, detailed, smoothstep(8.0, 16.0, pixels));
         }
       #endif
-      glow = mix(glow, tint * (lit * windowMask * room * (0.66 + 0.68 * row)), resolved);
+      glow = mix(glow, roomColor * (lit * windowMask), resolved);
       glazing = mix(coverage, windowMask, resolved);
       // Inset spandrels with a narrow shadow under the slab.
       diffuseColor.rgb *= 1.0 - resolved * (1.0 - pane.y) * (0.38 + 0.32 * step(0.5, uv.y));
     }
+
+    // Filtered structural steel diagrid exoskeleton overlay on diagrid towers
+    if (vDiagrid > 0.5) {
+      vec2 diagUv = vec2(vWallMeters.x + vWallMeters.y * 0.58, vWallMeters.x - vWallMeters.y * 0.58) / 7.5;
+      vec2 diagFw = max(fwidth(diagUv), vec2(0.002));
+      vec2 dEdge = abs(fract(diagUv) - 0.5);
+      vec2 brace = 1.0 - smoothstep(vec2(0.055) - diagFw, vec2(0.055) + diagFw, dEdge);
+      float diagMask = clamp(max(brace.x, brace.y), 0.0, 1.0) * (1.0 - smoothstep(0.18, 0.45, max(diagFw.x, diagFw.y)));
+      glazing *= 1.0 - 0.85 * diagMask;
+      glow *= 1.0 - 0.88 * diagMask;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.38, 0.47), diagMask * 0.8);
+    }
+
     glazing *= wall;
     float grazing = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
     float fresnel = pow(grazing, 5.0);
-    // Standard's PMREM specular lobe supplies Schlick reflections even in dark rooms.
     #ifdef TOKYO
       roughnessFactor = mix(0.54, 0.14 + 0.07 * seed, glazing);
       metalnessFactor = mix(0.32, 0.62, glazing);
@@ -221,7 +295,6 @@ const facade = `
     #endif
     diffuseColor.rgb *= mix(vec3(0.42), vec3(0.76 + 0.38 * seed), glazing);
     #ifdef LIMESTONE
-      // Cream slab fronts and a narrow brass rail across each recessed balcony.
       float balcony = 1.0 - smoothstep(0.012, 0.012 + footprint.y, abs(fract(grid.y) - 0.31));
       balcony *= resolved * (1.0 - lobby);
       glow *= 1.0 - 0.76 * balcony;
@@ -241,7 +314,7 @@ const facade = `
       metalnessFactor *= glazing;
       glow *= 2.45;
     #endif
-    vec3 interiorGlow = glow * wall * (0.58 + 0.45 * lobby) * (1.0 - 0.87 * fresnel);
+    vec3 interiorGlow = glow * wall * (0.62 + 0.45 * lobby) * (1.0 - 0.87 * fresnel);
     totalEmissiveRadiance += limitLuminance(interiorGlow, uInteriorLimit.x, uInteriorLimit.y);
   }
 `;
@@ -255,13 +328,17 @@ export class CurtainWallMaterial extends THREE.MeshStandardMaterial {
   ) {
     super({ color: palette.glass, roughness: 0.55, metalness: 0.34, precision: 'highp' });
     const limit = resolveTrackPhotometry(theme).interiorLimit;
+    const atlas = entryMobile ? null : getInteriorAtlasTexture(false);
     if (entryMobile) this.defines.CITY_ENTRY = 1;
     this.onBeforeCompile = shader => {
       shader.uniforms.uWarm = { value: new THREE.Color(palette.warm) };
       shader.uniforms.uCool = { value: new THREE.Color(palette.cool) };
       shader.uniforms.uInteriorLimit = { value: new THREE.Vector2(limit.knee, limit.ceiling) };
+      if (atlas) shader.uniforms.uInteriorAtlas = { value: atlas };
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
+          attribute highp vec3 aFaceRight;
+          attribute highp vec3 aWallCoord;
           attribute highp vec3 aBldgDim;
           attribute highp float aBldgBase;
           attribute highp vec4 aBldgSeed;
@@ -271,6 +348,6 @@ export class CurtainWallMaterial extends THREE.MeshStandardMaterial {
         .replace('#include <common>', '#include <common>\n' + varyings + functions)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + facade);
     };
-    applyAerialPerspective(this, aerial, undefined, entryMobile ? 'city_wall_entry_v2' : 'city_wall_v2');
+    applyAerialPerspective(this, aerial, undefined, entryMobile ? 'city_wall_entry_v3' : 'city_wall_v3');
   }
 }

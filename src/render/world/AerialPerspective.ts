@@ -41,7 +41,7 @@ export interface SlopeTerrainConfig {
  * - Sets `material.userData.preserveShader = true` so mobile optimization retains the atmospheric look.
  */
 export function applyAerialPerspective(
-  material: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial,
+  material: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | THREE.MeshBasicMaterial,
   aerial: AerialPerspectiveConfig,
   slope?: SlopeTerrainConfig,
   cacheTag = 'v1'

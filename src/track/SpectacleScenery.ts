@@ -40,10 +40,13 @@ function waterfront(theme: 'fjord' | 'coaster', group: THREE.Group, resources: W
   const skyline = buildCitySkyline({
     profile: arctic ? 'aurora-village' : 'coaster-harbor', sites, aerial, entryMobile, name: theme,
   });
+  const seen = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture>();
   for (const mesh of [decks, ...skyline]) {
     group.add(mesh);
-    resources.push(mesh.geometry, mesh.material);
+    seen.add(mesh.geometry);
+    seen.add(mesh.material as THREE.Material);
   }
+  for (const r of seen) resources.push(r);
 }
 
 export function buildCoasterHarbor(spline: TrackSpline, group: THREE.Group, resources: WorldResources,

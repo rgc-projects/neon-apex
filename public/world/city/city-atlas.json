@@ -1,0 +1,272 @@
+{
+  "version": "3.0.0",
+  "interiorAtlas": {
+    "path": "world/city/interior-atlas.webp",
+    "path1k": "world/city/interior-atlas-1k.webp",
+    "grid": [
+      4,
+      4
+    ],
+    "tilePx": 512,
+    "gutterPx": 4,
+    "faces": {
+      "back": [
+        0,
+        0,
+        0.5,
+        0.5
+      ],
+      "ceiling": [
+        0.5,
+        0,
+        0.5,
+        0.5
+      ],
+      "floor": [
+        0,
+        0.5,
+        0.5,
+        0.5
+      ],
+      "left": [
+        0.5,
+        0.5,
+        0.25,
+        0.25
+      ],
+      "right": [
+        0.75,
+        0.5,
+        0.25,
+        0.25
+      ],
+      "decor": [
+        0.5,
+        0.75,
+        0.5,
+        0.25
+      ]
+    },
+    "rooms": [
+      {
+        "index": 0,
+        "col": 0,
+        "row": 0,
+        "id": "open-office",
+        "category": "office",
+        "warm": 0.15
+      },
+      {
+        "index": 1,
+        "col": 1,
+        "row": 0,
+        "id": "exec-office",
+        "category": "office",
+        "warm": 0.78
+      },
+      {
+        "index": 2,
+        "col": 2,
+        "row": 0,
+        "id": "meeting-room",
+        "category": "office",
+        "warm": 0.25
+      },
+      {
+        "index": 3,
+        "col": 3,
+        "row": 0,
+        "id": "trading-floor",
+        "category": "office",
+        "warm": 0.2
+      },
+      {
+        "index": 4,
+        "col": 0,
+        "row": 1,
+        "id": "warm-apartment",
+        "category": "residential",
+        "warm": 0.92
+      },
+      {
+        "index": 5,
+        "col": 1,
+        "row": 1,
+        "id": "hotel-suite",
+        "category": "hotel",
+        "warm": 0.95
+      },
+      {
+        "index": 6,
+        "col": 2,
+        "row": 1,
+        "id": "study-library",
+        "category": "residential",
+        "warm": 0.88
+      },
+      {
+        "index": 7,
+        "col": 3,
+        "row": 1,
+        "id": "modern-kitchen",
+        "category": "residential",
+        "warm": 0.72
+      },
+      {
+        "index": 8,
+        "col": 0,
+        "row": 2,
+        "id": "reception-lobby",
+        "category": "lobby",
+        "warm": 0.82
+      },
+      {
+        "index": 9,
+        "col": 1,
+        "row": 2,
+        "id": "design-showroom",
+        "category": "lobby",
+        "warm": 0.12
+      },
+      {
+        "index": 10,
+        "col": 2,
+        "row": 2,
+        "id": "night-restaurant",
+        "category": "retail",
+        "warm": 0.98
+      },
+      {
+        "index": 11,
+        "col": 3,
+        "row": 2,
+        "id": "boutique-retail",
+        "category": "retail",
+        "warm": 0.65
+      },
+      {
+        "index": 12,
+        "col": 0,
+        "row": 3,
+        "id": "night-office",
+        "category": "night",
+        "warm": 0.3
+      },
+      {
+        "index": 13,
+        "col": 1,
+        "row": 3,
+        "id": "maintenance-loft",
+        "category": "utility",
+        "warm": 0.22
+      },
+      {
+        "index": 14,
+        "col": 2,
+        "row": 3,
+        "id": "corridor-hall",
+        "category": "office",
+        "warm": 0.74
+      },
+      {
+        "index": 15,
+        "col": 3,
+        "row": 3,
+        "id": "partial-lounge",
+        "category": "hotel",
+        "warm": 0.88
+      }
+    ]
+  },
+  "commercialAtlas": {
+    "path": "world/city/commercial-atlas.webp",
+    "grid": [
+      4,
+      4
+    ],
+    "tilePx": 256,
+    "gutterPx": 4,
+    "tiles": [
+      {
+        "index": 0,
+        "title": "CHRONO",
+        "style": "storefront"
+      },
+      {
+        "index": 1,
+        "title": "KISSA ROAST",
+        "style": "storefront"
+      },
+      {
+        "index": 2,
+        "title": "KINETIC LAB",
+        "style": "storefront"
+      },
+      {
+        "index": 3,
+        "title": "VELOCE",
+        "style": "storefront"
+      },
+      {
+        "index": 4,
+        "title": "KAZE",
+        "style": "blade"
+      },
+      {
+        "index": 5,
+        "title": "SHIN-BAY",
+        "style": "blade"
+      },
+      {
+        "index": 6,
+        "title": "HIKARI",
+        "style": "blade"
+      },
+      {
+        "index": 7,
+        "title": "SORA",
+        "style": "blade"
+      },
+      {
+        "index": 8,
+        "title": "BAYSHORE",
+        "style": "panel"
+      },
+      {
+        "index": 9,
+        "title": "APEX",
+        "style": "panel"
+      },
+      {
+        "index": 10,
+        "title": "MINATO",
+        "style": "panel"
+      },
+      {
+        "index": 11,
+        "title": "PACIFIC",
+        "style": "panel"
+      },
+      {
+        "index": 12,
+        "title": "GT SERIES",
+        "style": "billboard"
+      },
+      {
+        "index": 13,
+        "title": "AURORA",
+        "style": "billboard"
+      },
+      {
+        "index": 14,
+        "title": "SOLARIS",
+        "style": "billboard"
+      },
+      {
+        "index": 15,
+        "title": "MIDNIGHT",
+        "style": "billboard"
+      }
+    ]
+  }
+}

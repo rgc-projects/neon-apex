@@ -124,10 +124,13 @@ export function harbor(spline: TrackSpline, group: THREE.Group, resources: World
   quays.count = towers.length;
   const skyline = buildCitySkyline({ profile: 'bay-harbor', name: 'harbor', sites: towers, aerial,
     entryMobile: getHardwareCapabilities().entryMobile });
+  const seen = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture>();
   for (const mesh of [quays, ...skyline]) {
-    resources.push(mesh.geometry, mesh.material);
+    seen.add(mesh.geometry);
+    seen.add(mesh.material as THREE.Material);
     group.add(mesh);
   }
+  for (const r of seen) resources.push(r);
   return sites;
 }
 

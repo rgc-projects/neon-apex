@@ -82,6 +82,7 @@ import {
 import type { HudLayoutProfile } from '../settings/TouchHudLayout';
 import { clamp, damp, formatTime } from '../utils/math';
 import { disposeRoadTextures, releaseRoadTextureBuffers } from '../render/road/RoadSurfaceMaterial';
+import { disposeCityAtlases, releaseCityAtlasBuffers } from '../render/city/InteriorAtlas';
 import { getTrackLighting, isDaytimeTrack, WorldLighting } from '../render/lighting/WorldLighting';
 import { computeUserExposure, resolveBloomSettings } from '../render/lighting/PhotometryResolver';
 import { evaluateTunnelHeadlightFactor } from '../render/lighting/TunnelLighting';
@@ -393,6 +394,7 @@ export class GameEngine {
           () => this.sunShadows.dispose(),
           () => this.disposePipeline(),
           () => releaseRoadTextureBuffers(),
+          () => releaseCityAtlasBuffers(),
           () => this.releaseSceneBuffers(),
         ]) {
           try {
@@ -4279,6 +4281,7 @@ export class GameEngine {
     this.clearRecentWorlds();
     this.clearShowcaseCache();
     disposeRoadTextures();
+    disposeCityAtlases();
     this.trackBuild?.dispose();
     this.sceneryBuild?.dispose();
     this.destructibles?.dispose();

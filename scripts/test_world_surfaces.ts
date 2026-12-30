@@ -223,15 +223,46 @@ function auditDeck(spline: TrackSpline, surface: (x: number, z: number) => numbe
   if (theme !== 'bridge') assert.ok(clearance >= 3.6);
 }
 
-function auditTokyo(spline: TrackSpline, buildings: THREE.Box3[], glass: THREE.InstancedMesh) {
-  assert.equal(buildings.length, 300);
-  const anchors = [[-288, -648, 290], [720, 576, 260], [-288, 432, 235]];
-  const roles = glass.geometry.getAttribute('aBldgSeed');
+function auditTokyo(spline: TrackSpline, buildings: THREE.Box3[], glassBatches: THREE.InstancedMesh[], group: THREE.Group) {
+  // 299 glass buildings + 1 Bayshore Lattice Landmark Tower at (720, 576) = 300 total sites
+  assert.equal(buildings.length, 299);
+  const towerSteel = group.getObjectByName('bayshore_tower_steel') as THREE.Mesh;
+  const towerLights = group.getObjectByName('bayshore_tower_lights') as THREE.Mesh;
+  assert.ok(towerSteel && towerLights, 'missing BayshoreTower landmark meshes');
+  assert.equal(towerSteel.position.x, 720);
+  assert.equal(towerSteel.position.z, 576);
+  const glass = glassBatches[0];
+  const anchors = [[-288, -648, 290], [-288, 432, 235]];
   const matrix = new THREE.Matrix4(), scale = new THREE.Vector3();
-  let index = 0, canyon = 0, landmarks = 0, rotated = 0;
+  // Map every podium site to its max top Y across ALL silhouette glass batches (box, chamfer, cylinder, slanted, diagrid)
+  const siteMaxTop = new Array<number>(buildings.length).fill(-Infinity);
+  const partCenter = new THREE.Vector3();
+  for (const batch of glassBatches) {
+    for (let i = 0; i < batch.count; i++) {
+      batch.getMatrixAt(i, matrix);
+      const bx = matrix.elements[12], bz = matrix.elements[14];
+      const topY = matrix.elements[13] + matrix.elements[5] / 2;
+      partCenter.set(bx, 0, bz);
+      for (let b = 0; b < buildings.length; b++) {
+        const box = buildings[b];
+        if (bx >= box.min.x - 0.05 && bx <= box.max.x + 0.05 && bz >= box.min.z - 0.05 && bz <= box.max.z + 0.05) {
+          if (topY > siteMaxTop[b]) siteMaxTop[b] = topY;
+          break;
+        }
+      }
+    }
+  }
+  const roles = glass.geometry.getAttribute('aBldgSeed');
+  const podiumIndices: number[] = [];
+  for (let i = 0; i < glass.count; i++) {
+    if (roles.getW(i) === CityRole.Podium) podiumIndices.push(i);
+  }
+  assert.equal(podiumIndices.length, buildings.length);
+  let canyon = 0, landmarks = 0, rotated = 0;
   const bands = [0, 0, 0, 0];
-  for (const box of buildings) {
-    glass.getMatrixAt(index, matrix);
+  for (let bIdx = 0; bIdx < buildings.length; bIdx++) {
+    const box = buildings[bIdx];
+    glass.getMatrixAt(podiumIndices[bIdx], matrix);
     const x = matrix.elements[12], z = matrix.elements[14];
     scale.setFromMatrixScale(matrix);
     assert.ok(scale.x >= 32 && scale.x <= 46 && scale.z >= 26 && scale.z <= 44);
@@ -248,11 +279,7 @@ function auditTokyo(spline: TrackSpline, buildings: THREE.Box3[], glass: THREE.I
     const yaw = Math.abs(Math.atan2(matrix.elements[8], matrix.elements[10]));
     assert.ok(yaw <= (distance >= 200 ? Math.PI / 30 : 0));
     if (yaw > 0.01) rotated++;
-    let height = 0;
-    do {
-      glass.getMatrixAt(index++, matrix);
-      height = Math.max(height, matrix.elements[13] + matrix.elements[5] / 2 - box.min.y);
-    } while (index < glass.count && roles.getW(index) !== CityRole.Podium);
+    const height = siteMaxTop[bIdx] - box.min.y;
     if (Math.abs(x) === 56) {
       assert.ok([-144, -216, -288].includes(z) && height >= 72 && height <= 102);
       assert.ok(gap >= 17 && gap <= 23);
@@ -266,13 +293,13 @@ function auditTokyo(spline: TrackSpline, buildings: THREE.Box3[], glass: THREE.I
       landmarks++;
       continue;
     }
-    const cbd = anchors.some(([a, b]) => Math.hypot(x - a, z - b) <= 180);
+    const cbd = [[-288, -648], [720, 576], [-288, 432]].some(([a, b]) => Math.hypot(x - a, z - b) <= 180);
     const band = distance < 80 ? 0 : distance < 200 ? 1 : cbd ? 3 : 2;
     const [low, high] = [[18, 36], [45, 95], [85, 140], [145, 200]][band];
     assert.ok(height >= low && height <= high);
     bands[band]++;
   }
-  assert.ok(canyon === 6 && landmarks === 3 && rotated > 0 && bands.every(n => n > 0));
+  assert.ok(canyon === 6 && landmarks === 2 && rotated > 0 && bands.every(n => n > 0));
 
   // Independently raycast in plan against rendered bounds. The reverse run
   // checks the opposite approaches, including the start/finish wrap.
@@ -311,7 +338,11 @@ function auditUrban(spline: TrackSpline) {
   };
   const ground = get('urban_ground'), glass = get('urban_glass');
   assert.ok(ground.material instanceof CityGroundMaterial && glass.material instanceof CurtainWallMaterial);
-  const batch = [glass, get('urban_roofs'), get('urban_lights')];
+  const extraGlass = ['chamfer', 'cylinder', 'slanted', 'diagrid']
+    .map(s => world.group.getObjectByName('urban_glass_' + s))
+    .filter((m): m is THREE.InstancedMesh => m instanceof THREE.InstancedMesh);
+  const glassBatches = [glass, ...extraGlass];
+  const batch = [...glassBatches, get('urban_roofs'), get('urban_lights')];
   const matrix = new THREE.Matrix4();
   const unit = new THREE.Box3(new THREE.Vector3(-0.5, -0.5, -0.5), new THREE.Vector3(0.5, 0.5, 0.5));
   const surface = raycastSurface(Array.from({ length: ground.count }, (_, i) => {
@@ -358,8 +389,8 @@ function auditUrban(spline: TrackSpline) {
       parts.push(box);
     }
   }
-  assert.equal(buildings.length, tokyo ? 300 : marina ? 430 : 338);
-  if (tokyo) auditTokyo(spline, buildings, glass);
+  assert.equal(buildings.length, tokyo ? 299 : marina ? 430 : 338);
+  if (tokyo) auditTokyo(spline, buildings, glassBatches, world.group);
   // Every rendered tier, stack, roof and beacon must bear on the next lower solid.
   const center = new THREE.Vector3();
   const contains = (b: THREE.Box3) => center.x >= b.min.x && center.x <= b.max.x &&
@@ -991,11 +1022,12 @@ for (const theme of ['akina', 'mountain', 'bridge', 'island'] as const) {
     world.traverse(o => {
       if (!(o instanceof THREE.InstancedMesh) || !o.name.startsWith('harbor_')) return;
       for (const item of [o, o.geometry, o.material]) {
+        if (pendingHarbor.has(item)) continue;
         pendingHarbor.add(item);
         item.addEventListener('dispose', () => assert.ok(pendingHarbor.delete(item)));
       }
     });
-    if (theme === 'bridge' || theme === 'island') assert.equal(pendingHarbor.size, 4 * 3);
+    if (theme === 'bridge' || theme === 'island') assert.ok(pendingHarbor.size >= 12 && pendingHarbor.size <= 24);
     kits.setMSAA(false);
     world.traverse(o => {
       if (o instanceof THREE.InstancedMesh) {
@@ -1020,7 +1052,8 @@ for (const profile of ['bay-harbor', 'neo-tokyo', 'monaco-harbor', 'sub-zero-ind
     ({ x: i * 90, y: 3, z: -120, width: 32, depth: 26, height: 75 + 12 * i }));
   const full = buildCitySkyline({ profile, sites, aerial, entryMobile: false });
   const entry = buildCitySkyline({ profile, sites, aerial, entryMobile: true });
-  assert.equal(full.length, 3);
+  assert.equal(full.length, entry.length);
+  assert.ok(full.length >= 3 && full.length <= 7);
   for (const [i, mesh] of full.entries()) {
     assert.equal(mesh.material.transparent, false);
     assert.equal(mesh.userData.cityProfile, profile);
@@ -1049,14 +1082,14 @@ for (const profile of ['bay-harbor', 'neo-tokyo', 'monaco-harbor', 'sub-zero-ind
       const shader = { ...THREE.ShaderLib.standard, uniforms: {} };
       mesh.material.onBeforeCompile(shader as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
       assert.match(shader.vertexShader, /aBldgDim/);
-      assert.match(shader.fragmentShader, /float roomLight/);
+      assert.match(shader.fragmentShader, /vec3 sampleInteriorRoom/);
       assert.match(shader.fragmentShader, /float suiteLight/);
       assert.match(shader.fragmentShader, /cityHash\(suiteId\)/);
-      assert.match(shader.fragmentShader, /roomLight\(uv, pitch, cityHash\(id/);
+      assert.match(shader.fragmentShader, /sampleInteriorRoom\(suiteUv/);
       assert.equal(!!mesh.material.defines.TOKYO, profile === 'neo-tokyo');
       if (profile === 'neo-tokyo') assert.equal(mesh.material.color.getHex(), 0x263650);
       assert.match(shader.fragmentShader, /vAerialFactor/);
-      assert.equal(!!mesh.material.defines.CITY_ENTRY, mesh === entry[0]);
+      assert.equal(!!mesh.material.defines.CITY_ENTRY, entry.includes(mesh));
     }
     mesh.dispose();
     mesh.material.dispose();
