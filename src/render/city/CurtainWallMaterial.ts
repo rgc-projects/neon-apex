@@ -9,8 +9,11 @@ export interface WindowPalette {
 
 const varyings = `
   varying highp vec2 vWallMeters;
-  flat varying highp vec3 vWallSize;
+  flat varying highp vec4 vWallSize;
   flat varying highp vec4 vBuilding;
+  #ifndef TIMBER
+    flat varying highp vec4 vPaneLayout;
+  #endif
   #ifndef CITY_ENTRY
     varying highp vec3 vRoomRay;
   #endif
@@ -23,9 +26,23 @@ const vertex = `
   float span = dot(abs(across), aBldgDim);
   // Decorrelate faces, successive setbacks and the two wings of a twin tower.
   float section = fract(dot(instanceMatrix[3].xy, vec2(0.071, 0.031)));
-  vWallSize = vec3(span, aBldgDim.y, section + dot(normal, vec3(1.0, 0.0, 2.0)));
+  vWallSize = vec4(span, aBldgDim.y, section + dot(normal, vec3(1.0, 0.0, 2.0)), aBldgBase);
   vWallMeters = vec2(dot(local, across), local.y) + 0.5 * vWallSize.xy;
   vBuilding = aBldgSeed;
+  #ifndef TIMBER
+    // Fit whole panes once per face and keep floor numbering across setbacks.
+    vec2 pitch = vec2(1.6 + 0.8 * fract(aBldgSeed.y * 13.7), 3.2 + aBldgSeed.y);
+    #ifdef LIMESTONE
+      pitch.x *= 1.6;
+    #endif
+    #ifdef UTILITY
+      pitch = vec2(2.6, 5.8);
+    #endif
+    float panes = max(2.0, floor(span / pitch.x + 0.5));
+    float firstLevel = floor(aBldgBase / pitch.y + 0.5);
+    float floors = max(1.0, floor((aBldgBase + aBldgDim.y) / pitch.y + 0.5) - firstLevel);
+    vPaneLayout = vec4(max(0.1, span / panes), aBldgDim.y / floors, panes, firstLevel);
+  #endif
   #ifndef CITY_ENTRY
     // Project the eye-to-surface vector on an orthonormal facade frame.
     // Strip the box scale before projection to keep all three axes in meters.
@@ -91,16 +108,12 @@ const facade = `
   float style = vBuilding.x, seed = vBuilding.y, occupancy = vBuilding.z;
   float lobby = 1.0 - step(0.5, vBuilding.w);
   float residential = float(style == 2.0 || style == 4.0);
-  vec2 pitch = vec2(1.6 + 0.8 * fract(seed * 13.7), 3.2 + seed);
-  #ifdef LIMESTONE
-    pitch.x *= 1.6;
-  #endif
-  #ifdef UTILITY
-    pitch = vec2(2.6, 5.8);
-  #endif
   #ifdef TIMBER
-    pitch = vec2(vWallSize.x / max(1.0, floor(vWallSize.x / 3.2)), vWallSize.y / 2.0);
+    vec2 pitch = vec2(vWallSize.x / max(1.0, floor(vWallSize.x / 3.2)), vWallSize.y / 2.0);
     pitch.x = max(pitch.x, 1.0);
+  #else
+    vec2 pitch = vPaneLayout.xy;
+    float panes = vPaneLayout.z, firstLevel = vPaneLayout.w;
   #endif
   vec2 grid = vWallMeters / pitch;
   vec2 footprint = max(fwidth(grid), vec2(0.0001));
@@ -113,12 +126,22 @@ const facade = `
     float column = style == 3.0 ? 1.3 : 0.63;
     vec2 trim = smoothstep(vec2(column, 0.32) - aa, vec2(column, 0.32) + aa, edge);
     float wall = trim.x * trim.y;
-    float warm = clamp(0.12 + 0.43 * residential + 0.31 * fract(seed * 11.0) + 0.56 * lobby, 0.0, 1.0);
-    // Sample occupancy at the floor center so a room cannot switch halfway up its pane.
-    float level = mix(grid.y, floor(grid.y) + 0.5, smoothstep(1.35, 2.0, pixels));
+    vec2 cell = floor(grid);
+    float level = mix(grid.y, cell.y + 0.5, smoothstep(1.35, 2.0, pixels));
+    #ifndef TIMBER
+      level += firstLevel;
+      lobby *= 1.0 - step(1.0, cell.y);
+    #endif
     float floorBand = 0.5 + 0.5 * cos(level * 0.64 + seed * 37.0);
     floorBand = mix(floorBand, 0.5, smoothstep(0.6, 2.0, footprint.y));
-    float density = clamp(occupancy + 0.26 * (floorBand - 0.5) + lobby * 0.52, 0.04, 1.0);
+    #ifdef TIMBER
+      float warm = clamp(0.12 + 0.43 * residential + 0.31 * fract(seed * 11.0) + 0.56 * lobby, 0.0, 1.0);
+      float density = clamp(occupancy + 0.26 * (floorBand - 0.5) + lobby * 0.52, 0.04, 1.0);
+    #else
+      float dominantWarm = step(0.60 - 0.34 * residential, fract(seed * 11.0));
+      float warm = mix(0.15 + 0.70 * dominantWarm, 1.0, lobby);
+      float density = mix(occupancy + 0.10 * (floorBand - 0.5), 0.80 + 0.15 * seed, lobby);
+    #endif
     float spandrel = style == 2.0 ? 0.19 : style == 3.0 ? 0.16 : 0.11;
     // On oblique views the floor spacing can still be resolved after the
     // mullions disappear. Filter each axis before averaging whole suites.
@@ -144,16 +167,30 @@ const facade = `
       if (resolved < 1.0) glow *= suiteLight(grid, footprint, seed);
     #endif
     if (resolved > 0.0) {
-      vec2 cell = floor(grid);
       vec2 uv = fract(grid);
-      float floorId = cell.y + seed * 431.0 + fract(vWallSize.z) * 17.0;
-      float mechanical = float(mod(cell.y + floor(seed * 9.0), 13.0) == 12.0) * (1.0 - lobby);
-      float windowMask = pane.x * pane.y * (1.0 - mechanical);
+      #ifdef TIMBER
+        float floorId = cell.y + seed * 431.0 + fract(vWallSize.z) * 17.0;
+        float mechanical = 0.0;
+      #else
+        float story = firstLevel + cell.y;
+        float floorId = story + seed * 431.0;
+        float mechanical = float(mod(story, 13.0) == 12.0);
+      #endif
       float row = cityHash(vec2(floorId, seed));
       vec2 id = vec2(cell.x + 83.0 * vWallSize.z, floorId);
-      float lit = step(cityHash(id), density + (row - 0.5) * 0.46);
-      float decor = cityHash(id + 17.31);
-      vec3 tint = mix(uCool, uWarm, step(decor, warm));
+      #ifdef TIMBER
+        vec2 suiteId = id;
+        density += (row - 0.5) * 0.46;
+      #else
+        // Distribute any remainder across suites so the last pane never stands alone.
+        float suiteWidth = 2.0 + floor(4.0 * fract(row * 7.0));
+        float suites = min(floor(0.5 * panes), ceil(panes / suiteWidth));
+        vec2 suiteId = vec2(floor(cell.x * suites / panes) + 83.0 * vWallSize.z, floorId);
+        density = mix(density, 1.0, step(0.96, row) * (1.0 - lobby));
+      #endif
+      float windowMask = pane.x * pane.y * (1.0 - mechanical);
+      float lit = step(cityHash(suiteId), density);
+      vec3 tint = mix(uCool, uWarm, step(cityHash(suiteId + 17.31), warm));
       float room = 0.82;
       #ifndef CITY_ENTRY
         if (pixels > 6.0 && lit * windowMask > 0.0) {
@@ -169,8 +206,14 @@ const facade = `
     float grazing = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
     float fresnel = pow(grazing, 5.0);
     // Standard's PMREM specular lobe supplies Schlick reflections even in dark rooms.
-    roughnessFactor = mix(0.54, 0.16 + 0.07 * seed, glazing);
-    metalnessFactor = mix(0.32, 0.59, glazing);
+    #ifdef TOKYO
+      roughnessFactor = mix(0.54, 0.14 + 0.07 * seed, glazing);
+      metalnessFactor = mix(0.32, 0.62, glazing);
+      glow *= 1.0 - 0.15 * smoothstep(80.0, 220.0, vWallSize.w + vWallMeters.y);
+    #else
+      roughnessFactor = mix(0.54, 0.16 + 0.07 * seed, glazing);
+      metalnessFactor = mix(0.32, 0.59, glazing);
+    #endif
     diffuseColor.rgb *= mix(vec3(0.42), vec3(0.76 + 0.38 * seed), glazing);
     #ifdef LIMESTONE
       // Cream slab fronts and a narrow brass rail across each recessed balcony.
@@ -207,6 +250,7 @@ export class CurtainWallMaterial extends THREE.MeshStandardMaterial {
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
           attribute highp vec3 aBldgDim;
+          attribute highp float aBldgBase;
           attribute highp vec4 aBldgSeed;
           ${varyings}`)
         .replace('#include <project_vertex>', '#include <project_vertex>\n' + vertex);

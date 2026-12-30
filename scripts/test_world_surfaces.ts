@@ -127,10 +127,15 @@ function auditStreetLights(spline: TrackSpline) {
       createElement: () => ({ getContext: () => context }),
     } });
     for (const cfg of TRACK_CONFIGS) {
+      let forward: ReturnType<typeof auditUrban> | undefined;
       for (const direction of ['forward', 'reverse'] as const) {
         const spline = new TrackSpline(createTrackVariant(cfg, direction));
         auditStreetLights(spline);
-        if (cfg.theme === 'city' || cfg.theme === 'tunnel') auditUrban(spline);
+        if (cfg.theme === 'city' || cfg.theme === 'tunnel') {
+          const layout = auditUrban(spline);
+          if (direction === 'forward') forward = layout;
+          else assert.deepEqual(layout, forward, cfg.id + ' reversed urban layout');
+        }
       }
     }
     // Force overlap at the midpoint (13 * 1.45 m < 24 m) and place a
@@ -218,6 +223,84 @@ function auditDeck(spline: TrackSpline, surface: (x: number, z: number) => numbe
   if (theme !== 'bridge') assert.ok(clearance >= 3.6);
 }
 
+function auditTokyo(spline: TrackSpline, buildings: THREE.Box3[], glass: THREE.InstancedMesh) {
+  assert.equal(buildings.length, 300);
+  const anchors = [[-288, -648, 290], [720, 576, 260], [-288, 432, 235]];
+  const roles = glass.geometry.getAttribute('aBldgSeed');
+  const matrix = new THREE.Matrix4(), scale = new THREE.Vector3();
+  let index = 0, canyon = 0, landmarks = 0, rotated = 0;
+  const bands = [0, 0, 0, 0];
+  for (const box of buildings) {
+    glass.getMatrixAt(index, matrix);
+    const x = matrix.elements[12], z = matrix.elements[14];
+    scale.setFromMatrixScale(matrix);
+    assert.ok(scale.x >= 32 && scale.x <= 46 && scale.z >= 26 && scale.z <= 44);
+    assert.ok(box.max.x <= 612 || box.min.z >= 396 || box.max.z <= -396, 'bay frontage');
+    // The avenues extend out of Turn 1 beyond the financial canyon.
+    assert.ok(box.min.z >= -396 || box.min.x >= 36 || box.max.x <= -36, 'north avenue');
+    assert.ok(box.min.x >= 0 || box.min.z >= -396 || box.max.z <= -468, 'west avenue');
+    let distance = Infinity, gap = Infinity;
+    for (const { pos } of spline.samples) {
+      distance = Math.min(distance, Math.hypot(pos.x - x, pos.z - z));
+      gap = Math.min(gap, Math.hypot(Math.max(0, box.min.x - pos.x, pos.x - box.max.x),
+        Math.max(0, box.min.z - pos.z, pos.z - box.max.z)) - spline.halfWidth);
+    }
+    const yaw = Math.abs(Math.atan2(matrix.elements[8], matrix.elements[10]));
+    assert.ok(yaw <= (distance >= 200 ? Math.PI / 30 : 0));
+    if (yaw > 0.01) rotated++;
+    let height = 0;
+    do {
+      glass.getMatrixAt(index++, matrix);
+      height = Math.max(height, matrix.elements[13] + matrix.elements[5] / 2 - box.min.y);
+    } while (index < glass.count && roles.getW(index) !== CityRole.Podium);
+    if (Math.abs(x) === 56) {
+      assert.ok([-144, -216, -288].includes(z) && height >= 72 && height <= 102);
+      assert.ok(gap >= 17 && gap <= 23);
+      canyon++;
+      continue;
+    }
+    assert.ok(gap >= 22, 'Tokyo road-edge setback');
+    const anchor = anchors.find(([a, b]) => a === x && b === z);
+    if (anchor) {
+      assert.ok(Math.abs(height - anchor[2]) < 0.001);
+      landmarks++;
+      continue;
+    }
+    const cbd = anchors.some(([a, b]) => Math.hypot(x - a, z - b) <= 180);
+    const band = distance < 80 ? 0 : distance < 200 ? 1 : cbd ? 3 : 2;
+    const [low, high] = [[18, 36], [45, 95], [85, 140], [145, 200]][band];
+    assert.ok(height >= low && height <= high);
+    bands[band]++;
+  }
+  assert.ok(canyon === 6 && landmarks === 3 && rotated > 0 && bands.every(n => n > 0));
+
+  // Independently raycast in plan against rendered bounds. The reverse run
+  // checks the opposite approaches, including the start/finish wrap.
+  const obstacles = buildings.map(b => {
+    const expanded = b.clone().expandByScalar(4);
+    expanded.min.y = -1;
+    expanded.max.y = 1;
+    return expanded;
+  });
+  const ray = new THREE.Ray(), hit = new THREE.Vector3(), aim = new THREE.Vector3();
+  for (const { pos, s } of spline.samples) {
+    ray.origin.set(pos.x, 0, pos.z);
+    for (const ahead of [75, 120, 150]) {
+      const target = spline.getFrameAtDistance(s + ahead);
+      for (const side of [-1, 0, 1]) {
+        aim.copy(target.pos).addScaledVector(target.right, side * spline.halfWidth).setY(0);
+        ray.lookAt(aim);
+        const lengthSq = ray.origin.distanceToSquared(aim);
+        for (const obstacle of obstacles) {
+          if (ray.intersectBox(obstacle, hit) && ray.origin.distanceToSquared(hit) <= lengthSq) {
+            assert.fail(`Tokyo sightline blocked at ${s}m, looking ${ahead}m ahead, side ${side}`);
+          }
+        }
+      }
+    }
+  }
+}
+
 function auditUrban(spline: TrackSpline) {
   const { config: cfg } = spline;
   const world = buildScenery(spline);
@@ -240,10 +323,23 @@ function auditUrban(spline: TrackSpline) {
   }));
   const floor = GROUND_Y[cfg.theme];
   const marina = cfg.id === 'monaco-harbor';
+  const tokyo = cfg.id === 'neo-tokyo';
   const water = world.group.children.find(o => o instanceof THREE.Mesh && o.material instanceof WaterMaterial);
-  assert.equal(!!water, marina);
+  assert.equal(!!water, marina || tokyo);
   if (water instanceof THREE.Mesh) assert.ok(water.material.defines.MARINA && water.material.defines.REFLECT_SKY);
-  auditDeck(spline, (x, z) => marina ? Math.max(floor, surface(x, z)) : surface(x, z));
+  if (tokyo) {
+    assert.ok(water instanceof THREE.Mesh);
+    const bay = raycastSurface([water]);
+    for (let z = -395; z <= 395; z += 10) {
+      assert.equal(surface(611, z), floor);
+      for (const x of [613, 648, 792, 936, 1080, 1152]) {
+        assert.equal(surface(x, z), -Infinity, 'parcel covering bay');
+        assert.ok(Math.abs(bay(x, z) - (floor - 1)) < 0.001);
+      }
+    }
+    for (const z of [-397, 397]) assert.equal(surface(648, z), floor);
+  }
+  auditDeck(spline, (x, z) => Math.max(water?.position.y ?? -Infinity, surface(x, z)));
   const buildings: THREE.Box3[] = [], parts: THREE.Box3[] = [];
   const role = glass.geometry.getAttribute('aBldgSeed');
   for (const mesh of batch) {
@@ -251,7 +347,7 @@ function auditUrban(spline: TrackSpline) {
     for (let i = 0; i < mesh.count; i++) {
       mesh.getMatrixAt(i, matrix);
       const box = unit.clone().applyMatrix4(matrix);
-      if (marina) assert.ok(box.min.y > floor);
+      if (water) assert.ok(box.min.y > water.position.y, 'submerged building');
       if (mesh === glass && role.getW(i) === CityRole.Podium) {
         buildings.push(box);
         for (const u of [-0.5, 0, 0.5]) for (const v of [-0.5, 0, 0.5]) {
@@ -262,7 +358,8 @@ function auditUrban(spline: TrackSpline) {
       parts.push(box);
     }
   }
-  assert.ok(buildings.length > 100);
+  assert.equal(buildings.length, tokyo ? 300 : marina ? 430 : 338);
+  if (tokyo) auditTokyo(spline, buildings, glass);
   // Every rendered tier, stack, roof and beacon must bear on the next lower solid.
   const center = new THREE.Vector3();
   const contains = (b: THREE.Box3) => center.x >= b.min.x && center.x <= b.max.x &&
@@ -344,6 +441,7 @@ function auditUrban(spline: TrackSpline) {
   world.dispose();
   assert.equal(pending.size, 0);
   console.log('[Urban raycast]', cfg.id, cfg.isReverseVariant ? 'reverse' : 'forward', buildings.length, 'sites,', piers, 'piers,', lens, 'lenses');
+  return [ground, ...batch].map(mesh => mesh.instanceMatrix.array);
 }
 
 function auditManx(spline: TrackSpline, group: THREE.Group, trees: THREE.Matrix4[], shrubs: THREE.Matrix4[]) {
@@ -928,12 +1026,21 @@ for (const profile of ['bay-harbor', 'neo-tokyo', 'monaco-harbor', 'sub-zero-ind
     assert.deepEqual(mesh.instanceMatrix.array, entry[i].instanceMatrix.array);
     assert.deepEqual(mesh.instanceColor?.array, entry[i].instanceColor?.array);
   }
-  for (const key of ['aBldgDim', 'aBldgSeed']) {
+  for (const key of ['aBldgDim', 'aBldgBase', 'aBldgSeed']) {
     const attribute = full[0].geometry.getAttribute(key);
     assert.ok(attribute instanceof THREE.InstancedBufferAttribute);
-    assert.equal(attribute.itemSize, key === 'aBldgDim' ? 3 : 4);
+    assert.equal(attribute.itemSize, key === 'aBldgDim' ? 3 : key === 'aBldgBase' ? 1 : 4);
     assert.equal(attribute.count, full[0].count);
     assert.deepEqual(attribute.array, entry[0].geometry.getAttribute(key).array);
+  }
+  const occupancy = {
+    'bay-harbor': 0.34, 'neo-tokyo': 0.30, 'monaco-harbor': 0.39,
+    'sub-zero-industrial': 0.25, 'aurora-village': 0.76, 'coaster-harbor': 0.40,
+  }[profile];
+  const seeds = full[0].geometry.getAttribute('aBldgSeed');
+  for (let i = 0; i < seeds.count; i++) {
+    assert.ok(Math.abs(seeds.getZ(i) - occupancy) <= (profile === 'aurora-village' ? 0.17 : 0.035));
+    if (seeds.getW(i) !== CityRole.Podium) assert.equal(seeds.getZ(i), seeds.getZ(i - 1));
   }
   assert.notEqual(full[0].material.customProgramCacheKey(), entry[0].material.customProgramCacheKey());
   for (const mesh of [...full, ...entry]) {
@@ -943,6 +1050,10 @@ for (const profile of ['bay-harbor', 'neo-tokyo', 'monaco-harbor', 'sub-zero-ind
       assert.match(shader.vertexShader, /aBldgDim/);
       assert.match(shader.fragmentShader, /float roomLight/);
       assert.match(shader.fragmentShader, /float suiteLight/);
+      assert.match(shader.fragmentShader, /cityHash\(suiteId\)/);
+      assert.match(shader.fragmentShader, /roomLight\(uv, pitch, cityHash\(id/);
+      assert.equal(!!mesh.material.defines.TOKYO, profile === 'neo-tokyo');
+      if (profile === 'neo-tokyo') assert.equal(mesh.material.color.getHex(), 0x263650);
       assert.match(shader.fragmentShader, /vAerialFactor/);
       assert.equal(!!mesh.material.defines.CITY_ENTRY, mesh === entry[0]);
     }

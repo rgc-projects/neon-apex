@@ -165,7 +165,7 @@ export function* buildScenerySteps(spline: TrackSpline, msaa = false, preset = s
   groundGeo.rotateX(-Math.PI / 2);
 
   let groundMat: THREE.Material;
-  if (cfg.theme === 'bridge' || cfg.id === 'monaco-harbor' || isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'coaster') {
+  if (cfg.theme === 'bridge' || cfg.theme === 'city' || isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'coaster') {
     const normal = createWaveNormal();
     disposables.push(normal);
     water = new WaterMaterial(cfg.theme, normal, skyMat.map!);
@@ -199,6 +199,8 @@ export function* buildScenerySteps(spline: TrackSpline, msaa = false, preset = s
     isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'canyon' || cfg.theme === 'dune' || cfg.theme === 'sakura' || cfg.theme === 'coaster' ? trackCenterZ : 0
   );
   if (skyClock) groundPlane.renderOrder = 9;
+  // Let the opaque parcels and towers reject hidden wave/reflection fragments.
+  if (cfg.id === 'neo-tokyo') groundPlane.renderOrder = 3;
   group.add(groundPlane);
   disposables.push(groundGeo, groundMat);
 
