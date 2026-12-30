@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import type { LiveryPatternId, PaintFinish } from '../progression/VehicleVisualLoadout';
+import {
+  buildVehicleLightingFragmentChunk,
+  VEHICLE_LIGHTING_DECLARATIONS_GLSL,
+  type VehicleLightingUniforms,
+} from '../render/lighting/VehicleLighting';
 
 const patternIds: Record<LiveryPatternId, number> = {
   none: 0, 'dual-stripes': 1, 'offset-gt': 2, 'two-tone': 3, 'cyber-fade': 4,
@@ -182,9 +187,24 @@ function filterSpecular(fragment: string): string {
 }
 
 export class ChassisPaint {
-  installTrim(mat: THREE.MeshStandardMaterial): void {
-    mat.customProgramCacheKey = () => 'neon-apex-paint-trim-v1';
-    mat.onBeforeCompile = shader => { shader.fragmentShader = filterSpecular(shader.fragmentShader); };
+  installTrim(
+    mat: THREE.MeshStandardMaterial,
+    lighting?: VehicleLightingUniforms,
+    enableDynamicLighting = false
+  ): void {
+    const useDyn = Boolean(enableDynamicLighting && lighting);
+    mat.customProgramCacheKey = () => (useDyn ? 'neon-apex-paint-trim-v2_vlight' : 'neon-apex-paint-trim-v1');
+    mat.onBeforeCompile = shader => {
+      let frag = filterSpecular(shader.fragmentShader);
+      if (useDyn && lighting) {
+        Object.assign(shader.uniforms, lighting);
+        frag = VEHICLE_LIGHTING_DECLARATIONS_GLSL + frag.replace(
+          '#include <lights_fragment_end>',
+          buildVehicleLightingFragmentChunk(false)
+        );
+      }
+      shader.fragmentShader = frag;
+    };
   }
 
   private readonly uniforms = {
@@ -194,23 +214,36 @@ export class ChassisPaint {
     apexSecondary: { value: new THREE.Color() }, apexAccent: { value: new THREE.Color() },
   };
 
-  install(mat: THREE.MeshStandardMaterial, chassis: THREE.Group, carId: string): void {
+  install(
+    mat: THREE.MeshStandardMaterial,
+    chassis: THREE.Group,
+    carId: string,
+    lighting?: VehicleLightingUniforms,
+    enableDynamicLighting = false
+  ): void {
     const u = this.uniforms;
+    const useDyn = Boolean(enableDynamicLighting && lighting);
     if (carId === 'phantom-x') u.apexDoor.value.set(-.16,.51,.195);
     if (carId === 'drift-k') u.apexDoor.value.set(-.23,.63,.245);
     if (carId === 'eclipse-evo') u.apexDoor.value.set(-.34,.62,.205);
     // Batched body, preserved GLB nodes and wing parts have different local origins.
-    mat.customProgramCacheKey = () => 'neon-apex-chassis-paint-v2';
+    mat.customProgramCacheKey = () => (useDyn ? 'neon-apex-chassis-paint-v3_vlight' : 'neon-apex-chassis-paint-v2');
     mat.onBeforeRender = () => { u.apexInverse.value.copy(chassis.matrixWorld).invert(); };
     mat.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, u);
+      if (useDyn && lighting) Object.assign(shader.uniforms, lighting);
       shader.vertexShader = `uniform mat4 apexInverse;
         varying vec3 vChassisPos; varying vec3 vLongAxis;
         ` + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
           vChassisPos = ((apexInverse * modelMatrix) * vec4(transformed,1.)).xyz;
           vLongAxis = mat3(viewMatrix) * vec3(apexInverse[0].z,apexInverse[1].z,apexInverse[2].z);`);
-      shader.fragmentShader = declarations + filterSpecular(shader.fragmentShader).replace('#include <normal_fragment_maps>',
-        '#include <normal_fragment_maps>\n' + surface);
+      let frag = declarations + (useDyn ? VEHICLE_LIGHTING_DECLARATIONS_GLSL : '') +
+        filterSpecular(shader.fragmentShader).replace('#include <normal_fragment_maps>',
+          '#include <normal_fragment_maps>\n' + surface);
+      if (useDyn && lighting) {
+        frag = frag.replace('#include <lights_fragment_end>', buildVehicleLightingFragmentChunk(false));
+      }
+      shader.fragmentShader = frag;
     };
   }
 

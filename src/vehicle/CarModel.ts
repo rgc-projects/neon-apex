@@ -26,6 +26,12 @@ import {
 } from './ModelMountProfiles';
 import { sharedPartPool } from './SharedPartPool';
 import { ChassisPaint } from './ChassisPaint';
+import { getHardwareCapabilities } from '../settings/SettingsManager';
+import {
+  buildVehicleLightingFragmentChunk,
+  createVehicleLightingUniforms,
+  VEHICLE_LIGHTING_DECLARATIONS_GLSL,
+} from '../render/lighting/VehicleLighting';
 import { buildExhaustPart, ExhaustHandle } from './ExhaustBuilder';
 import { buildSpoilerPart, PartHandle } from './SpoilerBuilder';
 import { supercarAssets } from './SupercarLoader';
@@ -104,8 +110,11 @@ export class CarModel {
   private headlightBeamMat: THREE.MeshBasicMaterial | null = null;
   private headlightBeamBaseOpacity = 0.16;
   private headlightBeamFactor = 1;
+  private headlightTintHex = 0xeef5ff;
+  private analyticalHeadlights = false;
   private headlightBeamL: THREE.Mesh | null = null;
   private headlightBeamR: THREE.Mesh | null = null;
+  public readonly vehicleLighting = createVehicleLightingUniforms();
   private readonly wingGlowMat: THREE.MeshBasicMaterial;
   private readonly brakeLightMat: THREE.MeshStandardMaterial;
   private readonly rearBounceMat: THREE.MeshBasicMaterial;
@@ -436,6 +445,7 @@ export class CarModel {
             : 0xeef5ff;
     // Keep tinted projectors richly saturated (avoid >1.5x clipping to white under ACES + Bloom)
     const mult = tint === 'stock' ? 1.55 : 1.28;
+    this.headlightTintHex = beamHex;
     this.headlightMat.color.setHex(projHex).multiplyScalar(mult);
     if (this.headlightBeamMat) {
       this.headlightBeamBaseOpacity = tint === 'stock' ? 0.16 : 0.28;
@@ -444,10 +454,33 @@ export class CarModel {
     }
   }
 
+  public setAnalyticalHeadlightsActive(active: boolean): void {
+    this.analyticalHeadlights = active;
+    const showLegacyQuads = !active && this.headlightBeamFactor > 0.005;
+    if (this.headlightBeamL) this.headlightBeamL.visible = showLegacyQuads;
+    if (this.headlightBeamR) this.headlightBeamR.visible = showLegacyQuads;
+  }
+
+  public getHeadlightTintHex(): number {
+    return this.headlightTintHex;
+  }
+
+  public getHeadlightBeamFactor(): number {
+    return this.headlightBeamFactor;
+  }
+
+  public getHeadlightMountHalfWidth(): number {
+    return Math.min(0.84, Math.max(0.66, this.profile.aero.splitterW * 0.37));
+  }
+
+  public getHeadlightNoseZ(): number {
+    return Math.abs(this.profile.aero.splitterZ) + 0.06;
+  }
+
   public setHeadlightBeamFactor(factor: number): void {
     const clamped = Math.max(0, Math.min(1, Number.isFinite(factor) ? factor : 0));
     this.headlightBeamFactor = clamped;
-    const visible = clamped > 0.005;
+    const visible = !this.analyticalHeadlights && clamped > 0.005;
     if (this.headlightBeamMat) {
       this.headlightBeamMat.opacity = this.headlightBeamBaseOpacity * clamped;
     }
@@ -547,8 +580,9 @@ export class CarModel {
           envMapIntensity: 1.6,
         });
 
-    this.paint.install(this.paintMat, this.chassis, spec.id);
-    this.paint.installTrim(this.secondaryPaintMat);
+    const dynamicVehicleLights = !getHardwareCapabilities().entryMobile;
+    this.paint.install(this.paintMat, this.chassis, spec.id, this.vehicleLighting, dynamicVehicleLights);
+    this.paint.installTrim(this.secondaryPaintMat, this.vehicleLighting, dynamicVehicleLights);
     // Dry-Weave Satin Motorsport Carbon Fiber
     this.carbonMat = new THREE.MeshStandardMaterial({
       color: 0x181b24,
@@ -576,6 +610,18 @@ export class CarModel {
           opacity: 0.82,
           envMapIntensity: 2.1,
         });
+    if (dynamicVehicleLights) {
+      const vl = this.vehicleLighting;
+      this.glassMat.customProgramCacheKey = () => 'neon-apex-glass-vlight-v1';
+      this.glassMat.onBeforeCompile = (shader) => {
+        Object.assign(shader.uniforms, vl);
+        shader.fragmentShader =
+          VEHICLE_LIGHTING_DECLARATIONS_GLSL +
+          shader.fragmentShader
+            .replace('#include <lights_fragment_end>', buildVehicleLightingFragmentChunk(true))
+            .replace('#include <opaque_fragment>', 'outgoingLight = min(outgoingLight, vec3(65000.0));\n#include <opaque_fragment>');
+      };
+    }
 
     // Semantically isolated Performance Brake Calipers ONLY
     this.caliperMat = new THREE.MeshStandardMaterial({

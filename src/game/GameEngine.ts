@@ -85,7 +85,12 @@ import { disposeRoadTextures, releaseRoadTextureBuffers } from '../render/road/R
 import { disposeCityAtlases, releaseCityAtlasBuffers } from '../render/city/InteriorAtlas';
 import { getTrackLighting, isDaytimeTrack, WorldLighting } from '../render/lighting/WorldLighting';
 import { computeUserExposure, resolveBloomSettings } from '../render/lighting/PhotometryResolver';
-import { evaluateTunnelHeadlightFactor } from '../render/lighting/TunnelLighting';
+import {
+  getTrackTrafficSide,
+  resetSharedHeadlightUniforms,
+  updateSharedHeadlightUniforms,
+} from '../render/lighting/HeadlightProjection';
+import { VehicleLightingController } from '../render/lighting/VehicleLighting';
 import { SunShadowController } from '../render/lighting/SunShadowController';
 import { FramePacer } from '../runtime/FramePacer';
 import { RaceFeedbackBus } from '../runtime/RaceFeedbackBus';
@@ -246,6 +251,7 @@ export class GameEngine {
   // Dynamic Realistic World Lighting
   private readonly worldLighting: WorldLighting;
   private readonly sunShadows: SunShadowController;
+  private readonly vehicleLighting = new VehicleLightingController();
   private disposed = false;
   private baseExposure = 1.24;
 
@@ -1765,8 +1771,86 @@ export class GameEngine {
     }
   }
 
+  private syncRealtimeLightingUniforms(): void {
+    const camera = this.cameraController.camera;
+    const entryMobile = getHardwareCapabilities().entryMobile;
+    const onTrack = this.showroomStage.getMode() === 'track' && Boolean(this.spline && this.trackBuild);
+
+    if (entryMobile || !onTrack) {
+      resetSharedHeadlightUniforms();
+      if (this.showcaseCar) this.vehicleLighting.clearCarUniforms(this.showcaseCar.vehicleLighting);
+      for (let i = 0; i < this.racers.length; i++) {
+        this.vehicleLighting.clearCarUniforms(this.racers[i].model.vehicleLighting);
+      }
+      return;
+    }
+
+    camera.updateMatrixWorld();
+    camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+
+    if (this.racers.length > 0) {
+      for (let i = 0; i < this.racers.length; i++) {
+        const r = this.racers[i];
+        this.vehicleLighting.updateCar(
+          r.model.vehicleLighting,
+          camera,
+          r.worldPos,
+          r.frame.t,
+          r === this.playerRacer,
+          true
+        );
+      }
+      if (this.playerRacer) {
+        const pm = this.playerRacer.model;
+        updateSharedHeadlightUniforms({
+          camera,
+          driftYawPivot: pm.driftYawPivot,
+          headlightFactor: pm.getHeadlightBeamFactor(),
+          headlightTintHex: pm.getHeadlightTintHex(),
+          halfLampSpacingM: pm.getHeadlightMountHalfWidth(),
+          noseForwardZ: pm.getHeadlightNoseZ(),
+          mountHeightY: 0.68,
+          trafficSide: getTrackTrafficSide(this.spline.config),
+          routeTotalLengthM: this.spline.totalLength,
+          routeS: this.playerRacer.frame.t * this.spline.totalLength,
+        });
+      } else {
+        resetSharedHeadlightUniforms();
+      }
+    } else if (this.showcaseCar) {
+      const startOffset =
+        this.selectedRoute.kind === 'sector'
+          ? this.selectedRoute.startT * this.spline.totalLength + 16
+          : 16;
+      const tNorm = ((startOffset / Math.max(1, this.spline.totalLength)) % 1 + 1) % 1;
+      this.vehicleLighting.updateCar(
+        this.showcaseCar.vehicleLighting,
+        camera,
+        this.showcaseOrigin,
+        tNorm,
+        true,
+        true
+      );
+      updateSharedHeadlightUniforms({
+        camera,
+        driftYawPivot: this.showcaseCar.driftYawPivot,
+        headlightFactor: this.showcaseCar.getHeadlightBeamFactor(),
+        headlightTintHex: this.showcaseCar.getHeadlightTintHex(),
+        halfLampSpacingM: this.showcaseCar.getHeadlightMountHalfWidth(),
+        noseForwardZ: this.showcaseCar.getHeadlightNoseZ(),
+        mountHeightY: 0.68,
+        trafficSide: getTrackTrafficSide(this.spline.config),
+        routeTotalLengthM: this.spline.totalLength,
+        routeS: tNorm * this.spline.totalLength,
+      });
+    } else {
+      resetSharedHeadlightUniforms();
+    }
+  }
+
   private renderScene(): void {
     if (this.recovery.isContextLost) return;
+    this.syncRealtimeLightingUniforms();
     this.trackBuild?.updateVisibility(this.cameraController.camera);
     this.sceneryBuild?.updateVisibility?.(this.cameraController.camera);
     this.skidMarks.flush();
@@ -1833,6 +1917,7 @@ export class GameEngine {
     const pack = cosmeticManager.getPackById(loadout.packId);
     this.showcaseCar.applyVisualLoadout(loadout, pack);
     this.showcaseCar.setLowQualityMode(settingsManager.settings.graphics.qualityPreset === 'low');
+    this.showcaseCar.setAnalyticalHeadlightsActive(!getHardwareCapabilities().entryMobile);
     this.showcaseCar.setHeadlightBeamsVisible(!isDaytimeTrack(this.spline?.config.theme ?? 'city'));
     if (this.showcaseRingMesh) {
       const ringColor = loadout.underglowRgb ?? pack.neonColor ?? spec.neonColor;
@@ -2098,6 +2183,7 @@ export class GameEngine {
     this.trackBuild = world.track;
     this.sceneryBuild = world.scenery;
     this.destructibles = world.props;
+    this.vehicleLighting.setTrack(this.spline, world.track.streetLightLayout);
     this.trackBuild.setCountdownState(0);
     this.trackBuild.setHyperZonesVisible(this.enableHyperNitro);
     if (cached) {
@@ -2810,8 +2896,9 @@ export class GameEngine {
     this.cameraController.resetSnap();
     if (this.playerRacer) {
       const day = isDaytimeTrack(this.spline.config.theme);
+      this.playerRacer.model.setAnalyticalHeadlightsActive(!getHardwareCapabilities().entryMobile);
       this.playerRacer.model.setHeadlightBeamFactor(
-        day ? evaluateTunnelHeadlightFactor(this.spline, this.playerRacer.frame.t) : 1
+        day ? this.vehicleLighting.evaluateCachedTunnelHeadlightFactor(this.playerRacer.frame.t) : 1
       );
     }
     this.audio.setEngineActive(true, !isFreeSolo);
@@ -3492,7 +3579,7 @@ export class GameEngine {
       this.sunShadows.update(this.playerRacer.worldPos, this.playerRacer.worldForward);
       if (isDaytimeTrack(this.spline.config.theme)) {
         this.playerRacer.model.setHeadlightBeamFactor(
-          evaluateTunnelHeadlightFactor(this.spline, this.playerRacer.frame.t)
+          this.vehicleLighting.evaluateCachedTunnelHeadlightFactor(this.playerRacer.frame.t)
         );
       }
       // Engine vibration visual & live audio revving
@@ -3891,7 +3978,9 @@ export class GameEngine {
     const isSlowMo = this.state === 'FINISH_SLOWMO';
     this.sunShadows.update(player.worldPos, player.worldForward);
     if (isDaytimeTrack(this.spline.config.theme)) {
-      player.model.setHeadlightBeamFactor(evaluateTunnelHeadlightFactor(this.spline, player.frame.t));
+      player.model.setHeadlightBeamFactor(
+        this.vehicleLighting.evaluateCachedTunnelHeadlightFactor(player.frame.t)
+      );
     }
     this.cameraController.updateRace(rawDt, player, isSlowMo);
     if (this.ghostVisual?.root.visible) {

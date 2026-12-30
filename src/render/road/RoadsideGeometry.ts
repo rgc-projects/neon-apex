@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { HEADLIGHT_PROJECTION_GLSL, SHARED_HEADLIGHT_UNIFORMS } from '../lighting/HeadlightProjection';
+import { PHOTOMETRY_GLSL } from '../lighting/PhotometryShader';
+import { INTERACTION_PHOTOMETRY } from '../lighting/PhotometrySpec';
 import type { StreetLightStyle } from '../lighting/StreetLightLayout';
 import { TrackSpline } from '../../track/TrackSpline';
 import { buildSpatialInstancedBuckets } from '../../track/spatial/InstanceBuckets';
@@ -24,11 +27,13 @@ export function buildRoadsideRibbon(
   const indices = vertices > 65535 ? new Uint32Array(n * indicesPerSeg) : new Uint16Array(n * indicesPerSeg);
   const positions = new Float32Array(vertices * 3);
   const detail = rail ? new Uint8Array(vertices * 3) : new Float32Array(vertices * 2);
+  const routeS = rail ? new Float32Array(vertices) : null;
   const p = new THREE.Vector3();
   let index = 0;
   for (let i = 0; i <= n; i++) {
     const si = i % n;
     const f = spline.samples[si];
+    const sDist = i === n ? spline.totalLength : f.s;
     for (let side = -1; side <= 1; side += 2) {
       const start = i * stride + (side > 0 ? profile.length : 0);
       for (let j = 0; j < profile.length; j++) {
@@ -36,10 +41,11 @@ export function buildRoadsideRibbon(
         const a = start + j;
         p.copy(f.pos).addScaledVector(f.right, side * (spline.halfWidth + offset + dx))
           .addScaledVector(f.up, dy).toArray(positions, a * 3);
+        if (routeS) routeS[a] = sDist;
         if (rail) detail.fill(Math.round(255 * shade), a * 3, a * 3 + 3);
         else {
           detail[a * 2] = side * dx / 3;
-          detail[a * 2 + 1] = (i === n ? spline.totalLength : f.s) / 3;
+          detail[a * 2 + 1] = sDist / 3;
         }
         if (i === n || j === profile.length - 1) continue;
         const b = a + 1, c = a + stride, d = c + 1;
@@ -55,6 +61,7 @@ export function buildRoadsideRibbon(
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute(rail ? 'color' : 'uv', new THREE.BufferAttribute(detail, rail ? 3 : 2, rail));
+  if (routeS) geometry.setAttribute('routeS', new THREE.BufferAttribute(routeS, 1));
   geometry.setIndex(new THREE.BufferAttribute(indices, 1));
   if (!rail) geometry.computeVertexNormals();
   else {
@@ -75,23 +82,71 @@ export function buildRoadsideRibbon(
   return { geometry, indicesPerSeg, stride };
 }
 
+// Composable roadside PBR lighting hook: combines baked streetlight spill
+// and real-time analytical ECE R112 headlight projection onto rolled steel guardrails.
+export function applyRoadsideLighting(
+  geometry: THREE.BufferGeometry,
+  material: THREE.MeshStandardMaterial,
+  spill: Uint8Array | null,
+  style: StreetLightStyle,
+  enableHeadlights: boolean
+): void {
+  const hasSpill = Boolean(spill);
+  if (spill) {
+    geometry.setAttribute('lampSpill', new THREE.BufferAttribute(spill, 1, true));
+  }
+  if (!hasSpill && !enableHeadlights) return;
+  const steelMax = INTERACTION_PHOTOMETRY.headlightSteelMaxY.toFixed(3);
+  const steelKnee = (INTERACTION_PHOTOMETRY.headlightSteelMaxY * 0.68).toFixed(3);
+  material.userData.preserveShader = true;
+  material.customProgramCacheKey = () =>
+    'roadside_lit_v2' + (hasSpill ? '_spill' : '') + (enableHeadlights ? '_hl' : '');
+  material.onBeforeCompile = shader => {
+    let vDecl = '';
+    let vBody = '';
+    let fDecl = '';
+    let fBody = '';
+    if (hasSpill) {
+      shader.uniforms.uLampSpill = { value: new THREE.Color(style.color).multiplyScalar(0.27 * style.diffuseIntensity) };
+      vDecl += 'attribute float lampSpill;\nvarying float vLampSpill;\n';
+      vBody += '\nvLampSpill = lampSpill;';
+      fDecl += 'uniform vec3 uLampSpill;\nvarying float vLampSpill;\n';
+      fBody += '\nreflectedLight.directDiffuse += uLampSpill * vLampSpill * material.diffuseColor;';
+    }
+    if (enableHeadlights) {
+      Object.assign(shader.uniforms, SHARED_HEADLIGHT_UNIFORMS);
+      vDecl += 'attribute float routeS;\nvarying highp float vRailRouteS;\n';
+      vBody += '\nvRailRouteS = routeS;';
+      fDecl += `varying highp float vRailRouteS;\n${PHOTOMETRY_GLSL}\n${HEADLIGHT_PROJECTION_GLSL}\n`;
+      fBody += `
+{
+  float railZ;
+  vec3 railL;
+  float railBeam = evalDualHeadlightBeam(-vViewPosition, vRailRouteS, 55.0, 75.0, railZ, railL);
+  if (railBeam > 0.0005) {
+    float ndl = saturate(dot(normal, railL));
+    float wrap = saturate((dot(normal, railL) + 0.25) / 1.25);
+    vec3 steelDiff = uHeadlightColor * material.diffuseColor * (railBeam * wrap * 1.45);
+    PhysicalMaterial railFilm = material;
+    railFilm.roughness = max(material.roughness, 0.34);
+    vec3 steelSpec = uHeadlightColor * BRDF_GGX(railL, geometryViewDir, normal, railFilm) * (railBeam * ndl * 1.15);
+    reflectedLight.directDiffuse += limitLuminance(steelDiff, ${steelKnee}, ${steelMax});
+    reflectedLight.directSpecular += limitLuminance(steelSpec, ${steelKnee}, ${steelMax});
+  }
+}`;
+    }
+    shader.vertexShader = vDecl + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>' + vBody);
+    shader.fragmentShader = fDecl + shader.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>' + fBody);
+  };
+}
+
 // One normalized byte per vertex. The existing PBR pass keeps the curb paint
 // and rolled steel's vertex occlusion visible under the passing light.
 export function applyRoadsideSpill(
   geometry: THREE.BufferGeometry, material: THREE.MeshStandardMaterial,
   spill: Uint8Array, style: StreetLightStyle
 ): void {
-  geometry.setAttribute('lampSpill', new THREE.BufferAttribute(spill, 1, true));
-  material.userData.preserveShader = true;
-  material.customProgramCacheKey = () => 'roadside_spill_v1';
-  material.onBeforeCompile = shader => {
-    shader.uniforms.uLampSpill = { value: new THREE.Color(style.color).multiplyScalar(0.27 * style.diffuseIntensity) };
-    shader.vertexShader = 'attribute float lampSpill;\nvarying float vLampSpill;\n' + shader.vertexShader
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLampSpill = lampSpill;');
-    shader.fragmentShader = 'uniform vec3 uLampSpill;\nvarying float vLampSpill;\n' + shader.fragmentShader
-      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-reflectedLight.directDiffuse += uLampSpill * vLampSpill * material.diffuseColor;`);
-  };
+  applyRoadsideLighting(geometry, material, spill, style, false);
 }
 
 export function addRailPosts(spline: TrackSpline, parent: THREE.Group, offset: number, material: THREE.Material) {

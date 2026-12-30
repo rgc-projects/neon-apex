@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { resolveTrackPhotometry, type ResolvedTrackPhotometry } from '../lighting/PhotometryResolver';
 import { PHOTOMETRY_GLSL } from '../lighting/PhotometryShader';
-import { TUNNEL_PHOTOMETRY } from '../lighting/PhotometrySpec';
+import { INTERACTION_PHOTOMETRY, TUNNEL_PHOTOMETRY } from '../lighting/PhotometrySpec';
+import { HEADLIGHT_PROJECTION_GLSL, SHARED_HEADLIGHT_UNIFORMS } from '../lighting/HeadlightProjection';
 import { TUNNEL_LENS_OFFSET, type StreetLightStyle } from '../lighting/StreetLightLayout';
 import { isDaytimeTrack } from '../lighting/WorldLighting';
 import type { TrackConfig, TrackTheme } from '../../types';
@@ -242,6 +243,37 @@ uniform float uTunnelAmberGain;
       }`);
 }
 
+function addRoadHeadlights(shader: THREE.WebGLProgramParametersWithUniforms) {
+  Object.assign(shader.uniforms, SHARED_HEADLIGHT_UNIFORMS);
+  const asphaltMax = INTERACTION_PHOTOMETRY.headlightAsphaltMaxY.toFixed(3);
+  const asphaltKnee = (INTERACTION_PHOTOMETRY.headlightAsphaltMaxY * 0.68).toFixed(3);
+  const paintMax = INTERACTION_PHOTOMETRY.headlightPaintMaxY.toFixed(3);
+  const paintKnee = (INTERACTION_PHOTOMETRY.headlightPaintMaxY * 0.68).toFixed(3);
+  shader.vertexShader = 'attribute float routeS;\nvarying highp float vRoadRouteS;\n' + shader.vertexShader
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoadRouteS = routeS;');
+  shader.fragmentShader = 'varying highp float vRoadRouteS;\n' + HEADLIGHT_PROJECTION_GLSL + shader.fragmentShader
+    .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+{
+  float hlZ;
+  vec3 hlL;
+  float hlBeam = evalDualHeadlightBeam(-vViewPosition, vRoadRouteS, 55.0, 75.0, hlZ, hlL);
+  if (hlBeam > 0.0005) {
+    float ndl = saturate(dot(normal, hlL));
+    // Reveal scanned asphalt micro-relief grain and retroreflective lane paint markings
+    float asphaltGain = hlBeam * (0.28 + 1.85 * ndl) * (1.0 - paint * 0.72);
+    vec3 hlAsphalt = uHeadlightColor * material.diffuseColor * (asphaltGain * 2.35);
+    vec3 hlPaint = uHeadlightColor * material.diffuseColor * (hlBeam * paint * 3.85);
+    reflectedLight.directDiffuse += limitLuminance(hlAsphalt, ${asphaltKnee}, ${asphaltMax})
+      + limitLuminance(hlPaint, ${paintKnee}, ${paintMax});
+    PhysicalMaterial hlFilm = material;
+    hlFilm.roughness = clamp(material.roughness * 0.88, 0.38, 0.68);
+    vec3 hlSpec = uHeadlightColor * BRDF_GGX(hlL, geometryViewDir, normal, hlFilm)
+      * (hlBeam * ndl * (0.35 - 0.25 * paint));
+    reflectedLight.directSpecular += limitLuminance(hlSpec, 0.045, 0.075);
+  }
+}`);
+}
+
 export function createRoadSurfaceMaterial(
   cfg: TrackConfig, entry = false, lamps?: StreetLightStyle, denseLamps = false
 ): THREE.MeshStandardMaterial {
@@ -292,8 +324,9 @@ roughnessFactor = mix(mix(dryR, clamp(dryR, 0.76, 0.88), uRoad.z), wetR, uRoad.y
 roughnessFactor = mix(roughnessFactor, 0.72, paint);`}`);
     if (activeLamps) addRoadLamps(shader, activeLamps, photometry, hasTunnel, denseLamps, satin);
     if (hasTunnel) addTunnelLights(shader, cfg.theme);
+    if (!entry) addRoadHeadlights(shader);
   };
   material.customProgramCacheKey = () =>
-    'metric_road_v7' + (activeLamps ? '_lamps' : '') + (denseLamps ? '_dense' : '') + (satin ? '_satin' : '') + (hasTunnel ? '_tunnel' : '');
+    'metric_road_v8' + (activeLamps ? '_lamps' : '') + (denseLamps ? '_dense' : '') + (satin ? '_satin' : '') + (hasTunnel ? '_tunnel' : '') + (!entry ? '_hl' : '');
   return material;
 }

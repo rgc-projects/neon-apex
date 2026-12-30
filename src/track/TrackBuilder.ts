@@ -9,8 +9,9 @@ import {
   createStreetLightMistConeGeometry,
   createStreetLightMistConeMaterial,
 } from '../render/lighting/StreetLightHaloMaterial';
+import { createRetroStudGeometry, createRetroStudMaterial } from '../render/lighting/HeadlightProjection';
 import { createRoadSurfaceMaterial, createShoulderMaterial } from '../render/road/RoadSurfaceMaterial';
-import { buildRoadsideRibbon, addRailPosts, applyRoadsideSpill } from '../render/road/RoadsideGeometry';
+import { buildRoadsideRibbon, addRailPosts, applyRoadsideSpill, applyRoadsideLighting } from '../render/road/RoadsideGeometry';
 import { getHardwareCapabilities } from '../settings/SettingsManager';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -86,6 +87,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   const roadPositions = new Float32Array(segCount * 6);
   const roadNormals = new Float32Array(segCount * 6);
   const roadUvs = new Float32Array(segCount * 4);
+  const roadRouteS = new Float32Array(segCount * 2);
   const roadIndices = makeIndexArray(segCount * 2, N * 6);
 
   const deckPositions = new Float32Array(segCount * 12);
@@ -148,6 +150,8 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     roadUvs[u4 + 1] = vCoord;
     roadUvs[u4 + 2] = halfW / 6;
     roadUvs[u4 + 3] = vCoord;
+    roadRouteS[i * 2] = sDist;
+    roadRouteS[i * 2 + 1] = sDist;
 
     // Solid concrete box-girder viaduct under-deck
     const deckDepth = 3.2;
@@ -439,6 +443,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   roadGeo.setAttribute('position', new THREE.BufferAttribute(roadPositions, 3));
   roadGeo.setAttribute('normal', new THREE.BufferAttribute(roadNormals, 3));
   roadGeo.setAttribute('uv', new THREE.BufferAttribute(roadUvs, 2));
+  roadGeo.setAttribute('routeS', new THREE.BufferAttribute(roadRouteS, 1));
   roadGeo.setIndex(new THREE.BufferAttribute(roadIndices, 1));
 
   attachRoadLampAttributes(roadGeo, lamps);
@@ -519,11 +524,12 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   const steelMat = new THREE.MeshStandardMaterial({
     color: 0xc4cbd2, roughness: 0.38, metalness: 0.68, vertexColors: true, side: THREE.DoubleSide,
   });
+  let railSpill: Uint8Array | null = null;
   if (lamps.spill) {
-    const railSpill = new Uint8Array(rail.geometry.getAttribute('position').count);
+    railSpill = new Uint8Array(rail.geometry.getAttribute('position').count);
     for (let i = 0; i <= N; i++) railSpill.fill(lamps.spill[i], i * rail.stride, (i + 1) * rail.stride);
-    applyRoadsideSpill(rail.geometry, steelMat, railSpill, lamps.style);
   }
+  applyRoadsideLighting(rail.geometry, steelMat, railSpill, lamps.style, !entry);
   attachChunkedLayer(rail.geometry, steelMat, rail.indicesPerSeg, 'track_steel');
   yield;
   const postMat = new THREE.MeshStandardMaterial({ color: 0x939faa, roughness: 0.46, metalness: 0.64 });
@@ -1472,38 +1478,45 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   }
 
   yield;
-  // 8. Reflective Cat's-Eye Highway Shoulder Studs (spatially bucketed for long circuits!)
-  const studGeo = new THREE.BoxGeometry(0.28, 0.07, 0.42);
-  const studMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+  // 8. Physically Retroreflective Cat's-Eye Highway Shoulder Studs (spatially bucketed for long circuits!)
+  const studGeo = createRetroStudGeometry();
+  const studMat = createRetroStudMaterial(spline.totalLength, entry);
   disposables.push(studGeo, studMat);
   const studStep = 8;
   const studCount = Math.floor(N / studStep) * 2;
   const studMatrices: THREE.Matrix4[] = [];
+  const studColors: THREE.Color[] = [];
   for (let i = 0; i < N && studMatrices.length + 1 < studCount; i += studStep) {
     const f = spline.samples[i];
+    const tNorm = f.s / Math.max(1, spline.totalLength);
     basisMat.makeBasis(f.right, f.up, f.tangent.clone().negate());
     q.setFromRotationMatrix(basisMat);
     for (const side of [-1, 1] as const) {
-      dummy.position.copy(f.pos).addScaledVector(f.right, side * (halfW - 1.15)).addScaledVector(f.up, 0.04);
+      dummy.position.copy(f.pos).addScaledVector(f.right, side * (halfW - 1.15)).addScaledVector(f.up, 0.008);
       dummy.quaternion.copy(q);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       studMatrices.push(dummy.matrix.clone());
+      studColors.push(new THREE.Color(tNorm, side > 0 ? 1 : 0, 0));
     }
   }
   if (studMatrices.length >= 600 && spline.totalLength >= 3500) {
     buildSpatialInstancedBuckets(studGeo, studMat, studMatrices, {
       cellSize: 750,
       boundsPadding: 2.5,
+      colors: studColors,
       parent: group,
       namePrefix: 'road_studs',
     });
   } else if (studMatrices.length > 0) {
     const studInst = new THREE.InstancedMesh(studGeo, studMat, studMatrices.length);
+    studInst.name = 'road_studs';
     for (let i = 0; i < studMatrices.length; i++) {
       studInst.setMatrixAt(i, studMatrices[i]);
+      studInst.setColorAt(i, studColors[i]);
     }
     studInst.instanceMatrix.needsUpdate = true;
+    if (studInst.instanceColor) studInst.instanceColor.needsUpdate = true;
     studInst.computeBoundingSphere();
     group.add(studInst);
   }
