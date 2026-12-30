@@ -153,7 +153,8 @@ function installOrderedRoadLighting(
   denseLamps: boolean,
   hasTunnel: boolean,
   enableHeadlights: boolean,
-  cyber: boolean
+  cyber: boolean,
+  hasRailNeon: boolean
 ) {
   let vDecl = '';
   let vBody = '';
@@ -321,7 +322,7 @@ if (tunnelP > 0.001) {
   if (hlBeam > 0.0005) {
     float ndl = saturate(dot(normal, hlL));
     float asphaltGain = hlBeam * (0.28 + 1.75 * ndl) * (1.0 - paint * 0.72);
-    vec3 hlAsphalt = uHeadlightColor * material.diffuseColor * (asphaltGain * ${cyber ? '2.30' : '2.85'});
+    vec3 hlAsphalt = uHeadlightColor * material.diffuseColor * (asphaltGain * ${cyber ? '1.80' : '2.85'});
     vec3 hlPaint = uHeadlightColor * material.diffuseColor * (hlBeam * paint * ${cyber ? '4.20' : '3.60'});
     reflectedLight.directDiffuse += limitLuminance(hlAsphalt, ${limits(asphaltMax)})
       + limitLuminance(hlPaint, ${limits(paintMax, 3)});
@@ -331,6 +332,29 @@ if (tunnelP > 0.001) {
       * (hlBeam * ndl * (0.32 - 0.24 * paint));
     reflectedLight.directSpecular += limitLuminance(hlSpec, ${limits(specMax)});
   }
+}
+`;
+  }
+
+  // 5b. Analytical semi-wet obsidian neon guardrail reflections on cyber night tracks (0 extra RTs/passes)
+  if (hasRailNeon) {
+    shader.uniforms.uRailLeftCol = { value: new THREE.Color(cfg.railLeftColor) };
+    shader.uniforms.uRailRightCol = { value: new THREE.Color(cfg.railRightColor) };
+    fDecl += 'uniform vec3 uRailLeftCol;\nuniform vec3 uRailRightCol;\n';
+    fBody += `
+{
+  float dLeft = max(0.0, uRoad.x + roadM.x);
+  float dRight = max(0.0, uRoad.x - roadM.x);
+  float edgeL = exp(-dLeft / 2.85);
+  float edgeR = exp(-dRight / 2.85);
+  float ndv = saturate(dot(normal, geometryViewDir));
+  float fresnel = pow2(1.0 - ndv) * (0.30 + 0.70 * (1.0 - ndv));
+  // Real 2K asphalt normal-perturbed Fresnel + scanned micro-roughness breakup (no flat painted bands)
+  float microGloss = clamp(0.42 + (0.69 - material.roughness) * 2.6, 0.28, 1.0);
+  float railMask = ${hasTunnel ? '(1.0 - tunnelP) * ' : ''}(1.0 - paint * 0.78) * microGloss;
+  vec3 railCol = uRailLeftCol * edgeL + uRailRightCol * edgeR;
+  vec3 railRefl = railCol * ((0.028 + 0.092 * fresnel) * railMask);
+  reflectedLight.indirectSpecular += limitLuminance(railRefl, 0.028, 0.050);
 }
 `;
   }
@@ -371,7 +395,8 @@ export function createRoadSurfaceMaterial(
   const touge = cfg.theme === 'akina' || cfg.theme === 'mountain';
   const wet = cfg.theme === 'manx';
   const dusk = photometry.regime === 'GOLDEN_DUSK';
-  const urbanSatin = (cfg.theme === 'city' || cfg.theme === 'tunnel') && !entry;
+  const urbanSatin = (cfg.theme === 'city' || cfg.theme === 'tunnel' || cfg.theme === 'coaster') && !entry;
+  const hasRailNeon = urbanSatin;
   const material = scannedSurface(mountain ? 'asphalt-mountain' : 'asphalt-track', entry);
 
   // Calibrated base tint + measured decoded scan median Y + proportional charcoal target
@@ -438,13 +463,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.69, 0.73, 0.77), white * ${cyber
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.55, 0.025), yellow * ${cyber ? '0.98' : '0.94'});`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 float grain = texelRoughness.g - 0.8;
-${urbanSatin ? `float satinR = clamp(0.69 + 0.08 * grain, 0.65, 0.75);
+${urbanSatin ? `float satinR = clamp(0.61 + 0.11 * grain, 0.52, 0.69);
 roughnessFactor = mix(satinR, 0.72, paint);` : `float dryR = roughness + grain * 0.14;
 float wetR = uRoad.z > 0.5 ? clamp(roughness + grain * 0.1, 0.58, 0.65)
                           : clamp(roughness + grain * 0.12, 0.62, 0.74);
 roughnessFactor = mix(mix(dryR, clamp(dryR, 0.76, 0.88), uRoad.z), wetR, uRoad.y);
 roughnessFactor = mix(roughnessFactor, 0.72, paint);`}`);
-    installOrderedRoadLighting(shader, cfg, photometry, activeLamps, denseLamps, hasTunnel, !entry, cyber);
+    installOrderedRoadLighting(shader, cfg, photometry, activeLamps, denseLamps, hasTunnel, !entry, cyber, hasRailNeon);
     if (cyber) {
       shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
 vec3 paintFloor = white * vec3(0.30, 0.34, 0.42) + yellow * vec3(0.42, 0.255, 0.012);
@@ -453,6 +478,6 @@ outgoingLight = max(outgoingLight, paintFloor);
     }
   };
   material.customProgramCacheKey = () =>
-    'metric_road_v10_' + photometry.regime + (activeLamps ? '_lamps' : '') + (denseLamps ? '_dense' : '') + (urbanSatin ? '_neo' : '') + (hasTunnel ? '_tunnel' : '') + (!entry ? '_hl' : '') + (cyber ? '_cyber' : '');
+    'metric_road_v11_' + photometry.regime + (activeLamps ? '_lamps' : '') + (denseLamps ? '_dense' : '') + (urbanSatin ? '_neo' : '') + (hasTunnel ? '_tunnel' : '') + (!entry ? '_hl' : '') + (cyber ? '_cyber' : '') + (hasRailNeon ? '_railrefl' : '');
   return material;
 }

@@ -5,6 +5,7 @@ import {
   computeUserExposure,
   resolveBloomSettings,
   resolveLightingRegime,
+  resolveLookProfile,
   resolveShowroomPhotometry,
   resolveTrackPhotometry,
 } from '../src/render/lighting/PhotometryResolver';
@@ -137,5 +138,30 @@ assert.ok(TUNNEL_PHOTOMETRY.maxMichelsonModulation < 0.0698);
 // Verify THREE Color luminance helper sanity
 const whiteY = rec709Luminance(new THREE.Color(0xffffff).r, new THREE.Color(0xffffff).g, new THREE.Color(0xffffff).b);
 assert.ok(Math.abs(whiteY - 1.0) < 1e-5);
+
+// 8. Global LookDevOutputPass profile invariants (showroom strictly neutral, regimes bounded & distinct)
+{
+  for (const theme of ALL_THEMES) {
+    const showroom = resolveLookProfile(theme, true);
+    assert.equal(showroom.contrast, 0, `${theme} showroom contrast must be neutral`);
+    assert.equal(showroom.vibrance, 0, `${theme} showroom vibrance must be neutral`);
+    assert.deepEqual(showroom.shadowTint, [1, 1, 1], `${theme} showroom shadowTint must be neutral`);
+
+    const track = resolveLookProfile(theme, false);
+    assert.ok(track.contrast >= 0 && track.contrast <= 0.20, `${theme} look contrast out of bounds`);
+    assert.ok(track.vibrance >= 0 && track.vibrance <= 0.25, `${theme} look vibrance out of bounds`);
+    for (const c of track.shadowTint) {
+      assert.ok(c >= 0.90 && c <= 1.08, `${theme} shadowTint channel out of bounds`);
+    }
+  }
+  const cyberLook = resolveLookProfile('coaster', false);
+  const daylightLook = resolveLookProfile('manx', false);
+  assert.ok(cyberLook.contrast > daylightLook.contrast, 'cyber look should have deeper contrast than daylight');
+  assert.ok(cyberLook.vibrance > daylightLook.vibrance, 'cyber look should have richer vibrance than daylight');
+  assert.ok(
+    resolveBloomSettings('coaster', 'cinematic').strength > resolveBloomSettings('akina', 'cinematic').strength,
+    'cyber tracks should have lusher neon bloom than moonlit touge'
+  );
+}
 
 console.log('[PASS] PhotometrySpec regimes, hue-preserving limiter, bloom, showroom & exposure bounds');

@@ -9,7 +9,8 @@ import { isDaytimeTrack } from './WorldLighting';
 export function getStreetLightStyle(theme: TrackTheme) {
   const enabled = !isDaytimeTrack(theme);
   const sodium = theme === 'akina' || theme === 'mountain';
-  const polar = theme === 'fjord' || theme === 'coaster';
+  const coaster = theme === 'coaster';
+  const fjord = theme === 'fjord';
   const dusk = theme === 'bridge' || theme === 'island';
   return {
     enabled,
@@ -18,8 +19,10 @@ export function getStreetLightStyle(theme: TrackTheme) {
     color: sodium || dusk ? 0xffa838 : 0xcceeff,
     lensColor: sodium || dusk ? 0xffe4ad : 0xeaf6ff,
     intensity: !enabled ? 0 : dusk ? 0.96 : sodium ? 1.12 : 1.04,
-    diffuseIntensity: !enabled ? 0 : sodium ? 1.48 : dusk ? 1.18 : polar ? 1.64 : 1.05,
-    specIntensity: !enabled ? 0 : sodium ? 1.52 : dusk ? 1.22 : polar ? 1.42 : 1.22,
+    // Eliminate chalky grey diffuse pools on cyber tracks (coaster = 0 diffuse wash, urban = ultra-clean 0.18),
+    // keeping warm 2400K pools on realistic mountain touge and restrained golden sheen on dusk bridges.
+    diffuseIntensity: !enabled ? 0 : coaster ? 0 : sodium ? 1.48 : dusk ? 0.56 : fjord ? 0.42 : 0.18,
+    specIntensity: !enabled ? 0 : coaster ? 0.42 : sodium ? 1.52 : dusk ? 1.18 : fjord ? 1.10 : 1.38,
   };
 }
 

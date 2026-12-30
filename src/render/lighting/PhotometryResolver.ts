@@ -40,8 +40,35 @@ export interface ResolvedTrackPhotometry {
   readonly tunnelExitBoost: number;
 }
 
+export interface LookProfile {
+  readonly contrast: number;
+  readonly vibrance: number;
+  readonly shadowTint: readonly [number, number, number];
+}
+
+const SHOWROOM_LOOK_PROFILE: LookProfile = {
+  contrast: 0,
+  vibrance: 0,
+  shadowTint: [1, 1, 1],
+};
+
 export function isCyberNightTrack(theme: TrackTheme): boolean {
   return theme === 'coaster' || theme === 'city' || theme === 'tunnel' || theme === 'fjord';
+}
+
+export function resolveLookProfile(theme: TrackTheme, isShowroom = false): LookProfile {
+  if (isShowroom) return SHOWROOM_LOOK_PROFILE;
+  if (isCyberNightTrack(theme)) {
+    return { contrast: 0.13, vibrance: 0.17, shadowTint: [0.97, 0.99, 1.04] };
+  }
+  const regime = resolveLightingRegime(theme);
+  if (regime === 'DAYLIGHT') {
+    return { contrast: 0.08, vibrance: 0.14, shadowTint: [1.0, 1.0, 1.0] };
+  }
+  if (regime === 'GOLDEN_DUSK') {
+    return { contrast: 0.10, vibrance: 0.13, shadowTint: [0.98, 0.97, 1.03] };
+  }
+  return { contrast: 0.08, vibrance: 0.09, shadowTint: [0.98, 0.99, 1.02] };
 }
 
 export function resolveLightingRegime(theme: TrackTheme): LightingRegime {
@@ -83,12 +110,15 @@ export function resolveBloomSettings(
     };
   }
   const soft = mode === 'soft';
+  const cyberNeon = theme === 'coaster' || theme === 'city' || theme === 'tunnel';
+  const strengthBoost = cyberNeon ? (soft ? 0.05 : 0.09) : 0;
+  const radius = cyberNeon ? (soft ? 0.28 : 0.34) : (soft ? spec.softRadius : spec.radius);
   return {
     enabled: true,
     threshold: soft ? spec.softThreshold : spec.threshold,
     knee: spec.knee,
-    strength: soft ? spec.softStrength : spec.strength,
-    radius: soft ? spec.softRadius : spec.radius,
+    strength: (soft ? spec.softStrength : spec.strength) + strengthBoost,
+    radius,
   };
 }
 

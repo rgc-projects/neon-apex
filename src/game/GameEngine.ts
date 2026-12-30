@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { MipmapBloomPass } from '../render/post/MipmapBloomPass';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { LookDevOutputPass } from '../render/post/LookDevOutputPass';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 
 import { BenchmarkUI } from '../ui/BenchmarkUI';
@@ -84,7 +84,7 @@ import { clamp, damp, formatTime } from '../utils/math';
 import { disposeRoadTextures, releaseRoadTextureBuffers } from '../render/road/RoadSurfaceMaterial';
 import { disposeCityAtlases, releaseCityAtlasBuffers } from '../render/city/InteriorAtlas';
 import { getTrackLighting, isDaytimeTrack, WorldLighting } from '../render/lighting/WorldLighting';
-import { computeUserExposure, resolveBloomSettings, resolveLightingRegime } from '../render/lighting/PhotometryResolver';
+import { computeUserExposure, resolveBloomSettings, resolveLightingRegime, resolveLookProfile } from '../render/lighting/PhotometryResolver';
 import {
   getTrackTrafficSide,
   resetHeadlightSmoothing,
@@ -143,6 +143,7 @@ export class GameEngine {
   private composer: EffectComposer | null = null;
   private renderTarget: THREE.WebGLRenderTarget | null = null;
   private bloomPass: MipmapBloomPass | null = null;
+  private outputPass: LookDevOutputPass | null = null;
   private smaaPass: SMAAPass | null = null;
   private useDirectRender = false;
   private lastPipelineKey = '';
@@ -1531,6 +1532,7 @@ export class GameEngine {
       this.renderTarget = null;
     }
     this.bloomPass = null;
+    this.outputPass = null;
     this.smaaPass = null;
   }
 
@@ -1673,7 +1675,8 @@ export class GameEngine {
           this.composer.addPass(this.bloomPass);
         }
 
-        this.composer.addPass(new OutputPass());
+        this.outputPass = new LookDevOutputPass();
+        this.composer.addPass(this.outputPass);
 
         if (g.antiAliasing === 'smaa' || g.antiAliasing === 'msaa4_smaa') {
           this.smaaPass = new SMAAPass(Math.max(1, Math.floor(w * dpr)), Math.max(1, Math.floor(h * dpr)));
@@ -1693,12 +1696,15 @@ export class GameEngine {
   }
 
   private syncBloom(g: GraphicsSettings): void {
-    if (!this.bloomPass) return;
-    const bloom = resolveBloomSettings(this.spline?.config.theme ?? 'city', g.bloom);
-    this.bloomPass.threshold = bloom.threshold;
-    this.bloomPass.knee = bloom.knee;
-    this.bloomPass.strength = bloom.strength;
-    this.bloomPass.radius = bloom.radius;
+    const theme = this.spline?.config.theme ?? 'city';
+    if (this.bloomPass) {
+      const bloom = resolveBloomSettings(theme, g.bloom);
+      this.bloomPass.threshold = bloom.threshold;
+      this.bloomPass.knee = bloom.knee;
+      this.bloomPass.strength = bloom.strength;
+      this.bloomPass.radius = bloom.radius;
+    }
+    this.outputPass?.setLookProfile(resolveLookProfile(theme, this.showroomStage.getMode() !== 'track'));
   }
 
   private resetDrivingInputs(): void {
@@ -1881,6 +1887,9 @@ export class GameEngine {
     if (this.useDirectRender || !this.composer) {
       this.renderer.render(this.scene, this.cameraController.camera);
     } else {
+      this.outputPass?.setLookProfile(
+        resolveLookProfile(this.spline?.config.theme ?? 'city', this.showroomStage.getMode() !== 'track')
+      );
       this.composer.render();
     }
   }
