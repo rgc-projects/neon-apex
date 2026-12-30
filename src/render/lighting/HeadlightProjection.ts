@@ -167,6 +167,7 @@ export function evaluateHeadlightBeamCPU(params: {
   trafficSide?: -1 | 1;
   fadeStartM?: number;
   maxRangeM?: number;
+  softRoadCutoff?: boolean;
 }): number {
   const {
     xMeters,
@@ -176,8 +177,10 @@ export function evaluateHeadlightBeamCPU(params: {
     trafficSide = 1,
     fadeStartM = 55,
     maxRangeM = 75,
+    softRoadCutoff = false,
   } = params;
   if (zMeters <= 0.4 || zMeters >= maxRangeM) return 0;
+  const lowerCutoffMargin = softRoadCutoff ? 0.014 : 0.006;
   let total = 0;
   for (const side of [-1, 1]) {
     const dx = xMeters - side * halfSpacingM;
@@ -185,7 +188,7 @@ export function evaluateHeadlightBeamCPU(params: {
     const x = dx * invZ;
     const y = yMeters * invZ;
     const cutoff = -0.012 + Math.min(0.022, Math.max(trafficSide * x, 0) * 0.268);
-    const upper = 1 - THREE.MathUtils.smoothstep(y, cutoff - 0.006, cutoff + 0.006);
+    const upper = 1 - THREE.MathUtils.smoothstep(y, cutoff - lowerCutoffMargin, cutoff + 0.006);
     const lower = THREE.MathUtils.smoothstep(y, -0.32, -0.12);
     const vertical = upper * lower;
     const horizontal =
@@ -264,7 +267,11 @@ float evalDualHeadlightBeam(
     // Wide dual-lobe ECE R112 low-beam with upper horizontal cutoff AND lower vertical cutoff
     // (rejects geometrically implausible steep downward projection beneath airborne cars)
     float cutoff = -0.012 + min(0.022, max(trafficSide * x, 0.0) * 0.268);
-    float upper = 1.0 - smoothstep(cutoff - 0.006, cutoff + 0.006, y);
+    #ifdef ROAD_HEADLIGHT_SOFT_CUTOFF
+      float upper = 1.0 - smoothstep(cutoff - 0.014, cutoff + 0.006, y);
+    #else
+      float upper = 1.0 - smoothstep(cutoff - 0.006, cutoff + 0.006, y);
+    #endif
     float lower = smoothstep(-0.32, -0.12, y);
     float vertical = upper * lower;
     float horizontal = 0.72 * exp(-(x / 0.40) * (x / 0.40)) + 0.28 * exp(-(x / 0.68) * (x / 0.68));

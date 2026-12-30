@@ -42,13 +42,13 @@ const profiles: Record<TrackTheme, TrackLightingProfile> = {
   bridge: {
     sunDir: new THREE.Vector3(0.78978, 0.40, 0.61246).normalize(), sunColor: 0xff9a4d, sunIntensity: 1.24,
     skyColor: 0x354b7a, groundColor: 0x131b2b, hemiIntensity: 0.33,
-    rimColor: 0xffc18a, rimIntensity: 0.40, exposure: 0.98, envIntensity: 0.30,
+    rimColor: 0xffc18a, rimIntensity: 0.42, exposure: 1.01, envIntensity: 0.34,
     hdriPath: envPath('sunset-bay.hdr'), skyPath: envPath('sunset-bay-sky.webp'),
   },
   island: {
     sunDir: new THREE.Vector3(0.78978, 0.40, 0.61246).normalize(), sunColor: 0xff9e54, sunIntensity: 1.23,
     skyColor: 0x384e7d, groundColor: 0x141d2e, hemiIntensity: 0.35,
-    rimColor: 0xffbd82, rimIntensity: 0.40, exposure: 0.98, envIntensity: 0.32,
+    rimColor: 0xffbd82, rimIntensity: 0.42, exposure: 1.01, envIntensity: 0.36,
     hdriPath: envPath('sunset-bay.hdr'), skyPath: envPath('sunset-bay-sky.webp'),
   },
   nujiang: {
@@ -78,19 +78,19 @@ const profiles: Record<TrackTheme, TrackLightingProfile> = {
   akina: {
     sunDir: new THREE.Vector3(0.78502, 0.42, 0.57109).normalize(), sunColor: 0x9ec4ff, sunIntensity: 0.96,
     skyColor: 0x263f73, groundColor: 0x0c1422, hemiIntensity: 0.36,
-    rimColor: 0x7cb6ff, rimIntensity: 0.46, exposure: 0.98, envIntensity: 0.28,
+    rimColor: 0x7cb6ff, rimIntensity: 0.50, exposure: 1.00, envIntensity: 0.31,
     hdriPath: envPath('touge-night.hdr'), skyPath: envPath('touge-night-sky.webp'),
   },
   tunnel: {
     sunDir: new THREE.Vector3(0.78502, 0.42, 0.57109).normalize(), sunColor: 0x91bfff, sunIntensity: 0.86,
     skyColor: 0x253b60, groundColor: 0x101825, hemiIntensity: 0.35,
-    rimColor: 0x6aceff, rimIntensity: 0.52, exposure: 0.96, envIntensity: 0.24,
+    rimColor: 0x6aceff, rimIntensity: 0.56, exposure: 0.99, envIntensity: 0.28,
     hdriPath: envPath('touge-night.hdr'), skyPath: envPath('touge-night-sky.webp'),
   },
   mountain: {
     sunDir: new THREE.Vector3(0.78502, 0.42, 0.57109).normalize(), sunColor: 0x9ec4ff, sunIntensity: 0.90,
     skyColor: 0x243b6b, groundColor: 0x0b1220, hemiIntensity: 0.34,
-    rimColor: 0x78b0ff, rimIntensity: 0.44, exposure: 0.96, envIntensity: 0.26,
+    rimColor: 0x78b0ff, rimIntensity: 0.48, exposure: 0.99, envIntensity: 0.29,
     hdriPath: envPath('touge-night.hdr'), skyPath: envPath('touge-night-sky.webp'),
   },
   canyon: {
@@ -114,7 +114,7 @@ const profiles: Record<TrackTheme, TrackLightingProfile> = {
   city: {
     sunDir: new THREE.Vector3(0.78502, 0.42, 0.57109).normalize(), sunColor: 0xa3c4ff, sunIntensity: 0.90,
     skyColor: 0x2e417a, groundColor: 0x171627, hemiIntensity: 0.36,
-    rimColor: 0x80caff, rimIntensity: 0.56, exposure: 0.97, envIntensity: 0.25,
+    rimColor: 0x80caff, rimIntensity: 0.60, exposure: 1.01, envIntensity: 0.31,
     hdriPath: envPath('touge-night.hdr'), skyPath: envPath('touge-night-sky.webp'),
   },
 };

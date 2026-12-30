@@ -68,6 +68,7 @@ const functions = `
   ${PHOTOMETRY_GLSL}
   uniform vec3 uWarm, uCool;
   uniform vec2 uInteriorLimit;
+  uniform vec2 uGlassLimit;
   uniform vec3 uSunDir;
   #ifndef CITY_ENTRY
     uniform sampler2D uInteriorAtlas;
@@ -201,13 +202,17 @@ const facade = `
     #ifdef TIMBER
       float warm = clamp(0.12 + 0.43 * residential + 0.31 * fract(seed * 11.0) + 0.56 * lobby, 0.0, 1.0);
       float density = clamp(occupancy + 0.26 * (floorBand - 0.5) + lobby * 0.52, 0.04, 1.0);
+    #elif defined(TOKYO)
+      float dominantWarm = step(0.36 - 0.24 * residential, fract(seed * 11.0));
+      float warm = mix(0.18 + 0.72 * dominantWarm, 1.0, lobby);
+      float density = mix(occupancy + 0.10 * (floorBand - 0.5), 0.80 + 0.15 * seed, lobby);
     #else
       float dominantWarm = step(0.60 - 0.34 * residential, fract(seed * 11.0));
       float warm = mix(0.15 + 0.70 * dominantWarm, 1.0, lobby);
       float density = mix(occupancy + 0.10 * (floorBand - 0.5), 0.80 + 0.15 * seed, lobby);
     #endif
     #ifdef GOLDEN_DUSK
-      density *= 0.52;
+      density *= 0.62;
       warm = mix(warm, 0.90, 0.80);
     #endif
     float spandrel = style == 2.0 ? 0.19 : style == 3.0 ? 0.16 : 0.11;
@@ -280,7 +285,11 @@ const facade = `
           roomIdx = clamp(roomIdx, 0.0, 15.0);
           vec3 atlasRgb = sampleInteriorRoom(suiteUv, uv, vec2(suiteSpanX, pitch.y), roomIdx, cityHash(suiteId + 3.7));
           // Harmonize room atlas RGB gently with building architectural temperature while preserving furniture colors
-          vec3 detailed = atlasRgb * mix(vec3(1.0), tint * 1.18, 0.28) * (1.05 + 0.35 * row);
+          #ifdef TOKYO
+            vec3 detailed = atlasRgb * mix(vec3(1.0), tint * 1.22, 0.38) * (1.12 + 0.35 * row);
+          #else
+            vec3 detailed = atlasRgb * mix(vec3(1.0), tint * 1.18, 0.28) * (1.05 + 0.35 * row);
+          #endif
           // Smooth 8px -> 16px transition prevents high-speed distance sparkle
           roomColor = mix(roomColor, detailed, smoothstep(8.0, 16.0, pixels));
         }
@@ -309,7 +318,7 @@ const facade = `
     #ifdef TOKYO
       roughnessFactor = mix(0.54, 0.14 + 0.07 * seed, glazing);
       metalnessFactor = mix(0.32, 0.62, glazing);
-      glow *= 1.0 - 0.15 * smoothstep(80.0, 220.0, vWallSize.w + vWallMeters.y);
+      glow *= 1.0 - 0.07 * smoothstep(80.0, 220.0, vWallSize.w + vWallMeters.y);
     #else
       roughnessFactor = mix(0.54, 0.16 + 0.07 * seed, glazing);
       metalnessFactor = mix(0.32, 0.59, glazing);
@@ -335,10 +344,14 @@ const facade = `
       metalnessFactor *= glazing;
       glow *= 2.45;
     #endif
-    vec3 interiorGlow = glow * wall * (0.62 + 0.45 * lobby) * (1.0 - 0.87 * fresnel);
+    #ifdef TOKYO
+      vec3 interiorGlow = glow * wall * (0.84 + 0.35 * lobby) * (1.0 - 0.87 * fresnel);
+    #else
+      vec3 interiorGlow = glow * wall * (0.62 + 0.45 * lobby) * (1.0 - 0.87 * fresnel);
+    #endif
     totalEmissiveRadiance += limitLuminance(interiorGlow, uInteriorLimit.x, uInteriorLimit.y);
     #ifdef GOLDEN_DUSK
-      // Dedicated sunset sky + solar Fresnel glaze reflection on dusk curtain walls (P99 <= 0.60).
+      // Dedicated sunset sky + solar Fresnel glaze reflection on dusk curtain walls.
       vec3 Vw = normalize(cameraPosition - vWorldPos);
       vec3 Nw = normalize(vWorldNorm);
       vec3 Rw = reflect(-Vw, Nw);
@@ -346,15 +359,15 @@ const facade = `
       float duskSun = pow(max(dot(Rw, uSunDir), 0.0), 24.0);
       vec3 duskSky = mix(vec3(0.84, 0.44, 0.17), vec3(0.15, 0.22, 0.40), smoothstep(-0.12, 0.55, Rw.y));
       vec3 duskRefl = glazing * duskF * (duskSky * 0.62 + duskSun * vec3(1.18, 0.68, 0.28) * 0.68);
-      totalEmissiveRadiance += limitLuminance(duskRefl, 0.42, 0.60);
+      totalEmissiveRadiance += limitLuminance(duskRefl, uGlassLimit.x, uGlassLimit.y);
     #elif !defined(TIMBER) && !defined(CITY_ENTRY)
-      // Subtle cool night-sky grazing glaze reflection on metropolitan curtain walls (P99 <= 0.38).
+      // Restrained cool night-sky grazing glaze reflection preserving deep obsidian facade contrast.
       vec3 VwN = normalize(cameraPosition - vWorldPos);
       vec3 NwN = normalize(vWorldNorm);
       vec3 RwN = reflect(-VwN, NwN);
       float nightF = 0.045 + 0.955 * pow(1.0 - clamp(dot(NwN, VwN), 0.0, 1.0), 5.0);
-      vec3 nightSky = mix(vec3(0.10, 0.18, 0.34), vec3(0.03, 0.06, 0.15), smoothstep(-0.08, 0.55, RwN.y));
-      totalEmissiveRadiance += limitLuminance(glazing * nightF * nightSky * 0.42, 0.24, 0.38);
+      vec3 nightSky = mix(vec3(0.09, 0.16, 0.32), vec3(0.025, 0.055, 0.14), smoothstep(-0.08, 0.55, RwN.y));
+      totalEmissiveRadiance += limitLuminance(glazing * nightF * nightSky * 0.24, uGlassLimit.x, uGlassLimit.y);
     #endif
   }
 `;
@@ -369,6 +382,8 @@ export class CurtainWallMaterial extends THREE.MeshStandardMaterial {
     super({ color: palette.glass, roughness: 0.55, metalness: 0.34, precision: 'highp' });
     const photometry = resolveTrackPhotometry(theme);
     const limit = photometry.interiorLimit;
+    const glassCeil = photometry.budget.glassReflectionP99MaxY;
+    const glassKnee = glassCeil * 0.68;
     const isDusk = photometry.regime === 'GOLDEN_DUSK';
     const sunDir = getTrackLighting(theme).sunDir;
     const atlas = entryMobile ? null : getInteriorAtlasTexture(false);
@@ -378,6 +393,7 @@ export class CurtainWallMaterial extends THREE.MeshStandardMaterial {
       shader.uniforms.uWarm = { value: new THREE.Color(palette.warm) };
       shader.uniforms.uCool = { value: new THREE.Color(palette.cool) };
       shader.uniforms.uInteriorLimit = { value: new THREE.Vector2(limit.knee, limit.ceiling) };
+      shader.uniforms.uGlassLimit = { value: new THREE.Vector2(glassKnee, glassCeil) };
       shader.uniforms.uSunDir = { value: sunDir.clone() };
       if (atlas) shader.uniforms.uInteriorAtlas = { value: atlas };
       shader.vertexShader = shader.vertexShader

@@ -308,7 +308,7 @@ if (tunnelP > 0.001) {
 
     vDecl += 'attribute float routeS;\nvarying highp float vRoadRouteS;\n';
     vBody += '\nvRoadRouteS = routeS;';
-    fDecl += 'varying highp float vRoadRouteS;\n' + HEADLIGHT_PROJECTION_GLSL;
+    fDecl += 'varying highp float vRoadRouteS;\n#define ROAD_HEADLIGHT_SOFT_CUTOFF 1\n' + HEADLIGHT_PROJECTION_GLSL;
     fBody += `
 {
   float hlZ;

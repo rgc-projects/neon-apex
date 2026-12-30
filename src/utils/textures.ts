@@ -139,10 +139,10 @@ export function createCurbTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(128, 512);
   for (let y = 0; y < 512; y += 64) {
     const isRed = (y / 64) % 2 === 0;
-    ctx.fillStyle = isRed ? '#c81e2b' : '#dce3ec';
+    ctx.fillStyle = isRed ? '#ed1736' : '#f1f5fc';
     ctx.fillRect(0, y, 128, 64);
     // Subtle rubber scuff marks
-    ctx.fillStyle = 'rgba(10,12,16,0.22)';
+    ctx.fillStyle = 'rgba(10,12,16,0.18)';
     ctx.fillRect(0, y + 48, 128, 6);
   }
   const tex = new THREE.CanvasTexture(canvas);

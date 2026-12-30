@@ -15,13 +15,13 @@ export function twilightAir(spline: TrackSpline) {
   return {
     sunDir,
     sunColor: bay ? 0xd97a3a : 0x4b70ab,
-    mistColor: bay ? 0x1b243a : 0x0e182e,
+    mistColor: bay ? 0x202b49 : 0x0b1428,
     baseHeight: theme === 'akina' ? 170 : 32,
     heightFalloff: 285,
-    nearStart: 80,
-    farEnd: bay ? 1800 : 1280,
-    maxDensity: bay ? 0.66 : 0.68,
-    sunScatterStrength: bay ? 0.38 : 0.22,
+    nearStart: bay ? 260 : 240,
+    farEnd: bay ? 2350 : 1800,
+    maxDensity: 0.48,
+    sunScatterStrength: bay ? 0.25 : 0.16,
   };
 }
 

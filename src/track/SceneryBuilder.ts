@@ -533,15 +533,15 @@ export function* buildIsleOfManWorld(
   };
 
   const manxAerial: AerialPerspectiveConfig = {
-    mistColor: 0x8294ad,
+    mistColor: 0x758fad,
     sunColor: 0xffc684,
     sunDir: getTrackLighting('manx').sunDir,
     baseHeight: waterY + 18,
     heightFalloff: 155,
-    nearStart: 240,
-    farEnd: 1750,
-    maxDensity: 0.64,
-    sunScatterStrength: 0.52,
+    nearStart: 300,
+    farEnd: 2400,
+    maxDensity: 0.48,
+    sunScatterStrength: 0.34,
   };
 
   const manxTerrainMat = new TriplanarTerrainMaterial('manx', manxAerial, fullTerrain);
@@ -1191,15 +1191,15 @@ export function* buildNujiangGorgeWorld(
 
   yield;
   const nujiangAerial: AerialPerspectiveConfig = {
-    mistColor: 0x9c827b,
+    mistColor: 0x98796e,
     sunColor: 0xffbc78,
     sunDir: getTrackLighting('nujiang').sunDir,
     baseHeight: waterY + 25,
     heightFalloff: 175,
-    nearStart: 200,
-    farEnd: 1550,
-    maxDensity: 0.68,
-    sunScatterStrength: 0.56,
+    nearStart: 280,
+    farEnd: 2300,
+    maxDensity: 0.50,
+    sunScatterStrength: 0.36,
   };
 
   const njTrimTex = loadWorldTexture('shared-trim', { repeatX: 1, repeatY: 1, anisotropy: 4 });

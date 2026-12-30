@@ -80,7 +80,9 @@ function auditStreetLights(spline: TrackSpline) {
     }
     const matrix = new THREE.Matrix4();
     const p = new THREE.Vector3();
-    const mask = (i: number) => right.getW(2 * (i % n));
+    const roadStride = Math.round(right.count / (n + 1));
+    assert.ok(roadStride === 2 || roadStride === 5, `Unexpected roadStride=${roadStride}`);
+    const mask = (i: number) => right.getW(roadStride * (i % n));
     const step = spline.totalLength / n;
     for (const [k, station] of stations.entries()) {
       const i = station.sample, f = spline.samples[i];
@@ -97,15 +99,17 @@ function auditStreetLights(spline: TrackSpline) {
         const fade = 1 - THREE.MathUtils.smoothstep(Math.abs(ds), 16, 24);
         const expected = portal || j === mid || j === mid + 1 ? 0 : fade;
         assert.ok(Math.abs(mask(row) - expected) < 1e-6);
-        assert.equal(right.getW(2 * row + 1), mask(row));
-        assert.ok(Math.abs(left.getW(2 * row) - ds) < 0.001);
+        for (let col = 1; col < roadStride; col++) {
+          assert.equal(right.getW(roadStride * row + col), mask(row));
+        }
+        assert.ok(Math.abs(left.getW(roadStride * row) - ds) < 0.001);
         if (!expected) continue;
         for (const side of [0, 1]) {
           lenses.getMatrixAt(2 * (j <= mid ? k : (k + 1) % stations.length) + side, matrix);
           p.setFromMatrixPosition(matrix);
           const attr = side ? right : left;
-          for (const v of [2 * row, 2 * row + 1]) {
-            assert.ok(p.equals(new THREE.Vector3().fromBufferAttribute(attr, v)));
+          for (let col = 0; col < roadStride; col++) {
+            assert.ok(p.equals(new THREE.Vector3().fromBufferAttribute(attr, roadStride * row + col)));
           }
           if (i === j) {
             const head = f.pos.clone().addScaledVector(f.up, 10.85)
@@ -117,9 +121,9 @@ function auditStreetLights(spline: TrackSpline) {
     }
     assert.equal(mask(0), 0);
     for (const attr of [left, right]) {
-      for (const edge of [0, 1]) {
-        assert.deepEqual(new THREE.Vector4().fromBufferAttribute(attr, edge),
-          new THREE.Vector4().fromBufferAttribute(attr, 2 * n + edge));
+      for (let col = 0; col < roadStride; col++) {
+        assert.deepEqual(new THREE.Vector4().fromBufferAttribute(attr, col),
+          new THREE.Vector4().fromBufferAttribute(attr, roadStride * n + col));
       }
     }
   }
@@ -1096,7 +1100,7 @@ for (const profile of ['bay-harbor', 'neo-tokyo', 'monaco-harbor', 'sub-zero-ind
       assert.match(shader.fragmentShader, /cityHash\(suiteId\)/);
       assert.match(shader.fragmentShader, /sampleInteriorRoom\(suiteUv/);
       assert.equal(!!mesh.material.defines.TOKYO, profile === 'neo-tokyo');
-      if (profile === 'neo-tokyo') assert.equal(mesh.material.color.getHex(), 0x263650);
+      if (profile === 'neo-tokyo') assert.equal(mesh.material.color.getHex(), 0x101b30);
       assert.match(shader.fragmentShader, /vAerialFactor/);
       assert.equal(!!mesh.material.defines.CITY_ENTRY, entry.includes(mesh));
     }

@@ -234,11 +234,54 @@ export function buildStreetLightLayout(spline: TrackSpline, entryMobile = false)
   };
 }
 
-export function attachRoadLampAttributes(geometry: THREE.BufferGeometry, layout: StreetLightLayout) {
-  if (layout.tunnel) geometry.setAttribute('tunnelLight', new THREE.BufferAttribute(layout.tunnel, 2));
-  if (layout.overlap) geometry.setAttribute('lampOverlap', new THREE.BufferAttribute(layout.overlap, 1));
+export function attachRoadLampAttributes(geometry: THREE.BufferGeometry, layout: StreetLightLayout, roadStride = 2) {
+  if (roadStride <= 2) {
+    if (layout.tunnel) geometry.setAttribute('tunnelLight', new THREE.BufferAttribute(layout.tunnel, 2));
+    if (layout.overlap) geometry.setAttribute('lampOverlap', new THREE.BufferAttribute(layout.overlap, 1));
+    if (!layout.road) return;
+    const buffer = new THREE.InterleavedBuffer(layout.road, 8);
+    geometry.setAttribute('lampLeft', new THREE.InterleavedBufferAttribute(buffer, 4, 0));
+    geometry.setAttribute('lampRight', new THREE.InterleavedBufferAttribute(buffer, 4, 4));
+    return;
+  }
+
+  if (layout.tunnel) {
+    const rowCount = layout.tunnel.length / 4;
+    const expanded = new Float32Array(rowCount * roadStride * 2);
+    for (let i = 0; i < rowCount; i++) {
+      const a = layout.tunnel[i * 4];
+      const b = layout.tunnel[i * 4 + 1];
+      const base = i * roadStride * 2;
+      for (let j = 0; j < roadStride; j++) {
+        expanded[base + j * 2] = a;
+        expanded[base + j * 2 + 1] = b;
+      }
+    }
+    geometry.setAttribute('tunnelLight', new THREE.BufferAttribute(expanded, 2));
+  }
+
+  if (layout.overlap) {
+    const rowCount = layout.overlap.length / 2;
+    const expanded = new Float32Array(rowCount * roadStride);
+    for (let i = 0; i < rowCount; i++) {
+      const v = layout.overlap[i * 2];
+      expanded.fill(v, i * roadStride, (i + 1) * roadStride);
+    }
+    geometry.setAttribute('lampOverlap', new THREE.BufferAttribute(expanded, 1));
+  }
+
   if (!layout.road) return;
-  const buffer = new THREE.InterleavedBuffer(layout.road, 8);
+  const rowCount = layout.road.length / 16;
+  const expanded = new Float32Array(rowCount * roadStride * 8);
+  for (let i = 0; i < rowCount; i++) {
+    const src = i * 16;
+    const dstRow = i * roadStride * 8;
+    for (let j = 0; j < roadStride; j++) {
+      const dst = dstRow + j * 8;
+      for (let k = 0; k < 8; k++) expanded[dst + k] = layout.road[src + k];
+    }
+  }
+  const buffer = new THREE.InterleavedBuffer(expanded, 8);
   geometry.setAttribute('lampLeft', new THREE.InterleavedBufferAttribute(buffer, 4, 0));
   geometry.setAttribute('lampRight', new THREE.InterleavedBufferAttribute(buffer, 4, 4));
 }

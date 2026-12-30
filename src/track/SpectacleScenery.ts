@@ -18,9 +18,9 @@ function atmosphere(theme: 'fjord' | 'coaster'): AerialPerspectiveConfig {
   const arctic = theme === 'fjord';
   return {
     sunDir: getTrackLighting(theme).sunDir,
-    mistColor: arctic ? 0x163653 : 0x171b43, sunColor: arctic ? 0x589dc4 : 0x564e94,
-    baseHeight: 26, heightFalloff: 238, nearStart: 94, farEnd: arctic ? 1590 : 1880,
-    maxDensity: arctic ? 0.78 : 0.64, sunScatterStrength: 0.18,
+    mistColor: arctic ? 0x122c46 : 0x13173a, sunColor: arctic ? 0x589dc4 : 0x564e94,
+    baseHeight: 26, heightFalloff: 238, nearStart: 240, farEnd: arctic ? 2100 : 2400,
+    maxDensity: arctic ? 0.52 : 0.46, sunScatterStrength: 0.14,
   };
 }
 

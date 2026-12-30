@@ -157,13 +157,13 @@ export class SpeedLinesOverlay {
 
     // Subtle colored peripheral speed vignette on High quality (skip heavy full-screen radial gradient on Medium/mobile)
     if (this.quality === 'high' && (isNitro || isSlipstream)) {
-      const vig = ctx.createRadialGradient(cx, cy, maxR * 0.42, cx, cy, maxR * 1.02);
+      const vig = ctx.createRadialGradient(cx, cy, maxR * 0.56, cx, cy, maxR * 1.04);
       vig.addColorStop(0, 'rgba(0,0,0,0)');
       const edgeCol = isSuperNitro
-        ? 'rgba(217, 70, 239, 0.28)'
+        ? 'rgba(217, 70, 239, 0.16)'
         : isNitro
-          ? 'rgba(0, 242, 255, 0.22)'
-          : 'rgba(180, 245, 255, 0.14)';
+          ? 'rgba(0, 242, 255, 0.11)'
+          : 'rgba(180, 245, 255, 0.07)';
       vig.addColorStop(1, edgeCol);
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, this.w, this.h);

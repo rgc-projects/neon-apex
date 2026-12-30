@@ -28,7 +28,8 @@ export function buildTrackChunkIndex(
   deckPositions: Float32Array,
   wallPositions: Float32Array,
   curbSpans: CurbSegmentSpan | null,
-  targetChunkLength = 600
+  targetChunkLength = 600,
+  roadStride = 2
 ): TrackChunkBounds[] {
   const N = spline.sampleCount;
   if (N <= 0) return [];
@@ -40,6 +41,7 @@ export function buildTrackChunkIndex(
 
   const chunks: TrackChunkBounds[] = [];
   const tmp = new THREE.Vector3();
+  const roadRowFloats = roadStride * 3;
 
   for (let c = 0; c < chunkCount; c++) {
     const startSeg = Math.floor((c * N) / chunkCount);
@@ -48,12 +50,13 @@ export function buildTrackChunkIndex(
 
     const box = new THREE.Box3();
     for (let i = startSeg; i <= endSeg; i++) {
-      // Road: 2 verts per ring (stride 6)
-      const rBase = i * 6;
-      tmp.set(roadPositions[rBase], roadPositions[rBase + 1], roadPositions[rBase + 2]);
-      box.expandByPoint(tmp);
-      tmp.set(roadPositions[rBase + 3], roadPositions[rBase + 4], roadPositions[rBase + 5]);
-      box.expandByPoint(tmp);
+      // Road: roadStride verts per ring (stride = roadStride * 3)
+      const rBase = i * roadRowFloats;
+      for (let v = 0; v < roadStride; v++) {
+        const o = rBase + v * 3;
+        tmp.set(roadPositions[o], roadPositions[o + 1], roadPositions[o + 2]);
+        box.expandByPoint(tmp);
+      }
 
       // Deck & Wall: 4 verts per ring (stride 12)
       const dBase = i * 12;

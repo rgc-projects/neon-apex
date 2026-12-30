@@ -41,7 +41,7 @@ const profiles: Record<CityProfile, Profile> = {
     styles: [Financial, Twins, Residential, Office, Hotel], occupancy: 0.34,
   },
   'neo-tokyo': {
-    glass: 0x263650, warm: 0xffd0a0, cool: 0xaecfff, accent: 0x47dfff,
+    glass: 0x101b30, warm: 0xffbe69, cool: 0xb8ddff, accent: 0x34e5ff,
     styles: [Financial, Twins, Office, Hotel, Twins], occupancy: 0.30,
   },
   'monaco-harbor': {
@@ -49,7 +49,7 @@ const profiles: Record<CityProfile, Profile> = {
     styles: [Residential, Hotel, Hotel, Residential], occupancy: 0.39,
   },
   'sub-zero-industrial': {
-    glass: 0x435467, warm: 0xff9945, cool: 0x97e3ff, accent: 0xff7026,
+    glass: 0x243449, warm: 0xffac55, cool: 0x97e3ff, accent: 0xff7026,
     styles: [Office, Twins, Office, Financial], occupancy: 0.25,
   },
   'aurora-village': {

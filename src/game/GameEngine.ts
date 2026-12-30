@@ -84,7 +84,7 @@ import { clamp, damp, formatTime } from '../utils/math';
 import { disposeRoadTextures, releaseRoadTextureBuffers } from '../render/road/RoadSurfaceMaterial';
 import { disposeCityAtlases, releaseCityAtlasBuffers } from '../render/city/InteriorAtlas';
 import { getTrackLighting, isDaytimeTrack, WorldLighting } from '../render/lighting/WorldLighting';
-import { computeUserExposure, resolveBloomSettings } from '../render/lighting/PhotometryResolver';
+import { computeUserExposure, resolveBloomSettings, resolveLightingRegime } from '../render/lighting/PhotometryResolver';
 import {
   getTrackTrafficSide,
   resetHeadlightSmoothing,
@@ -2182,7 +2182,17 @@ export class GameEngine {
     this.loadedRouteId = import.meta.env.DEV && baseCfg === this.customPracticeCfg ? '' : route.id;
     this.spline = cached?.spline ?? build?.spline ?? reusedBootSpline ?? new TrackSpline(cfg);
     this.scene.background = new THREE.Color(cfg.fogColor);
-    this.scene.fog = new THREE.FogExp2(cfg.fogColor, cfg.fogDensity);
+    // Distance-gated clear-weather fog keeps foreground/midground (0-240m) razor-clean and transparent
+    const fogRegime = resolveLightingRegime(cfg.theme);
+    const [fogNear, fogFar] =
+      fogRegime === 'URBAN_NIGHT_AND_TUNNEL'
+        ? [240, 2800]
+        : fogRegime === 'MOONLIT_NIGHT'
+          ? [260, 3600]
+          : fogRegime === 'GOLDEN_DUSK'
+            ? [260, 4200]
+            : [300, 6000];
+    this.scene.fog = new THREE.Fog(cfg.fogColor, fogNear, fogFar);
 
     const lighting = getTrackLighting(cfg.theme);
     this.worldLighting.apply(lighting);

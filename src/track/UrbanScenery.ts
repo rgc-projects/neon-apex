@@ -109,10 +109,10 @@ export function buildUrbanScenery(
   const floor = GROUND_Y[cfg.theme];
   const light = getTrackLighting(cfg.theme);
   const aerial = {
-    mistColor: marina ? 0x263356 : industrial ? 0x17283c : 0x202e58,
-    sunColor: light.sunColor, sunDir: light.sunDir, sunScatterStrength: 0.035,
-    baseHeight: floor + 18, heightFalloff: 230, nearStart: 75,
-    farEnd: industrial ? 660 : 840, maxDensity: 0.84,
+    mistColor: marina ? 0x142343 : industrial ? 0x101d30 : 0x0d1834,
+    sunColor: light.sunColor, sunDir: light.sunDir, sunScatterStrength: 0.03,
+    baseHeight: floor + 18, heightFalloff: 230, nearStart: tokyo ? 260 : 240,
+    farEnd: industrial ? 1250 : marina ? 1500 : 1550, maxDensity: tokyo ? 0.48 : 0.50,
   };
 
   const block = industrial ? 84 : marina ? 66 : 72;

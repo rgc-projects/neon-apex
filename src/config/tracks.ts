@@ -39,9 +39,9 @@ export const TRACK_CONFIGS: TrackConfig[] = [
     sunColorHex: '#ffb067',
     fogColor: 0x0c1424,
     fogDensity: 0.00068,
-    railLeftColor: 0x38bdf8,
-    railRightColor: 0xf59e0b,
-    accentColorHex: '#38bdf8',
+    railLeftColor: 0x21dfff,
+    railRightColor: 0xffab14,
+    accentColorHex: '#21dfff',
     asphaltTint: '#232833',
     points: scalePoints(
       [

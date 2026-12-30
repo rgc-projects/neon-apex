@@ -16,7 +16,7 @@ const palette: Partial<Record<TrackTheme, [number, number]>> = {
   island: [0x061b2d, 0x384968],
   bridge: [0x06182b, 0x354566],
   fjord: [0x031322, 0x153655],
-  city: [0x041527, 0x153353],
+  city: [0x030f21, 0x10335c],
   coaster: [0x050d20, 0x201d45],
 };
 
@@ -141,7 +141,7 @@ export class WaterMaterial extends THREE.ShaderMaterial {
             water = mix(water, reflectedSky, 0.13 + 0.56 * fresnel);
           #endif
           #ifdef MARINA
-            float haze = max(smoothstep(260.0, 1350.0, dist), 1.0 - smoothstep(0.0, 0.068, V.y));
+            float haze = max(smoothstep(360.0, 1750.0, dist), 1.0 - smoothstep(0.0, 0.068, V.y));
           #else
             float haze = max(smoothstep(340.0, 1650.0, dist), 1.0 - smoothstep(0.0, 0.045, V.y));
           #endif
@@ -166,7 +166,7 @@ export class WaterMaterial extends THREE.ShaderMaterial {
           #endif
           #ifdef BAY
             float sunset = pow(max(0.0, dot(normalize(-V.xz), normalize(sunDir.xz))), 6.0);
-            water += vec3(0.35, 0.124, 0.031) * sunset * fresnel;
+            water += vec3(0.40, 0.132, 0.026) * sunset * fresnel;
             haze *= 0.72;
           #endif
           gl_FragColor = vec4(mix(water, mist, haze), 1.0);

@@ -12,6 +12,7 @@ import {
 import { createRetroStudGeometry, createRetroStudMaterial } from '../render/lighting/HeadlightProjection';
 import { resolveLightingRegime } from '../render/lighting/PhotometryResolver';
 import { TUNNEL_PHOTOMETRY } from '../render/lighting/PhotometrySpec';
+import { isDaytimeTrack } from '../render/lighting/WorldLighting';
 import { createRoadSurfaceMaterial, createShoulderMaterial } from '../render/road/RoadSurfaceMaterial';
 import { buildRoadsideRibbon, addRailPosts, applyRoadsideSpill, applyRoadsideLighting } from '../render/road/RoadsideGeometry';
 import { getHardwareCapabilities } from '../settings/SettingsManager';
@@ -86,11 +87,15 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   const makeIndexArray = (vertCount: number, idxCount: number): Uint16Array | Uint32Array =>
     vertCount > 65535 ? new Uint32Array(idxCount) : new Uint16Array(idxCount);
 
-  const roadPositions = new Float32Array(segCount * 6);
-  const roadNormals = new Float32Array(segCount * 6);
-  const roadUvs = new Float32Array(segCount * 4);
-  const roadRouteS = new Float32Array(segCount * 2);
-  const roadIndices = makeIndexArray(segCount * 2, N * 6);
+  const roadCrossSegments = entry ? 1 : 4;
+  const roadStride = roadCrossSegments + 1;
+  const roadIndicesPerSeg = roadCrossSegments * 6;
+
+  const roadPositions = new Float32Array(segCount * roadStride * 3);
+  const roadNormals = new Float32Array(segCount * roadStride * 3);
+  const roadUvs = new Float32Array(segCount * roadStride * 2);
+  const roadRouteS = new Float32Array(segCount * roadStride);
+  const roadIndices = makeIndexArray(segCount * roadStride, N * roadIndicesPerSeg);
 
   const deckPositions = new Float32Array(segCount * 12);
   const deckNormals = new Float32Array(segCount * 12);
@@ -103,7 +108,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
 
   const accentLeftPos = new Float32Array(hasBarrierAccent ? segCount * 6 : 0);
   const accentRightPos = new Float32Array(hasBarrierAccent ? segCount * 6 : 0);
-  const accentIndices = roadIndices;
+  const accentIndices = hasBarrierAccent ? makeIndexArray(segCount * 2, N * 6) : new Uint16Array(0);
 
   const leftEdge = new THREE.Vector3();
   const rightEdge = new THREE.Vector3();
@@ -113,10 +118,13 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   const vScr3 = new THREE.Vector3();
 
   let p6 = 0;
-  let u4 = 0;
+  let rp = 0;
+  let ru = 0;
+  let rs = 0;
   let p12 = 0;
   let u8 = 0;
   let ri = 0;
+  let ai = 0;
   let di = 0;
   let wi = 0;
 
@@ -134,26 +142,21 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     leftEdge.copy(sample.pos).addScaledVector(sample.right, -halfW);
     rightEdge.copy(sample.pos).addScaledVector(sample.right, halfW);
 
-    roadPositions[p6] = leftEdge.x;
-    roadPositions[p6 + 1] = leftEdge.y;
-    roadPositions[p6 + 2] = leftEdge.z;
-    roadPositions[p6 + 3] = rightEdge.x;
-    roadPositions[p6 + 4] = rightEdge.y;
-    roadPositions[p6 + 5] = rightEdge.z;
-
-    roadNormals[p6] = ux;
-    roadNormals[p6 + 1] = uy;
-    roadNormals[p6 + 2] = uz;
-    roadNormals[p6 + 3] = ux;
-    roadNormals[p6 + 4] = uy;
-    roadNormals[p6 + 5] = uz;
-
-    roadUvs[u4] = -halfW / 6;
-    roadUvs[u4 + 1] = vCoord;
-    roadUvs[u4 + 2] = halfW / 6;
-    roadUvs[u4 + 3] = vCoord;
-    roadRouteS[i * 2] = sDist;
-    roadRouteS[i * 2 + 1] = sDist;
+    for (let j = 0; j < roadStride; j++) {
+      const d = ((j / roadCrossSegments) * 2 - 1) * halfW;
+      roadPositions[rp] = sample.pos.x + rx * d;
+      roadPositions[rp + 1] = sample.pos.y + ry * d;
+      roadPositions[rp + 2] = sample.pos.z + rz * d;
+      roadNormals[rp] = ux;
+      roadNormals[rp + 1] = uy;
+      roadNormals[rp + 2] = uz;
+      roadUvs[ru] = d / 6;
+      roadUvs[ru + 1] = vCoord;
+      roadRouteS[rs] = sDist;
+      rp += 3;
+      ru += 2;
+      rs += 1;
+    }
 
     // Solid concrete box-girder viaduct under-deck
     const deckDepth = 3.2;
@@ -255,20 +258,32 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     }
 
     p6 += 6;
-    u4 += 4;
     p12 += 12;
     u8 += 8;
 
     if (i < N) {
-      const a = i * 2;
-      roadIndices[ri] = a;
-      roadIndices[ri + 1] = a + 1;
-      roadIndices[ri + 2] = a + 2;
-      roadIndices[ri + 3] = a + 1;
-      roadIndices[ri + 4] = a + 3;
-      roadIndices[ri + 5] = a + 2;
+      const rowA = i * roadStride;
+      const rowB = rowA + roadStride;
+      for (let j = 0; j < roadCrossSegments; j++) {
+        roadIndices[ri] = rowA + j;
+        roadIndices[ri + 1] = rowA + j + 1;
+        roadIndices[ri + 2] = rowB + j;
+        roadIndices[ri + 3] = rowA + j + 1;
+        roadIndices[ri + 4] = rowB + j + 1;
+        roadIndices[ri + 5] = rowB + j;
+        ri += 6;
+      }
 
-      ri += 6;
+      if (hasBarrierAccent) {
+        const a = i * 2;
+        accentIndices[ai] = a;
+        accentIndices[ai + 1] = a + 1;
+        accentIndices[ai + 2] = a + 2;
+        accentIndices[ai + 3] = a + 1;
+        accentIndices[ai + 4] = a + 3;
+        accentIndices[ai + 5] = a + 2;
+        ai += 6;
+      }
 
       const da = i * 4;
       const db = da + 4;
@@ -412,7 +427,8 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     deckPositions,
     wallPos,
     curbSpans,
-    600
+    600,
+    roadStride
   );
   const visibility = new TrackVisibility(trackChunks);
   const useChunkedCulling = trackChunks.length > 1;
@@ -448,11 +464,11 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   roadGeo.setAttribute('routeS', new THREE.BufferAttribute(roadRouteS, 1));
   roadGeo.setIndex(new THREE.BufferAttribute(roadIndices, 1));
 
-  attachRoadLampAttributes(roadGeo, lamps);
+  attachRoadLampAttributes(roadGeo, lamps, roadStride);
   attachChunkedLayer(
     roadGeo,
     createRoadSurfaceMaterial(cfg, entry, lamps.road ? lamps.style : undefined, lamps.dense),
-    6,
+    roadIndicesPerSeg,
     'track_road'
   );
   yield;
@@ -466,10 +482,14 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     curbGeo.setAttribute('normal', new THREE.BufferAttribute(curbNormals, 3));
     curbGeo.setAttribute('uv', new THREE.BufferAttribute(curbUvs, 2));
     curbGeo.setIndex(new THREE.BufferAttribute(curbIndices, 1));
+    const isNightCurb = !isDaytimeTrack(cfg.theme);
     const curbMat = new THREE.MeshStandardMaterial({
       map: curbTex,
-      roughness: 0.55,
+      roughness: isNightCurb ? 0.48 : 0.55,
       metalness: 0.08,
+      emissive: isNightCurb ? 0xffffff : 0x000000,
+      emissiveMap: isNightCurb ? curbTex : null,
+      emissiveIntensity: isNightCurb ? 0.075 : 0,
       polygonOffset: true,
       polygonOffsetFactor: -1,
     });
@@ -552,7 +572,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geo.setIndex(new THREE.BufferAttribute(accentIndices, 1));
     geo.computeVertexNormals();
-    const intensity = cfg.theme === 'coaster' ? 1.05 : 0.82;
+    const intensity = cfg.theme === 'coaster' ? 1.24 : 1.18;
     const mat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(hexColor).multiplyScalar(intensity),
       side: THREE.DoubleSide,
@@ -1221,16 +1241,16 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
 
   // 6. Futuristic Overhead Expressway Sign Gantries (Original Fictional Circuit Landmarks)
   const signMeta: Record<string, [string, string, string]> = {
-    city: ['霓虹湾岸  NEON BAY', 'SKYLINE HARBOR EXPRESSWAY', '#046a38'],
+    city: ['霓虹湾岸  NEON BAY', 'SKYLINE HARBOR EXPRESSWAY', '#008747'],
     'monaco-harbor': ['翡翠海港  EMERALD GP', 'MARINA BAY · LOW-BANK HAIRPINS', '#035388'],
     bridge: ['海湾大橋  BAY BRIDGE', 'HYPERION COASTAL EXPWY', '#035388'],
-    tunnel: ['地下幹線  SUB-ZERO', 'REACTOR EXPRESS TUNNEL', '#046a38'],
-    mountain: ['苍松夜岭  SHADOW PINE', 'DOWNHILL HAIRPINS AHEAD', '#046a38'],
+    tunnel: ['地下幹線  SUB-ZERO', 'REACTOR EXPRESS TUNNEL', '#008747'],
+    mountain: ['苍松夜岭  SHADOW PINE', 'DOWNHILL HAIRPINS AHEAD', '#008747'],
     island: ['极境环岛  APEX ISLAND', '11.9KM GRAND COASTAL LOOP', '#035388'],
     manx: ['星穹环岛  ASTRAL GP', 'GRAND RIDGE COURSE · 60.7 KM', '#991b1b'],
-    nujiang: ['赤崖72拐  SKYWAY 72', 'CLOUD PASS 4658M · HAIRPIN TOUGE', '#046a38'],
+    nujiang: ['赤崖72拐  SKYWAY 72', 'CLOUD PASS 4658M · HAIRPIN TOUGE', '#008747'],
     fjord: ['极光星湾  AURORA FJORD', '20.8KM RADIAL HAIRPIN LABYRINTH', '#035388'],
-    akina: ['极夜苍穹  NIGHTFALL', '26.1KM SERPENTINE TOUGE · 33 S-BENDS', '#046a38'],
+    akina: ['极夜苍穹  NIGHTFALL', '26.1KM SERPENTINE TOUGE · 33 S-BENDS', '#008747'],
     canyon: ['烈日红岩  REDROCK CANYON', 'SOLAR DESERT HIGHWAY · 5.4 KM', '#b45309'],
   };
 
@@ -1334,8 +1354,8 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
         map: signTex,
         emissive: 0xffffff,
         emissiveMap: signTex,
-        emissiveIntensity: 0.35,
-        roughness: 0.32,
+        emissiveIntensity: isDaytimeTrack(cfg.theme) ? 0.32 : 0.58,
+        roughness: 0.44,
       });
       signMatCache.set(key, signMat);
       disposables.push(signTex, signMat);

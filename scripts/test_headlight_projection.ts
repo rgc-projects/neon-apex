@@ -48,6 +48,14 @@ try {
   const lhtRightShoulder = evaluateHeadlightBeamCPU({ xMeters: 3.0, yMeters: 0.12, zMeters: 25, trafficSide: -1 });
   assert.ok(lhtLeftShoulder > lhtRightShoulder * 5, 'LHT beam must mirror raised shoulder to left');
 
+  // Soft road-surface cutoff preserves strict upper & downward rejection while feathering banked transitions
+  const softRoadNear = evaluateHeadlightBeamCPU({ xMeters: 0, yMeters: -0.68, zMeters: 18, trafficSide: 1, softRoadCutoff: true });
+  const softRoadMid = evaluateHeadlightBeamCPU({ xMeters: 0, yMeters: -0.68, zMeters: 42, trafficSide: 1, softRoadCutoff: true });
+  const softAbove = evaluateHeadlightBeamCPU({ xMeters: 0, yMeters: 0.4, zMeters: 20, trafficSide: 1, softRoadCutoff: true });
+  const softBelow = evaluateHeadlightBeamCPU({ xMeters: 0, yMeters: -9.5, zMeters: 15, trafficSide: 1, softRoadCutoff: true });
+  assert.ok(softRoadNear > 0.8 && softRoadMid > 0.15, 'Soft road cutoff must preserve forward illumination');
+  assert.ok(softAbove < 0.001 && softBelow < 0.001, 'Soft road cutoff must preserve upper & steep downward rejection');
+
   // 2. Shared view-space uniform update + tint propagation + airborne suppression + zeroing
   const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.2, 2000);
   camera.position.set(0, 3, 8);

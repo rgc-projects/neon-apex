@@ -39,7 +39,7 @@ export function* buildDaytimeTerrain(theme: Biome, spline: TrackSpline, group: T
   const aerial = {
     sunDir: light.sunDir, sunColor: light.sunColor, mistColor: spline.config.fogColor,
     baseHeight: theme === 'sakura' ? 60 : 16, heightFalloff: 245,
-    nearStart: 110, farEnd: 1850, maxDensity: 0.64, sunScatterStrength: 0.28,
+    nearStart: 280, farEnd: 2500, maxDensity: 0.46, sunScatterStrength: 0.20,
   };
   const n = 220, stride = n + 1;
   const bounds = new THREE.Box3();
