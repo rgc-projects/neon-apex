@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { resolveTrackPhotometry, type ResolvedTrackPhotometry } from '../lighting/PhotometryResolver';
+import { isCyberNightTrack, resolveTrackPhotometry, type ResolvedTrackPhotometry } from '../lighting/PhotometryResolver';
 import { PHOTOMETRY_GLSL } from '../lighting/PhotometryShader';
 import { INTERACTION_PHOTOMETRY, TUNNEL_PHOTOMETRY } from '../lighting/PhotometrySpec';
 import { HEADLIGHT_PROJECTION_GLSL, SHARED_HEADLIGHT_UNIFORMS } from '../lighting/HeadlightProjection';
@@ -152,7 +152,8 @@ function installOrderedRoadLighting(
   activeLamps: StreetLightStyle | undefined,
   denseLamps: boolean,
   hasTunnel: boolean,
-  enableHeadlights: boolean
+  enableHeadlights: boolean,
+  cyber: boolean
 ) {
   let vDecl = '';
   let vBody = '';
@@ -300,16 +301,14 @@ if (tunnelP > 0.001) {
   // 5. Analytical ECE R112 dual-beam player headlights
   if (enableHeadlights) {
     Object.assign(shader.uniforms, SHARED_HEADLIGHT_UNIFORMS);
-    const asphaltMax = (
-      isDaylight ? INTERACTION_PHOTOMETRY.headlightDaylightTunnelAsphaltMaxY : INTERACTION_PHOTOMETRY.headlightAsphaltMaxY
-    ).toFixed(4);
-    const asphaltKnee = (
-      (isDaylight ? INTERACTION_PHOTOMETRY.headlightDaylightTunnelAsphaltMaxY : INTERACTION_PHOTOMETRY.headlightAsphaltMaxY) * 0.68
-    ).toFixed(4);
-    const paintMax = INTERACTION_PHOTOMETRY.headlightPaintMaxY.toFixed(3);
-    const paintKnee = (INTERACTION_PHOTOMETRY.headlightPaintMaxY * 0.68).toFixed(3);
-    const specMax = INTERACTION_PHOTOMETRY.headlightAsphaltSpecMaxY.toFixed(4);
-    const specKnee = (INTERACTION_PHOTOMETRY.headlightAsphaltSpecMaxY * 0.68).toFixed(4);
+    const p = INTERACTION_PHOTOMETRY;
+    const asphaltMax = cyber ? p.cyberHeadlightAsphaltMaxY
+      : isDaylight ? p.headlightDaylightTunnelAsphaltMaxY : p.headlightAsphaltMaxY;
+    const paintMax = cyber ? p.cyberHeadlightPaintMaxY : p.headlightPaintMaxY;
+    const specMax = cyber ? p.cyberHeadlightAsphaltSpecMaxY : p.headlightAsphaltSpecMaxY;
+    // Keep the extra decimal needed for the cyber knees without changing other shader variants.
+    const limits = (maxY: number, digits = 4) =>
+      `${(maxY * 0.68).toFixed(cyber ? digits + 1 : digits)}, ${maxY.toFixed(digits)}`;
 
     vDecl += 'attribute float routeS;\nvarying highp float vRoadRouteS;\n';
     vBody += '\nvRoadRouteS = routeS;';
@@ -322,15 +321,15 @@ if (tunnelP > 0.001) {
   if (hlBeam > 0.0005) {
     float ndl = saturate(dot(normal, hlL));
     float asphaltGain = hlBeam * (0.28 + 1.75 * ndl) * (1.0 - paint * 0.72);
-    vec3 hlAsphalt = uHeadlightColor * material.diffuseColor * (asphaltGain * 2.85);
-    vec3 hlPaint = uHeadlightColor * material.diffuseColor * (hlBeam * paint * 3.60);
-    reflectedLight.directDiffuse += limitLuminance(hlAsphalt, ${asphaltKnee}, ${asphaltMax})
-      + limitLuminance(hlPaint, ${paintKnee}, ${paintMax});
+    vec3 hlAsphalt = uHeadlightColor * material.diffuseColor * (asphaltGain * ${cyber ? '2.30' : '2.85'});
+    vec3 hlPaint = uHeadlightColor * material.diffuseColor * (hlBeam * paint * ${cyber ? '4.20' : '3.60'});
+    reflectedLight.directDiffuse += limitLuminance(hlAsphalt, ${limits(asphaltMax)})
+      + limitLuminance(hlPaint, ${limits(paintMax, 3)});
     PhysicalMaterial hlFilm = material;
     hlFilm.roughness = clamp(material.roughness * 0.90, 0.44, 0.72);
     vec3 hlSpec = uHeadlightColor * BRDF_GGX(hlL, geometryViewDir, normal, hlFilm)
       * (hlBeam * ndl * (0.32 - 0.24 * paint));
-    reflectedLight.directSpecular += limitLuminance(hlSpec, ${specKnee}, ${specMax});
+    reflectedLight.directSpecular += limitLuminance(hlSpec, ${limits(specMax)});
   }
 }
 `;
@@ -365,6 +364,7 @@ export function createRoadSurfaceMaterial(
   cfg: TrackConfig, entry = false, lamps?: StreetLightStyle, denseLamps = false
 ): THREE.MeshStandardMaterial {
   const photometry = resolveTrackPhotometry(cfg.theme);
+  const cyber = isCyberNightTrack(cfg.theme);
   const activeLamps = lamps?.enabled && !photometry.isDaytime ? lamps : undefined;
   const hasTunnel = cfg.tunnelZones.length > 0;
   const mountain = ['nujiang', 'mountain', 'akina', 'canyon', 'sakura'].includes(cfg.theme);
@@ -386,13 +386,17 @@ export function createRoadSurfaceMaterial(
     material.color.setRGB(0.46, 0.49, 0.54);
     scanMedianY = 0.0057;
     targetRoadY = 0.0205;
+  } else if (cyber) {
+    material.color.setRGB(0.49, 0.56, 0.76);
+    scanMedianY = 0.00645;
+    targetRoadY = 0.0235;
   } else {
     material.color.setRGB(0.54, 0.58, 0.65);
     scanMedianY = 0.0067;
     targetRoadY = 0.0235;
   }
 
-  material.normalScale.setScalar(wet ? 0.64 : dusk ? 0.45 : urbanSatin ? 0.50 : 0.56);
+  material.normalScale.setScalar(cyber ? 0.40 : wet ? 0.64 : dusk ? 0.45 : 0.56);
   material.roughness = touge ? 0.64 : wet ? 0.70 : mountain ? 0.86 : dusk ? 0.76 : 0.71;
   material.onBeforeCompile = shader => {
     shader.uniforms.uRoad = { value: new THREE.Vector3(cfg.roadWidth * 0.5, wet || touge ? 1 : 0, mountain ? 1 : 0) };
@@ -419,10 +423,10 @@ float stripe(float distanceM, float halfWidth, float aa) {
 vec2 roadM = vMapUv * 6.0;
 float lateral = abs(roadM.x);
 float aa = max(0.002, 0.55 * fwidth(roadM.x));
-float yellow = stripe(lateral - 0.16, 0.084, aa);
+float yellow = stripe(lateral - 0.16, ${cyber ? '0.100' : '0.084'}, aa);
 float edge = uRoad.x - 1.15;
 float dash = stripe(mod(roadM.y, 9.0) - 4.5, 1.85, max(0.01, 0.5 * fwidth(roadM.y)));
-float white = max(stripe(lateral - edge, 0.115, aa), dash * stripe(lateral - edge * 0.5, 0.095, aa));
+float white = max(stripe(lateral - edge, ${cyber ? '0.145' : '0.115'}, aa), dash * stripe(lateral - edge * 0.5, ${cyber ? '0.108' : '0.095'}, aa));
 float paint = max(white, yellow);
 // Subtle realistic rubbered-in lane wear adds tonal depth across carriageways without striping
 float laneCenter = abs(lateral - edge * 0.5);
@@ -430,8 +434,8 @@ float wear = exp(-pow2(laneCenter / max(1.6, edge * 0.24)));
 diffuseColor.rgb *= mix(1.0, 0.87, wear * (1.0 - paint));
 float dust = smoothstep(edge - 1.0, edge + 1.2, lateral) * uRoad.z;
 diffuseColor.rgb *= mix(vec3(1.0), vec3(1.55, 1.22, 0.96), dust);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.69, 0.73, 0.77), white * 0.85);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.55, 0.025), yellow * 0.94);`)
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.69, 0.73, 0.77), white * ${cyber ? '0.94' : '0.85'});
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.55, 0.025), yellow * ${cyber ? '0.98' : '0.94'});`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 float grain = texelRoughness.g - 0.8;
 ${urbanSatin ? `float satinR = clamp(0.69 + 0.08 * grain, 0.65, 0.75);
@@ -440,9 +444,15 @@ float wetR = uRoad.z > 0.5 ? clamp(roughness + grain * 0.1, 0.58, 0.65)
                           : clamp(roughness + grain * 0.12, 0.62, 0.74);
 roughnessFactor = mix(mix(dryR, clamp(dryR, 0.76, 0.88), uRoad.z), wetR, uRoad.y);
 roughnessFactor = mix(roughnessFactor, 0.72, paint);`}`);
-    installOrderedRoadLighting(shader, cfg, photometry, activeLamps, denseLamps, hasTunnel, !entry);
+    installOrderedRoadLighting(shader, cfg, photometry, activeLamps, denseLamps, hasTunnel, !entry, cyber);
+    if (cyber) {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+vec3 paintFloor = white * vec3(0.30, 0.34, 0.42) + yellow * vec3(0.42, 0.255, 0.012);
+outgoingLight = max(outgoingLight, paintFloor);
+#include <opaque_fragment>`);
+    }
   };
   material.customProgramCacheKey = () =>
-    'metric_road_v10_' + photometry.regime + (activeLamps ? '_lamps' : '') + (denseLamps ? '_dense' : '') + (urbanSatin ? '_neo' : '') + (hasTunnel ? '_tunnel' : '') + (!entry ? '_hl' : '');
+    'metric_road_v10_' + photometry.regime + (activeLamps ? '_lamps' : '') + (denseLamps ? '_dense' : '') + (urbanSatin ? '_neo' : '') + (hasTunnel ? '_tunnel' : '') + (!entry ? '_hl' : '') + (cyber ? '_cyber' : '');
   return material;
 }

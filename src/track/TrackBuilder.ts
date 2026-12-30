@@ -10,7 +10,7 @@ import {
   createStreetLightMistConeMaterial,
 } from '../render/lighting/StreetLightHaloMaterial';
 import { createRetroStudGeometry, createRetroStudMaterial } from '../render/lighting/HeadlightProjection';
-import { resolveLightingRegime } from '../render/lighting/PhotometryResolver';
+import { isCyberNightTrack, resolveLightingRegime } from '../render/lighting/PhotometryResolver';
 import { TUNNEL_PHOTOMETRY } from '../render/lighting/PhotometrySpec';
 import { isDaytimeTrack } from '../render/lighting/WorldLighting';
 import { createRoadSurfaceMaterial, createShoulderMaterial } from '../render/road/RoadSurfaceMaterial';
@@ -69,6 +69,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   const disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[] = [];
 
   const cfg = spline.config;
+  const cyber = isCyberNightTrack(cfg.theme);
   const halfW = spline.halfWidth;
   const N = spline.sampleCount;
   const entry = getHardwareCapabilities().entryMobile;
@@ -236,9 +237,9 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     wallUvs[u8 + 7] = 1;
 
     if (hasBarrierAccent) {
-      // Thin tasteful architectural highway reflector strip tucked cleanly under top lip (0.09m thin!)
-      const sB = 1.06;
+      // Keep the LED ribbon tucked under the top lip.
       const sT = 1.15;
+      const sB = sT - 0.115;
       vScr0.copy(leftEdge).addScaledVector(sample.right, -0.14).addScaledVector(sample.up, sB);
       vScr1.copy(leftEdge).addScaledVector(sample.right, -0.14).addScaledVector(sample.up, sT);
       vScr2.copy(rightEdge).addScaledVector(sample.right, 0.14).addScaledVector(sample.up, sB);
@@ -551,7 +552,10 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   const rail = buildRoadsideRibbon(spline, true, railOffset);
   // Weathered galvanized highway W-beam steel (eliminates glowing silver-white bar at dusk & midday glare)
   const steelMat = new THREE.MeshStandardMaterial({
-    color: 0x86909c, roughness: 0.52, metalness: 0.52, vertexColors: true, side: THREE.DoubleSide,
+    color: cyber ? 0x687891 : 0x86909c,
+    roughness: cyber ? 0.44 : 0.52,
+    metalness: cyber ? 0.68 : 0.52,
+    vertexColors: true, side: THREE.DoubleSide,
   });
   let railSpill: Uint8Array | null = null;
   if (lamps.spill) {
@@ -579,7 +583,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geo.setIndex(new THREE.BufferAttribute(accentIndices, 1));
     geo.computeVertexNormals();
-    const intensity = cfg.theme === 'coaster' ? 1.24 : 1.18;
+    const intensity = cfg.theme === 'coaster' ? 1.55 : 1.38;
     const mat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(hexColor).multiplyScalar(intensity),
       side: THREE.DoubleSide,

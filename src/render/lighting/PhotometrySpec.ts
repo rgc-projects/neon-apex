@@ -304,6 +304,9 @@ export const INTERACTION_PHOTOMETRY = {
   headlightAsphaltSpecMaxY: 0.032,
   headlightPaintMaxY: 0.30,
   headlightSteelMaxY: 0.16,
+  cyberHeadlightAsphaltMaxY: 0.078,
+  cyberHeadlightAsphaltSpecMaxY: 0.024,
+  cyberHeadlightPaintMaxY: 0.46,
   retroStudReturnMaxY: 1.25,
   streetlightMistMaxY: 0.018,
 } as const;

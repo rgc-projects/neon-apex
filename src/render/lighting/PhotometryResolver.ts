@@ -40,6 +40,10 @@ export interface ResolvedTrackPhotometry {
   readonly tunnelExitBoost: number;
 }
 
+export function isCyberNightTrack(theme: TrackTheme): boolean {
+  return theme === 'coaster' || theme === 'city' || theme === 'tunnel' || theme === 'fjord';
+}
+
 export function resolveLightingRegime(theme: TrackTheme): LightingRegime {
   switch (theme) {
     case 'manx':
