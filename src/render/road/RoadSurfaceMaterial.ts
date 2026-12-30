@@ -244,18 +244,18 @@ uniform vec2 uLampSpecLimit;
 ${denseLamps ? `
   float overlapEnv = vLampOverlap * tunnelFade;
   if (overlapEnv > 0.001) {
-    // Calibrated stationary dense overlap: subtle continuous curb-to-lane pools without washing out charcoal asphalt.
+    // Calibrated stationary dense overlap: crisp cool-white curb-lane streetlight wash keeping center charcoal rich.
     float laneDist = max(0.0, uRoad.x - 3.2 - lateral);
     float acrossLeft = lateral + (uRoad.x - 3.2);
-    float transverse = exp(-pow2(laneDist / 7.2)) + exp(-pow2(acrossLeft / 7.2));
-    float smoothAtten = 0.12 * min(1.25, transverse);
+    float transverse = exp(-pow2(laneDist / 5.4)) + exp(-pow2(acrossLeft / 5.4));
+    float smoothAtten = 0.30 * min(1.30, transverse);
     lampDiff += uLampColor * (overlapEnv * smoothAtten) * material.diffuseColor * diffGain;
   }` : ''}
   if (mask > 0.0) {
     vec3 axis = normalize(vLampRight.xyz - vLampLeft.xyz);
     PhysicalMaterial film = material;
-    film.roughness = mix(${denseLamps ? '0.55, 0.65' : '0.48, 0.58'}, smoothstep(14.0, 85.0, viewDist));
-    float sheen = uLampParams.y * ${denseLamps ? '0.15' : '0.26'} * smoothstep(6.0, 18.0, viewDist) * (1.0 - paint * 0.82);
+    film.roughness = mix(${denseLamps ? '0.52, 0.62' : '0.48, 0.58'}, smoothstep(14.0, 85.0, viewDist));
+    float sheen = uLampParams.y * ${denseLamps ? '0.28' : '0.32'} * smoothstep(6.0, 18.0, viewDist) * (1.0 - paint * 0.82);
     for (int head = 0; head < 2; ++head) {
       vec3 delta = head == 0 ? vLampLeft.xyz : vLampRight.xyz;
       float dist2 = max(dot(delta, delta), 16.0);
@@ -316,15 +316,15 @@ if (tunnelP > 0.001) {
   float hlBeam = evalDualHeadlightBeam(-vViewPosition, vRoadRouteS, 55.0, 75.0, hlZ, hlL);
   if (hlBeam > 0.0005) {
     float ndl = saturate(dot(normal, hlL));
-    float asphaltGain = hlBeam * (0.24 + 1.55 * ndl) * (1.0 - paint * 0.72);
-    vec3 hlAsphalt = uHeadlightColor * material.diffuseColor * (asphaltGain * 1.95);
-    vec3 hlPaint = uHeadlightColor * material.diffuseColor * (hlBeam * paint * 3.15);
+    float asphaltGain = hlBeam * (0.28 + 1.75 * ndl) * (1.0 - paint * 0.72);
+    vec3 hlAsphalt = uHeadlightColor * material.diffuseColor * (asphaltGain * 2.85);
+    vec3 hlPaint = uHeadlightColor * material.diffuseColor * (hlBeam * paint * 3.60);
     reflectedLight.directDiffuse += limitLuminance(hlAsphalt, ${asphaltKnee}, ${asphaltMax})
       + limitLuminance(hlPaint, ${paintKnee}, ${paintMax});
     PhysicalMaterial hlFilm = material;
     hlFilm.roughness = clamp(material.roughness * 0.90, 0.44, 0.72);
     vec3 hlSpec = uHeadlightColor * BRDF_GGX(hlL, geometryViewDir, normal, hlFilm)
-      * (hlBeam * ndl * (0.22 - 0.16 * paint));
+      * (hlBeam * ndl * (0.32 - 0.24 * paint));
     reflectedLight.directSpecular += limitLuminance(hlSpec, ${specKnee}, ${specMax});
   }
 }

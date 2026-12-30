@@ -69,6 +69,71 @@ export function createConcreteTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+// Physically calibrated PBR concrete albedo (~0.45-0.55 linear reflectance in sRGB #b6bcc4)
+// for lit MeshStandardMaterial structures (tunnel portals, viaduct piers & abutments).
+// Avoids double-darkening when multiplied by scene lighting & hemisphere bounce.
+let pbrConcreteCanvas: HTMLCanvasElement | undefined;
+function drawPbrConcrete(): HTMLCanvasElement {
+  const [canvas, ctx] = makeCanvas(512, 512);
+  ctx.fillStyle = '#b4bac2';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle aggregate & weathered formwork variation
+  for (let i = 0; i < 5500; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const v = 148 + Math.floor(Math.random() * 56);
+    ctx.fillStyle = `rgba(${v},${v + 2},${v + 5},0.16)`;
+    ctx.fillRect(x, y, 3 + Math.random() * 6, 3 + Math.random() * 6);
+  }
+
+  // Architectural cast concrete panel joints & tie-rod recesses
+  ctx.strokeStyle = 'rgba(72,78,86,0.42)';
+  ctx.lineWidth = 3;
+  for (let x = 0; x < 512; x += 128) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 512);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(84,90,98,0.28)';
+  ctx.lineWidth = 2;
+  for (let y = 0; y < 512; y += 256) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(512, y);
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(66,72,80,0.42)';
+  for (let x = 64; x < 512; x += 128) {
+    for (let y = 64; y < 512; y += 128) {
+      ctx.beginPath();
+      ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Gentle base weathering (never blackens bottom edges)
+  const grime = ctx.createLinearGradient(0, 0, 0, 512);
+  grime.addColorStop(0, 'rgba(255,255,255,0.06)');
+  grime.addColorStop(0.75, 'rgba(0,0,0,0)');
+  grime.addColorStop(1, 'rgba(38,42,48,0.24)');
+  ctx.fillStyle = grime;
+  ctx.fillRect(0, 0, 512, 512);
+
+  return canvas;
+}
+
+export function createPbrConcreteTexture(): THREE.CanvasTexture {
+  if (!pbrConcreteCanvas) pbrConcreteCanvas = drawPbrConcrete();
+  const tex = new THREE.CanvasTexture(pbrConcreteCanvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = worldAnisotropy(8, 1);
+  return tex;
+}
+
 /** Authentic FIA red-and-white painted apex rumble curb texture */
 export function createCurbTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(128, 512);

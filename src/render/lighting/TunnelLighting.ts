@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { TrackSpline } from '../../track/TrackSpline';
 import type { TrackTheme } from '../../types';
-import { createConcreteTexture } from '../../utils/textures';
+import { createConcreteTexture, createPbrConcreteTexture } from '../../utils/textures';
 import { resolveLightingRegime } from './PhotometryResolver';
 import { logLuminanceMix, PHOTOMETRY_GLSL, quinticSmoothstep, scaleColorToLuminance } from './PhotometryShader';
 import { TUNNEL_PHOTOMETRY, type LightingRegime } from './PhotometrySpec';
@@ -379,8 +379,9 @@ export function buildContinuousTunnelLighting(
 
 /**
  * Shared architectural concrete tunnel portal headwall, chamfered collar, dark inner reveal,
- * and low barrier-hugging flared wing walls at both ends of every tunnel zone.
- * Replaces bare cut-open pipe mouths while preserving exact inner arch clearance.
+ * crown cornice, and low barrier-hugging flared wing walls at both ends of every tunnel zone.
+ * Uses explicit split-edge faces with guaranteed outward-oriented normals so portals render as
+ * properly lit architectural concrete in both broad daylight and night (never inverted black).
  */
 export function buildTunnelPortals(
   spline: TrackSpline,
@@ -397,40 +398,71 @@ export function buildTunnelPortals(
   const outerR = radius + 1.65;
   const outerH = outerR * 0.72;
   const headW = outerR + 2.2;
-  const headH = outerH + 1.8;
-  const collarDepth = 2.8;
-  const revealDepth = 0.32;
+  const headH = outerH + 1.85;
+  const collarDepth = 3.0;
+  const revealDepth = 0.36;
   const archSegs = entryMobile ? 16 : 32;
 
   const posArr: number[] = [];
+  const normArr: number[] = [];
   const uvArr: number[] = [];
   const colArr: number[] = [];
   const idxArr: number[] = [];
-  const tmp = new THREE.Vector3();
 
-  const pushVert = (
-    frame: { pos: THREE.Vector3; right: THREE.Vector3; up: THREE.Vector3; tangent: THREE.Vector3 },
-    lx: number,
-    ly: number,
-    lz: number,
-    u: number,
-    v: number,
-    shade: number
-  ): number => {
-    tmp.copy(frame.pos).addScaledVector(frame.right, lx).addScaledVector(frame.up, ly).addScaledVector(frame.tangent, lz);
-    const id = posArr.length / 3;
-    posArr.push(tmp.x, tmp.y, tmp.z);
-    uvArr.push(u, v);
-    colArr.push(shade, shade, shade);
-    return id;
-  };
+  const _e1 = new THREE.Vector3();
+  const _e2 = new THREE.Vector3();
+  const _gn = new THREE.Vector3();
+  const _nTmp = new THREE.Vector3();
 
-  const pushQuad = (a: number, b: number, c: number, d: number) => {
-    idxArr.push(a, b, c, a, c, d);
+  type FrameLike = { pos: THREE.Vector3; right: THREE.Vector3; up: THREE.Vector3; tangent: THREE.Vector3 };
+  const toWorld = (frame: FrameLike, lx: number, ly: number, lz: number): THREE.Vector3 =>
+    new THREE.Vector3()
+      .copy(frame.pos)
+      .addScaledVector(frame.right, lx)
+      .addScaledVector(frame.up, ly)
+      .addScaledVector(frame.tangent, lz);
+
+  /** Emit a split-edge quad whose winding and vertex normals are both guaranteed to face `outwardNorm`. */
+  const pushFlatQuad = (
+    p0: THREE.Vector3,
+    p1: THREE.Vector3,
+    p2: THREE.Vector3,
+    p3: THREE.Vector3,
+    outwardNorm: THREE.Vector3,
+    u0: number,
+    v0: number,
+    u1: number,
+    v1: number,
+    s0: number,
+    s1: number,
+    s2: number,
+    s3: number
+  ) => {
+    _nTmp.copy(outwardNorm).normalize();
+    _e1.subVectors(p1, p0);
+    _e2.subVectors(p2, p0);
+    _gn.crossVectors(_e1, _e2);
+    const flip = _gn.dot(_nTmp) < 0;
+
+    const base = posArr.length / 3;
+    const pts = [p0, p1, p2, p3];
+    const uvs: [number, number][] = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+    const shades = [s0, s1, s2, s3];
+    for (let k = 0; k < 4; k++) {
+      posArr.push(pts[k].x, pts[k].y, pts[k].z);
+      normArr.push(_nTmp.x, _nTmp.y, _nTmp.z);
+      uvArr.push(uvs[k][0], uvs[k][1]);
+      colArr.push(shades[k], shades[k], shades[k]);
+    }
+    if (flip) {
+      idxArr.push(base, base + 2, base + 1, base, base + 3, base + 2);
+    } else {
+      idxArr.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
   };
 
   // Precompute inner arch points and outer architectural headwall contour (chamfered rectangle on urban,
-  // stepped concrete portal collar on mountain/canyon).
+  // sculpted reinforced concrete portal collar with top lintel on mountain/canyon).
   const innerPts: [number, number][] = [];
   const outerPts: [number, number][] = [];
   for (let i = 0; i <= archSegs; i++) {
@@ -441,7 +473,6 @@ export function buildTunnelPortals(
     innerPts.push([ix, iy]);
 
     if (urban) {
-      // Chamfered architectural expressway portal facade wrapping smoothly outside the arch
       const sx = Math.cos(ang);
       const sy = Math.sin(ang);
       const octR = 1 / Math.max(Math.abs(sx), Math.abs(sy), (Math.abs(sx) + Math.abs(sy)) * 0.78);
@@ -449,52 +480,71 @@ export function buildTunnelPortals(
       const oy = THREE.MathUtils.clamp(sy * octR * headH, -0.35, headH);
       outerPts.push([ox, oy]);
     } else {
-      // Thick reinforced concrete collar + crown lintel
-      const collarR = outerR + 1.15;
-      const collarH = outerH + 1.25;
+      const collarR = outerR + 1.25;
+      const collarH = outerH + 1.30;
       const ox = Math.cos(ang) * collarR;
-      const oy = Math.min(headH, Math.sin(ang) * collarH + 0.45 * Math.sin(ang));
+      const oy = Math.min(headH, Math.sin(ang) * collarH + 0.55 * Math.sin(ang));
       outerPts.push([ox, oy]);
     }
   }
+
+  const frontNorm = new THREE.Vector3();
+  const backNorm = new THREE.Vector3();
+  const radialNorm = new THREE.Vector3();
+  const revealNorm = new THREE.Vector3();
 
   for (const zone of zones) {
     for (const isExit of [false, true]) {
       const sPortal = isExit ? zone.end : zone.start;
       const frame = spline.getFrameAtDistance(sPortal);
-      // Outward normal along track: -tangent at entry, +tangent at exit
+      // Outward normal along track: -tangent at entry (faces approaching driver), +tangent at exit
       const outDir = isExit ? 1 : -1;
-      const zFront = outDir * 0.45;
-      const zBack = -outDir * (collarDepth - 0.45);
+      const zFront = outDir * 0.48;
+      const zBack = -outDir * (collarDepth - 0.48);
       const zReveal = zFront - outDir * revealDepth;
 
-      const frontInner: number[] = [];
-      const frontOuter: number[] = [];
-      const backOuter: number[] = [];
-      const revealInner: number[] = [];
-
-      for (let i = 0; i <= archSegs; i++) {
-        const [ix, iy] = innerPts[i];
-        const [ox, oy] = outerPts[i];
-        const u = i / archSegs;
-        frontInner.push(pushVert(frame, ix, iy, zFront, u * 4, 0.15, 0.86));
-        frontOuter.push(pushVert(frame, ox, oy, zFront, u * 4, 0.92, 0.96));
-        backOuter.push(pushVert(frame, ox, oy, zBack, u * 4, 0.92, 0.72));
-        revealInner.push(pushVert(frame, ix, iy, zReveal, u * 4, 0.05, 0.34));
-      }
+      // Slight upward architectural tilt (0.16) on front concrete face lets sky hemisphere graze it smoothly
+      frontNorm.copy(frame.tangent).multiplyScalar(outDir).addScaledVector(frame.up, 0.16).normalize();
+      backNorm.copy(frame.tangent).multiplyScalar(-outDir).normalize();
 
       for (let i = 0; i < archSegs; i++) {
-        // Front portal face
-        pushQuad(frontInner[i], frontOuter[i], frontOuter[i + 1], frontInner[i + 1]);
-        // Outer collar depth sleeve tying cleanly into tunnel outer shell
-        pushQuad(frontOuter[i], backOuter[i], backOuter[i + 1], frontOuter[i + 1]);
-        // Dark recessed structural reveal around inner arch lip
-        pushQuad(revealInner[i], frontInner[i], frontInner[i + 1], revealInner[i + 1]);
-        // Rear cap sealing back of portal collar
-        pushQuad(backOuter[i], revealInner[i], revealInner[i + 1], backOuter[i + 1]);
+        const [ix0, iy0] = innerPts[i];
+        const [ix1, iy1] = innerPts[i + 1];
+        const [ox0, oy0] = outerPts[i];
+        const [ox1, oy1] = outerPts[i + 1];
+        const u0 = (i / archSegs) * 4;
+        const u1 = ((i + 1) / archSegs) * 4;
+
+        const fi0 = toWorld(frame, ix0, iy0, zFront);
+        const fi1 = toWorld(frame, ix1, iy1, zFront);
+        const fo0 = toWorld(frame, ox0, oy0, zFront);
+        const fo1 = toWorld(frame, ox1, oy1, zFront);
+        const bo0 = toWorld(frame, ox0, oy0, zBack);
+        const bo1 = toWorld(frame, ox1, oy1, zBack);
+        const ri0 = toWorld(frame, ix0, iy0, zReveal);
+        const ri1 = toWorld(frame, ix1, iy1, zReveal);
+
+        // 1. Front architectural headwall face (strictly facing approaching driver + sky bounce)
+        pushFlatQuad(fi0, fo0, fo1, fi1, frontNorm, u0, 0.12, u1, 0.94, 0.88, 1.0, 1.0, 0.88);
+
+        // 2. Outer collar sleeve (strictly radial outward normal)
+        const midAng = ((i + 0.5) / archSegs) * Math.PI;
+        radialNorm
+          .copy(frame.right)
+          .multiplyScalar(Math.cos(midAng))
+          .addScaledVector(frame.up, Math.sin(midAng))
+          .normalize();
+        pushFlatQuad(fo0, bo0, bo1, fo1, radialNorm, u0, 0.0, u1, 1.0, 0.94, 0.78, 0.78, 0.94);
+
+        // 3. Dark recessed structural arch reveal (facing inward toward carriageway)
+        revealNorm.copy(radialNorm).negate();
+        pushFlatQuad(ri0, fi0, fi1, ri1, revealNorm, u0, 0.0, u1, 0.25, 0.36, 0.58, 0.58, 0.36);
+
+        // 4. Rear cap sealing back of portal collar
+        pushFlatQuad(bo0, ri0, ri1, bo1, backNorm, u0, 0.0, u1, 1.0, 0.74, 0.52, 0.52, 0.74);
       }
 
-      // Short low flared concrete abutment wing walls hugging the outer barrier edge (keeps elevated viaduct clean)
+      // Short low flared concrete abutment wing walls hugging the outer barrier edge
       const wingLen = 8.0;
       const wallBaseY = -0.35;
       const wallTopNear = urban ? 2.85 : 2.35;
@@ -506,45 +556,101 @@ export function buildTunnelPortals(
         const xFarOut = side * (spline.halfWidth + 1.75);
         const zWingEnd = zFront + outDir * wingLen;
 
-        const a0 = pushVert(frame, xNearIn, wallBaseY, zFront, 0, 0, 0.72);
-        const a1 = pushVert(frame, xNearIn, wallTopNear, zFront, 0, 1, 0.92);
-        const a2 = pushVert(frame, xFarIn, wallTopFar, zWingEnd, 1.5, 0.5, 0.88);
-        const a3 = pushVert(frame, xFarIn, wallBaseY, zWingEnd, 1.5, 0, 0.70);
-        pushQuad(a0, a1, a2, a3);
+        const a0 = toWorld(frame, xNearIn, wallBaseY, zFront);
+        const a1 = toWorld(frame, xNearIn, wallTopNear, zFront);
+        const a2 = toWorld(frame, xFarIn, wallTopFar, zWingEnd);
+        const a3 = toWorld(frame, xFarIn, wallBaseY, zWingEnd);
+        const inWallNorm = frame.right.clone().multiplyScalar(-side);
+        pushFlatQuad(a0, a1, a2, a3, inWallNorm, 0, 0, 1.5, 1, 0.78, 0.96, 0.92, 0.76);
 
-        const b0 = pushVert(frame, xNearOut, wallBaseY, zFront, 0, 0, 0.68);
-        const b1 = pushVert(frame, xNearOut, wallTopNear, zFront, 0, 1, 0.88);
-        const b2 = pushVert(frame, xFarOut, wallTopFar, zWingEnd, 1.5, 0.5, 0.84);
-        const b3 = pushVert(frame, xFarOut, wallBaseY, zWingEnd, 1.5, 0, 0.66);
-        pushQuad(b0, b3, b2, b1);
-        // Sloped top coping of wing wall
-        pushQuad(a1, b1, b2, a2);
+        const b0 = toWorld(frame, xNearOut, wallBaseY, zFront);
+        const b1 = toWorld(frame, xNearOut, wallTopNear, zFront);
+        const b2 = toWorld(frame, xFarOut, wallTopFar, zWingEnd);
+        const b3 = toWorld(frame, xFarOut, wallBaseY, zWingEnd);
+        const outWallNorm = frame.right.clone().multiplyScalar(side);
+        pushFlatQuad(b0, b3, b2, b1, outWallNorm, 0, 0, 1.5, 1, 0.74, 0.72, 0.90, 0.92);
+
+        // Sloped top coping of wing wall facing upward
+        pushFlatQuad(a1, b1, b2, a2, frame.up, 0, 0, 1.5, 0.3, 0.98, 0.96, 0.94, 0.96);
       }
     }
   }
 
   const portalGeo = new THREE.BufferGeometry();
   portalGeo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+  portalGeo.setAttribute('normal', new THREE.Float32BufferAttribute(normArr, 3));
   portalGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2));
   portalGeo.setAttribute('color', new THREE.Float32BufferAttribute(colArr, 3));
   portalGeo.setIndex(idxArr);
-  portalGeo.computeVertexNormals();
 
-  const concreteTex = createConcreteTexture();
+  const concreteTex = createPbrConcreteTexture();
   concreteTex.wrapS = concreteTex.wrapT = THREE.RepeatWrapping;
   const portalMat = new THREE.MeshStandardMaterial({
     map: concreteTex,
-    color: urban ? 0x6c7786 : 0x807d78,
+    color: urban ? 0xcbd5e1 : 0xd6cfc4,
     vertexColors: true,
-    roughness: 0.86,
-    metalness: 0.06,
-    side: THREE.DoubleSide,
+    roughness: 0.84,
+    metalness: 0.04,
+    // Subtle urban city-glow ambient floor on night portals so concrete headwalls stay architectural
+    emissive: urban ? new THREE.Color(0x1f2d42) : new THREE.Color(0x000000),
+    emissiveIntensity: urban ? 0.32 : 0,
   });
   const portalMesh = new THREE.Mesh(portalGeo, portalMat);
   portalMesh.name = (urban ? 'urban' : 'concrete') + '_tunnel_portals';
   portalMesh.receiveShadow = true;
   group.add(portalMesh);
   resources.push(concreteTex, portalGeo, portalMat);
+}
+
+function createMountainVentilationTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const steel = ctx.createLinearGradient(0, 0, 128, 0);
+  for (const [t, color] of [
+    [0, '#444d59'],
+    [0.24, '#9ea8b4'],
+    [0.42, '#576270'],
+    [0.54, '#39424e'],
+    [0.76, '#a5aeb8'],
+    [1, '#444d59'],
+  ] as const) {
+    steel.addColorStop(t, color);
+  }
+  ctx.fillStyle = steel;
+  ctx.fillRect(0, 0, 128, 256);
+  for (const y of [132, 151, 231, 250]) {
+    ctx.fillStyle = '#202936';
+    ctx.fillRect(0, y, 128, 3);
+    ctx.fillStyle = '#aeb7c2';
+    ctx.fillRect(0, y, 128, 1);
+  }
+  ctx.translate(64, 64);
+  const disc = (r: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  disc(57, '#222b38');
+  disc(51, '#10151e');
+  for (let i = 0; i < 12; i++) {
+    ctx.rotate(Math.PI / 6);
+    ctx.fillStyle = '#626f7e';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(47, 0);
+    ctx.lineTo(43, 11);
+    ctx.fill();
+  }
+  disc(15, '#2a3444');
+  disc(11, '#98a3b0');
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return map;
 }
 
 /**
@@ -572,10 +678,10 @@ export function buildContinuousConcreteTunnel(
     const y = Math.sin(a) * height;
     const distFromRail = Math.abs(Math.abs(x) - TUNNEL_RAIL_OFFSET);
     const nearRail = Math.exp(-0.28 * distFromRail * distFromRail);
-    const floorAo = 0.74 + 0.26 * THREE.MathUtils.smoothstep(y, 0.2, 2.4);
+    const floorAo = 0.76 + 0.24 * THREE.MathUtils.smoothstep(y, 0.2, 2.4);
     const recessAo = distFromRail < 0.28 ? 0.52 : 1.0;
     // Calibrated interior concrete shade staying cleanly inside vaultConcreteY [0.035, 0.105]
-    const shade = (0.30 + 0.34 * nearRail) * floorAo * recessAo;
+    const shade = (0.36 + 0.38 * nearRail) * floorAo * recessAo;
     innerProfile.push([x, y, shade]);
   }
   const outerProfile: [number, number][] = [];
@@ -630,7 +736,7 @@ export function buildContinuousConcreteTunnel(
         pos.copy(frame.pos).addScaledVector(right, x).addScaledVector(up, y);
         positions.push(pos.x, pos.y, pos.z);
         uvs.push(j / outerProfile.length, localS / 12);
-        colors.push(0.24, 0.26, 0.29);
+        colors.push(0.28, 0.29, 0.31);
         if (r > 0 && j > 0) {
           const k = base + innerProfile.length + j;
           indices.push(k - 1, k - ringStride - 1, k, k, k - ringStride - 1, k - ringStride);
@@ -688,17 +794,23 @@ export function buildContinuousConcreteTunnel(
   });
 
   if (fans.length > 0) {
-    const fanGeo = new THREE.CylinderGeometry(0.92, 0.92, 2.8, 12);
+    const fanGeo = new THREE.CylinderGeometry(0.92, 0.92, 3.2, 20);
     fanGeo.rotateX(Math.PI / 2);
-    const fanMat = new THREE.MeshStandardMaterial({
-      color: 0x334155,
-      metalness: 0.75,
-      roughness: 0.35,
-    });
+    const fanNorm = fanGeo.getAttribute('normal');
+    const fanUv = fanGeo.getAttribute('uv');
+    for (let i = 0; i < fanUv.count; i++) {
+      const cap = Math.abs(fanNorm.getZ(i)) > 0.9;
+      fanUv.setY(i, (cap ? 0.5 : 0) + fanUv.getY(i) * 0.5);
+    }
+    const fanMap = createMountainVentilationTexture();
+    const fanMat = fanMap
+      ? new THREE.MeshBasicMaterial({ map: fanMap })
+      : new THREE.MeshBasicMaterial({ color: 0x626f7e });
     const fanInst = new THREE.InstancedMesh(fanGeo, fanMat, fans.length);
     fanInst.name = 'tunnel_vents';
     fans.forEach((m, i) => fanInst.setMatrixAt(i, m));
     group.add(fanInst);
+    if (fanMap) resources.push(fanMap);
     resources.push(fanGeo, fanMat);
   }
 }

@@ -141,6 +141,7 @@ try {
   const studMatDesktop = createRetroStudMaterial(4000, false);
   const studMatEntry = createRetroStudMaterial(4000, true);
   assert.ok(studGeo.getAttribute('aReflector').count > 12);
+  assert.match(studMatDesktop.vertexShader, /uniform\s+float\s+uStudTotalLen\s*;/, 'Desktop stud vertex shader must declare uStudTotalLen');
   assert.match(studMatDesktop.fragmentShader, /pow\(max\(dot\(toCam, toLamp\), 0\.0\), 96\.0\)/);
   assert.doesNotMatch(studMatDesktop.fragmentShader, /\bsaturate\(/, 'Raw ShaderMaterial must not call undeclared saturate()');
   assert.doesNotMatch(studMatEntry.fragmentShader, /evalDualHeadlightBeam/, 'entryMobile stud must stay lightweight');

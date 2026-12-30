@@ -25,7 +25,7 @@ import { TrackSpline } from './TrackSpline';
 import { createViaductSupports, GROUND_Y } from './ViaductSupports';
 import { createCoasterSupports, HELIX_X, HELIX_Z } from './CoasterSupports';
 import {
-  createConcreteTexture,
+  createPbrConcreteTexture,
   createRealisticSkyTexture,
 } from '../utils/textures';
 import { clamp, createSeededRandom, lerp, smoothstep } from '../utils/math';
@@ -221,8 +221,8 @@ export function* buildScenerySteps(spline: TrackSpline, msaa = false, preset = s
   // 4. Concrete viaduct piers and bank-aligned crossbeams.
   const manxModel = cfg.theme === 'manx' ? createManxTerrainModel(spline, groundPlane.position.y) : undefined;
   const viaduct = createViaductSupports(spline, () => {
-    const map = createConcreteTexture();
-    const material = new THREE.MeshStandardMaterial({ map, color: 0x64748b, roughness: 0.84, metalness: 0.1 });
+    const map = createPbrConcreteTexture();
+    const material = new THREE.MeshStandardMaterial({ map, color: 0xc2cbd6, roughness: 0.84, metalness: 0.06 });
     disposables.push(map, material);
     return material;
   }, manxModel);

@@ -395,6 +395,7 @@ export function createRetroStudMaterial(
       uStudTotalLen: { value: Math.max(100, routeTotalLengthM) },
     },
     vertexShader: /* glsl */ `
+      uniform float uStudTotalLen;
       attribute float aReflector;
       varying float vRefl;
       varying float vRouteS;
