@@ -92,15 +92,30 @@ const functions = `
     vec4 suites = vec4(cityHash(cell), cityHash(cell + vec2(1.0, 0.0)),
                        cityHash(cell + vec2(0.0, 1.0)), cityHash(cell + 1.0));
     #ifdef GOLDEN_DUSK
-      suites = 1.42 * smoothstep(vec4(0.28), vec4(0.92), suites);
+      suites = 2.15 * smoothstep(vec4(0.36), vec4(0.88), suites);
       vec2 rows = mix(suites.xz, suites.yw, t.x);
-      float contrast = (1.0 - smoothstep(0.24, 0.65, max(width.x, width.y))) * smoothstep(2.5, 6.0, 1.0 / max(footprint.x, footprint.y));
+      float midVal = mix(rows.x, rows.y, t.y);
+      float midContrast = 1.0 - smoothstep(0.34, 0.82, max(width.x, width.y));
+      // Mip-safe macro floor-band clusters (~12m x 5m) keep 1-1.8km harbor skylines crisp & architectural.
+      vec2 mSize = vec2(5.6 + fract(seed * 13.0) * 2.2, 1.45);
+      vec2 mp = grid / mSize - 0.5;
+      vec2 mCell = floor(mp) + vec2(vWallSize.z * 59.0, seed * 271.0);
+      vec2 mWidth = footprint / mSize;
+      vec2 mt = clamp((fract(mp) - 0.5) / min(1.5 * mWidth, vec2(1.0)) + 0.5, 0.0, 1.0);
+      vec4 mSuites = vec4(cityHash(mCell), cityHash(mCell + vec2(1.0, 0.0)),
+                          cityHash(mCell + vec2(0.0, 1.0)), cityHash(mCell + 1.0));
+      mSuites = 1.95 * smoothstep(vec4(0.42), vec4(0.86), mSuites);
+      vec2 mRows = mix(mSuites.xz, mSuites.yw, mt.x);
+      float macroVal = mix(mRows.x, mRows.y, mt.y);
+      float macroContrast = 1.0 - smoothstep(0.45, 1.05, max(mWidth.x, mWidth.y));
+      float farField = mix(0.28, macroVal, macroContrast);
+      return mix(farField, midVal, midContrast);
     #else
       suites = 2.25 * smoothstep(vec4(0.23), vec4(0.89), suites);
       vec2 rows = mix(suites.xz, suites.yw, t.x);
       float contrast = 1.0 - smoothstep(0.38, 0.95, max(width.x, width.y));
+      return mix(1.0, mix(rows.x, rows.y, t.y), contrast);
     #endif
-    return mix(1.0, mix(rows.x, rows.y, t.y), contrast);
   }
 
   // Analytical 5-face interior ray-box intersection sampling the 16-room 2K interior atlas.
@@ -212,8 +227,8 @@ const facade = `
       float density = mix(occupancy + 0.10 * (floorBand - 0.5), 0.80 + 0.15 * seed, lobby);
     #endif
     #ifdef GOLDEN_DUSK
-      density *= 0.62;
-      warm = mix(warm, 0.90, 0.80);
+      density *= 0.80;
+      warm = mix(warm, 0.94, 0.85);
     #endif
     float spandrel = style == 2.0 ? 0.19 : style == 3.0 ? 0.16 : 0.11;
     vec2 border = 0.5 - abs(fract(grid) - 0.5);
@@ -346,6 +361,8 @@ const facade = `
     #endif
     #ifdef TOKYO
       vec3 interiorGlow = glow * wall * (0.84 + 0.35 * lobby) * (1.0 - 0.87 * fresnel);
+    #elif defined(GOLDEN_DUSK)
+      vec3 interiorGlow = glow * wall * (0.96 + 0.40 * lobby) * (1.0 - 0.82 * fresnel);
     #else
       vec3 interiorGlow = glow * wall * (0.62 + 0.45 * lobby) * (1.0 - 0.87 * fresnel);
     #endif
@@ -357,8 +374,8 @@ const facade = `
       vec3 Rw = reflect(-Vw, Nw);
       float duskF = 0.045 + 0.955 * pow(1.0 - clamp(dot(Nw, Vw), 0.0, 1.0), 5.0);
       float duskSun = pow(max(dot(Rw, uSunDir), 0.0), 24.0);
-      vec3 duskSky = mix(vec3(0.84, 0.44, 0.17), vec3(0.15, 0.22, 0.40), smoothstep(-0.12, 0.55, Rw.y));
-      vec3 duskRefl = glazing * duskF * (duskSky * 0.36 + duskSun * vec3(1.15, 0.64, 0.24) * 0.48);
+      vec3 duskSky = mix(vec3(0.76, 0.36, 0.14), vec3(0.11, 0.17, 0.34), smoothstep(-0.12, 0.55, Rw.y));
+      vec3 duskRefl = glazing * duskF * (duskSky * 0.24 + duskSun * vec3(1.15, 0.64, 0.24) * 0.42);
       totalEmissiveRadiance += limitLuminance(duskRefl, uGlassLimit.x, uGlassLimit.y);
     #elif !defined(TIMBER) && !defined(CITY_ENTRY)
       // Restrained cool night-sky grazing glaze reflection preserving deep obsidian facade contrast.

@@ -1161,7 +1161,7 @@ for (const cfg of TRACK_CONFIGS) {
   assert.doesNotMatch(shader.fragmentShader, /\brut(Dist)?\b/);
   assert.doesNotMatch(shader.fragmentShader, /\bpatches\b/);
   if (cfg.theme === 'akina' || cfg.theme === 'mountain') {
-    assert.equal(road.roughness, 0.62);
+    assert.equal(road.roughness, 0.64);
     assert.match(shader.fragmentShader, /0.58, 0.65/);
   }
   if (cfg.theme === 'manx') {

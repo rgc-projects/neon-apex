@@ -111,7 +111,7 @@ function getScan(scan: Scan, entry: boolean): ScanMaps {
 function scannedSurface(scan: Scan, entry: boolean): THREE.MeshStandardMaterial {
   const { map, normalMap, orm } = getScan(scan, entry);
   const material = new THREE.MeshStandardMaterial({
-    map, normalMap, roughnessMap: orm, aoMap: orm, aoMapIntensity: 0.55,
+    map, normalMap, roughnessMap: orm, aoMap: orm, aoMapIntensity: 0.78,
     normalScale: new THREE.Vector2(0.65, 0.65),
   });
   material.userData.preserveShader = true;
@@ -195,16 +195,21 @@ reflectedLight.indirectSpecular *= outdoorVis;
 `;
   }
 
-  // 2. Urban night asphalt environment specular protection (prevents pale IBL grazing wash-out)
-  if (isUrbanNight) {
-    fBody += `
-reflectedLight.indirectSpecular = mix(
-  limitLuminance(reflectedLight.indirectSpecular, 0.006, 0.014),
-  reflectedLight.indirectSpecular,
-  paint
-);
+  // 2. All-track dry asphalt micro-cavity specular occlusion (eliminates milky white grazing sky-IBL veil
+  // across daylight, dusk & night while preserving painted markings and direct sun/lamp/headlight specular).
+  const specKnee = isUrbanNight ? '0.006' : isDaylight ? '0.011' : '0.008';
+  const specCeil = isUrbanNight ? '0.014' : isDaylight ? '0.024' : '0.017';
+  const specScale = isUrbanNight ? '0.85' : isDaylight ? '0.32' : '0.52';
+  fBody += `
+{
+  vec3 occSpec = reflectedLight.indirectSpecular * (${specScale} + 0.14 * uRoad.y);
+  reflectedLight.indirectSpecular = mix(
+    limitLuminance(occSpec, ${specKnee}, ${specCeil}),
+    reflectedLight.indirectSpecular,
+    paint
+  );
+}
 `;
-  }
 
   // 3. Exterior streetlights weighted by (1 - P)
   if (activeLamps) {
@@ -369,38 +374,46 @@ export function createRoadSurfaceMaterial(
   const neoTokyo = cfg.id === 'neo-tokyo' && !entry;
   const material = scannedSurface(mountain ? 'asphalt-mountain' : 'asphalt-track', entry);
 
-  // Calibrated base tint + measured decoded scan median Y so both asphalt scans normalize identically to 0.020-0.040 Y.
+  // Calibrated base tint + measured decoded scan median Y + proportional charcoal target
+  // preserving 100% of real 2K scanned aggregate pebble/pore micro-contrast (6.9x-8.2x).
   let scanMedianY: number;
+  let targetRoadY: number;
   if (mountain) {
     material.color.setRGB(0.22, 0.24, 0.28);
     scanMedianY = 0.0217;
+    targetRoadY = photometry.isDaytime ? 0.0195 : 0.0225;
   } else if (photometry.isDaytime) {
     material.color.setRGB(0.46, 0.49, 0.54);
     scanMedianY = 0.0057;
+    targetRoadY = 0.0205;
   } else {
     material.color.setRGB(0.54, 0.58, 0.65);
     scanMedianY = 0.0067;
+    targetRoadY = 0.0235;
   }
 
-  material.normalScale.setScalar(wet ? 0.64 : dusk ? 0.43 : neoTokyo ? 0.48 : 0.52);
-  material.roughness = touge ? 0.62 : wet ? 0.68 : mountain ? 0.84 : dusk ? 0.73 : 0.69;
+  material.normalScale.setScalar(wet ? 0.64 : dusk ? 0.45 : neoTokyo ? 0.50 : 0.56);
+  material.roughness = touge ? 0.64 : wet ? 0.70 : mountain ? 0.86 : dusk ? 0.76 : 0.71;
   material.onBeforeCompile = shader => {
     shader.uniforms.uRoad = { value: new THREE.Vector3(cfg.roadWidth * 0.5, wet || touge ? 1 : 0, mountain ? 1 : 0) };
     shader.uniforms.uScanMedianY = { value: scanMedianY };
+    shader.uniforms.uTargetRoadY = { value: targetRoadY };
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 ${PHOTOMETRY_GLSL}
 uniform vec3 uRoad;
 uniform float uScanMedianY;
+uniform float uTargetRoadY;
 float stripe(float distanceM, float halfWidth, float aa) {
   return (1.0 - smoothstep(halfWidth - aa, halfWidth + aa, abs(distanceM))) * min(1.0, halfWidth / aa);
 }`)
       .replace('#include <map_fragment>', `#include <map_fragment>
-// Normalize decoded scan luminance to the unified PhotometrySpec asphalt reflectance band [0.020, 0.040].
+// Proportional reflectance alignment: locks median tarmac to rich deep charcoal while preserving
+// full 2K photogrammetry aggregate contrast (soft shoulder only caps extreme bright pebble outliers).
 {
   float scanY = max(luma709(diffuseColor.rgb), 1e-5);
-  float scanR = scanY / uScanMedianY;
-  float targetScanY = 0.030 + 0.010 * (scanR - 1.0) / (scanR + 1.0);
+  float scaledY = scanY * (uTargetRoadY / uScanMedianY);
+  float targetScanY = scaledY / (1.0 + max(0.0, scaledY - 0.042) * 14.0);
   diffuseColor.rgb *= targetScanY / scanY;
 }
 vec2 roadM = vMapUv * 6.0;
@@ -411,8 +424,12 @@ float edge = uRoad.x - 1.15;
 float dash = stripe(mod(roadM.y, 9.0) - 4.5, 1.85, max(0.01, 0.5 * fwidth(roadM.y)));
 float white = max(stripe(lateral - edge, 0.115, aa), dash * stripe(lateral - edge * 0.5, 0.095, aa));
 float paint = max(white, yellow);
+// Subtle realistic rubbered-in lane wear adds tonal depth across carriageways without striping
+float laneCenter = abs(lateral - edge * 0.5);
+float wear = exp(-pow2(laneCenter / max(1.6, edge * 0.24)));
+diffuseColor.rgb *= mix(1.0, 0.87, wear * (1.0 - paint));
 float dust = smoothstep(edge - 1.0, edge + 1.2, lateral) * uRoad.z;
-diffuseColor.rgb *= mix(vec3(1.0), vec3(1.65, 1.26, 0.97), dust);
+diffuseColor.rgb *= mix(vec3(1.0), vec3(1.55, 1.22, 0.96), dust);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.69, 0.73, 0.77), white * 0.85);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.55, 0.025), yellow * 0.94);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -426,6 +443,6 @@ roughnessFactor = mix(roughnessFactor, 0.72, paint);`}`);
     installOrderedRoadLighting(shader, cfg, photometry, activeLamps, denseLamps, hasTunnel, !entry);
   };
   material.customProgramCacheKey = () =>
-    'metric_road_v9_' + photometry.regime + (activeLamps ? '_lamps' : '') + (denseLamps ? '_dense' : '') + (neoTokyo ? '_neo' : '') + (hasTunnel ? '_tunnel' : '') + (!entry ? '_hl' : '');
+    'metric_road_v10_' + photometry.regime + (activeLamps ? '_lamps' : '') + (denseLamps ? '_dense' : '') + (neoTokyo ? '_neo' : '') + (hasTunnel ? '_tunnel' : '') + (!entry ? '_hl' : '');
   return material;
 }

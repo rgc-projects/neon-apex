@@ -1,11 +1,40 @@
 import * as THREE from 'three';
 
+let skidAlphaTex: THREE.CanvasTexture | undefined;
+function getSkidAlphaTexture(): THREE.CanvasTexture | undefined {
+  if (typeof document === 'undefined') return undefined;
+  if (skidAlphaTex) return skidAlphaTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 16;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return undefined;
+  // Feathered lateral rubber profile with subtle longitudinal tire-tread grooves (no hard black-tape edges)
+  const grad = ctx.createLinearGradient(0, 0, 64, 0);
+  grad.addColorStop(0.0, 'rgba(255,255,255,0)');
+  grad.addColorStop(0.18, 'rgba(255,255,255,0.88)');
+  grad.addColorStop(0.34, 'rgba(255,255,255,0.52)');
+  grad.addColorStop(0.45, 'rgba(255,255,255,0.94)');
+  grad.addColorStop(0.55, 'rgba(255,255,255,0.94)');
+  grad.addColorStop(0.66, 'rgba(255,255,255,0.52)');
+  grad.addColorStop(0.82, 'rgba(255,255,255,0.88)');
+  grad.addColorStop(1.0, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 16);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  skidAlphaTex = tex;
+  return tex;
+}
+
 /** Ring-buffer persistent tire skid marks conformed directly to 3D banked roads */
 export class SkidMarkSystem {
   public readonly mesh: THREE.Mesh;
   private readonly maxQuads = 640;
   private readonly positions: Float32Array;
   private readonly colors: Float32Array;
+  private readonly uvs: Float32Array;
   private readonly geo: THREE.BufferGeometry;
   private readonly mat: THREE.MeshBasicMaterial;
   private quadCursor = 0;
@@ -27,11 +56,17 @@ export class SkidMarkSystem {
   constructor() {
     this.positions = new Float32Array(this.maxQuads * 4 * 3);
     this.colors = new Float32Array(this.maxQuads * 4 * 3);
+    this.uvs = new Float32Array(this.maxQuads * 4 * 2);
 
     const indices: number[] = [];
     for (let i = 0; i < this.maxQuads; i++) {
       const base = i * 4;
       indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+      const u = i * 8;
+      this.uvs[u] = 0; this.uvs[u + 1] = 0;
+      this.uvs[u + 2] = 1; this.uvs[u + 3] = 0;
+      this.uvs[u + 4] = 0; this.uvs[u + 5] = 1;
+      this.uvs[u + 6] = 1; this.uvs[u + 7] = 1;
     }
 
     this.geo = new THREE.BufferGeometry();
@@ -41,13 +76,16 @@ export class SkidMarkSystem {
     colAttr.setUsage(THREE.DynamicDrawUsage);
     this.geo.setAttribute('position', posAttr);
     this.geo.setAttribute('color', colAttr);
+    this.geo.setAttribute('uv', new THREE.BufferAttribute(this.uvs, 2));
     this.geo.setIndex(indices);
     this.geo.setDrawRange(0, 0);
 
+    const alphaTex = getSkidAlphaTexture();
     this.mat = new THREE.MeshBasicMaterial({
       vertexColors: true,
+      map: alphaTex ?? null,
       transparent: true,
-      opacity: 0.64,
+      opacity: alphaTex ? 0.40 : 0.38,
       side: THREE.DoubleSide,
       depthWrite: false,
       polygonOffset: true,

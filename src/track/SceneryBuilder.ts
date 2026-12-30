@@ -1,5 +1,5 @@
 import { buildAuroraFjordWorld, buildCoasterHarbor } from './SpectacleScenery';
-import { installNightSky } from '../render/world/NightSky';
+import { installNightSky, installTougeNightSky, NIGHT_CLOUD_STARS_GLSL } from '../render/world/NightSky';
 import { buildUrbanScenery } from './UrbanScenery';
 import { buildUrbanTunnel } from './UrbanTunnel';
 import { buildContinuousConcreteTunnel } from '../render/lighting/TunnelLighting';
@@ -108,20 +108,36 @@ export function* buildScenerySteps(spline: TrackSpline, msaa = false, preset = s
     depthWrite: false,
     depthTest: false,
   });
+  let skyClock: { value: number } | null = null;
   if (cfg.theme === 'city' || cfg.theme === 'tunnel') {
+    skyClock = { value: 0 };
+    const urbanClock = skyClock;
     skyMat.onBeforeCompile = shader => {
+      shader.uniforms.uSkyTime = urbanClock;
+      shader.uniforms.uMoon = { value: getTrackLighting(cfg.theme).sunDir };
       shader.vertexShader = 'varying vec3 vUrbanSkyDir;\n' + shader.vertexShader.replace(
         '#include <begin_vertex>', '#include <begin_vertex>\nvUrbanSkyDir = position;'
       );
-      shader.fragmentShader = URBAN_ATMOSPHERE_GLSL + '\nvarying vec3 vUrbanSkyDir;\n' +
+      shader.fragmentShader = URBAN_ATMOSPHERE_GLSL + '\n' + NIGHT_CLOUD_STARS_GLSL + '\nvarying vec3 vUrbanSkyDir;\nuniform vec3 uMoon;\nuniform float uSkyTime;\n' +
         shader.fragmentShader.replace(
           '#include <map_fragment>',
-          '#include <map_fragment>\ndiffuseColor.rgb = urbanSkyWithAtmosphere(diffuseColor.rgb, normalize(vUrbanSkyDir), vMapUv.y);'
+          `#include <map_fragment>
+          vec3 uDir = normalize(vUrbanSkyDir);
+          vec3 uBase = urbanSkyWithAtmosphere(diffuseColor.rgb, uDir, vMapUv.y);
+          diffuseColor.rgb = applyMoonlitNightCloudsAndStars(
+            uBase, uDir, vMapUv, uMoon, uSkyTime,
+            0.48, 0.56,
+            vec3(0.055, 0.088, 0.165),
+            vec3(0.18, 0.24, 0.36)
+          );`
         );
     };
-    skyMat.customProgramCacheKey = () => 'urban_sky_v2';
+    skyMat.customProgramCacheKey = () => 'urban_sky_v3';
+  } else if (cfg.theme === 'akina' || cfg.theme === 'mountain') {
+    skyClock = installTougeNightSky(skyMat, cfg.theme);
+  } else if (cfg.theme === 'fjord' || cfg.theme === 'coaster') {
+    skyClock = installNightSky(skyMat, cfg.theme);
   }
-  const skyClock = cfg.theme === 'fjord' || cfg.theme === 'coaster' ? installNightSky(skyMat, cfg.theme) : null;
   // The procedural sky stays visible until either the panorama or legacy horizon decodes.
   let disposed = false;
   let water: WaterMaterial | undefined;
@@ -149,7 +165,8 @@ export function* buildScenerySteps(spline: TrackSpline, msaa = false, preset = s
     disposables.push(panorama);
   }
   const skyDome = new THREE.Mesh(skyGeo, skyMat);
-  skyDome.renderOrder = skyClock ? 10 : -10;
+  const polarLastPass = cfg.theme === 'fjord' || cfg.theme === 'coaster';
+  skyDome.renderOrder = polarLastPass ? 10 : -10;
   skyDome.frustumCulled = false;
   group.add(skyDome);
   disposables.push(skyTex, skyGeo, skyMat);
@@ -206,7 +223,7 @@ export function* buildScenerySteps(spline: TrackSpline, msaa = false, preset = s
     GROUND_Y[cfg.theme] - (cfg.id === 'neo-tokyo' || cfg.id === 'sub-zero' ? 1 : 0),
     isMegaSea || cfg.theme === 'nujiang' || cfg.theme === 'akina' || cfg.theme === 'canyon' || cfg.theme === 'dune' || cfg.theme === 'sakura' || cfg.theme === 'coaster' ? trackCenterZ : 0
   );
-  if (skyClock) groundPlane.renderOrder = 9;
+  if (polarLastPass) groundPlane.renderOrder = 9;
   // Let the opaque parcels and towers reject hidden wave/reflection fragments.
   if (cfg.id === 'neo-tokyo') groundPlane.renderOrder = 3;
   group.add(groundPlane);
@@ -503,17 +520,17 @@ export function* buildIsleOfManWorld(
   // Sunlit golden-hour British Isles vertex tinting (calibrated to multiply cleanly with manx-terrain.webp!)
   const shadeManx = (vx: number, vz: number, finalY: number, outArr: Float32Array | number[], baseIdx: number) => {
     const elev = finalY - waterY;
-    const grain = ((Math.sin(vx * 0.055) * Math.cos(vz * 0.055)) * 0.5 + 0.5) * 0.09;
-    const hedgerowPatch = ((Math.sin(vx * 0.011) * Math.sin(vz * 0.011)) * 0.5 + 0.5) * 0.11;
+    const grain = ((Math.sin(vx * 0.055) * Math.cos(vz * 0.055)) * 0.5 + 0.5) * 0.10;
+    const hedgerowPatch = ((Math.sin(vx * 0.011 + Math.cos(vz * 0.008) * 1.4) * Math.cos(vz * 0.013 - vx * 0.006)) * 0.5 + 0.5) * 0.18;
     if (elev < 3.0) {
       // Damp coastal shingle & weathered grey-brown tidal rock
       col.setRGB(0.42 + grain * 0.4, 0.44 + grain * 0.4, 0.46 + grain * 0.5);
     } else if (elev < 72) {
       // Sunlit Manx emerald meadows & golden gorse hedgerow patches
       col.setRGB(
-        0.54 + grain * 0.7 + hedgerowPatch * 0.6,
-        0.74 + grain * 0.8 + hedgerowPatch * 0.4,
-        0.46 + grain * 0.4
+        0.50 + grain * 0.65 + hedgerowPatch * 0.72,
+        0.70 + grain * 0.75 + hedgerowPatch * 0.52,
+        0.43 + grain * 0.38 + hedgerowPatch * 0.16
       );
     } else if (elev < 195) {
       // Highland purple-heather & russet bracken moorland
@@ -569,10 +586,20 @@ export function* buildIsleOfManWorld(
 
     let finalY = rawManxY;
     const near = spline.getNearestRoadInfo(vx, vz, macroClearance + 145);
+    let hillMask = 1.0;
     if (near) {
       const blend = smoothstep(macroClearance, macroClearance + 140, near.dist);
       const carvedY = Math.min(rawManxY, near.y - near.bankDrop - 15.0);
       finalY = carvedY * (1 - blend) + rawManxY * blend;
+      hillMask = smoothstep(macroClearance + 15, macroClearance + 135, near.dist);
+    }
+    if (finalY > waterY + 10) {
+      const elevFade = smoothstep(waterY + 10, waterY + 38, finalY);
+      const ridgeWave =
+        14.5 * Math.sin(vx * 0.0082 + vz * 0.0061 + 0.9 * Math.cos(vz * 0.0045)) +
+        9.5 * Math.cos(vx * 0.0155 - vz * 0.0128) +
+        5.5 * Math.sin(vx * 0.027 + vz * 0.022);
+      finalY += ridgeWave * elevFade * hillMask;
     }
 
     posAttr.setXYZ(i, vx, finalY, vz);
@@ -638,7 +665,13 @@ export function* buildIsleOfManWorld(
       const rise = Math.min(rawY, s.pos.y + (absLat - 28) * 0.28);
       const pasture = bedY + 5 + 3 * Math.sin(wx * 0.022) * Math.cos(wz * 0.019);
       const wing = lerp(Math.max(pasture, rise), rise, coast);
-      let countryY = lerp(innerY, wing, smoothstep(28, 112, absLat));
+      // Organic low-frequency Manx rolling hills outside 50m town lawn (preserves street grade & clearance invariants)
+      const hillRoll = smoothstep(50, 128, absLat) * (
+        10.5 * Math.sin(wx * 0.0115 + wz * 0.0088 + 0.8 * Math.cos(wz * 0.007)) +
+        6.8 * Math.cos(wx * 0.021 - wz * 0.0175) +
+        3.4 * Math.sin(wx * 0.039 + wz * 0.031)
+      );
+      let countryY = lerp(innerY, wing, smoothstep(28, 112, absLat)) + hillRoll;
       const near = absLat > 28 || tg > 0 ? spline.getNearestRoadInfo(wx, wz, 130) : null;
       if (near && absLat > 28) {
         const safeCap = near.y - near.bankDrop - 10.5;
@@ -653,7 +686,7 @@ export function* buildIsleOfManWorld(
           const lawn = 0.18 * Math.sin(wx * 0.061) * Math.cos(wz * 0.048);
           const rise = absLat <= 26 ? lerp(-0.55, -0.35, (absLat - 15.5) / 10.5)
             : lerp(-0.35, 0.45 + lawn, smoothstep(26, 48, absLat));
-          townY = lerp(roadY + rise, countryY, smoothstep(48, 135, absLat));
+          townY = lerp(roadY + rise, countryY, smoothstep(48, 118, absLat));
         }
         fy = lerp(countryY, townY, tg);
       }
@@ -938,6 +971,9 @@ export function* buildIsleOfManWorld(
   const cotRoofInst = new THREE.InstancedMesh(cotRoofGeo, trimWallMat, cottages.length);
   const cotChimInst = new THREE.InstancedMesh(cotChimGeo, stoneWallMat, cottages.length);
   const dummy = new THREE.Object3D();
+  const wallTints = [0xf6f0e4, 0xe8dcc8, 0xdce2d6, 0xede3d2, 0xdcd5cb, 0xf2e6cf];
+  const roofTints = [0xc2ccd6, 0xa8b4c2, 0xd2d6dc, 0x9aa6b4];
+  const instTint = new THREE.Color();
 
   cottages.forEach((c, idx) => {
     dummy.rotation.set(0, c.rotY, 0);
@@ -947,6 +983,7 @@ export function* buildIsleOfManWorld(
     dummy.scale.set(c.w, c.h, c.d);
     dummy.updateMatrix();
     cotWallInst.setMatrixAt(idx, dummy.matrix);
+    cotWallInst.setColorAt(idx, instTint.setHex(wallTints[idx % wallTints.length]));
 
     const plinthH = c.y + 0.15 - (c.minY - 2.1);
     dummy.position.set(c.x, c.y - plinthH * 0.5 + 0.15, c.z);
@@ -960,6 +997,7 @@ export function* buildIsleOfManWorld(
     dummy.scale.set(c.w, roofH, c.d);
     dummy.updateMatrix();
     cotRoofInst.setMatrixAt(idx, dummy.matrix);
+    cotRoofInst.setColorAt(idx, instTint.setHex(roofTints[(idx * 3) % roofTints.length]));
 
     // Stone chimney perched cleanly on gable ridge
     dummy.position.set(c.x, c.y + c.h + roofH * 0.55, c.z);

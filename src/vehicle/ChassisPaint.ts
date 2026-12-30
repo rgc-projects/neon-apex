@@ -90,13 +90,13 @@ if (apexFinish == 1) {
   base = (vec3(.026,.029,.035)+base*.028) * (.32+1.6*facet*facet+.09*grain);
   roughnessFactor = .22 + .31*chip;
 } else if (apexFinish == 4) {
-  vec2 flake = sheet*190.;
+  vec2 flake = sheet*340.;
   float seed = hashPaint(floor(flake));
-  float sparkle = smoothstep(.84,1.,seed)*pow(max(0.,cos(seed*170.+lengthView*14.)),12.);
-  sparkle *= 1.-smoothstep(.003,.010,aa);
-  base *= .76 + .36*grazing;
-  totalEmissiveRadiance += (base+.35)*sparkle*.95;
-  roughnessFactor -= sparkle*.06;
+  float sparkle = smoothstep(.78,1.,seed)*pow(max(0.,cos(seed*170.+lengthView*14.)),10.);
+  sparkle *= 1.-smoothstep(.002,.008,aa);
+  base *= .82 + .30*grazing;
+  totalEmissiveRadiance += (base*1.55+vec3(.06))*sparkle*.62;
+  roughnessFactor -= sparkle*.05;
 } else if (apexFinish == 5) {
   float grain = hashPaint(floor(vec2(sheet.x*590.,z*3.0)));
   float sheen = exp(-15.*lengthView*lengthView);

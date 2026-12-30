@@ -1387,13 +1387,13 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     map: chevronTex,
     emissive: 0xfacc15,
     emissiveMap: chevronTex,
-    emissiveIntensity: 0.32,
+    emissiveIntensity: 0.22,
     roughness: 0.3,
     metalness: 0.25,
     side: THREE.DoubleSide,
   });
-  const chevronGeo = new THREE.PlaneGeometry(5.6, 2.2);
-  const stakeGeo = new THREE.CylinderGeometry(0.08, 0.08, 3.0, 6);
+  const chevronGeo = new THREE.PlaneGeometry(3.6, 1.45);
+  const stakeGeo = new THREE.CylinderGeometry(0.075, 0.075, 2.4, 6);
   disposables.push(chevronTex, chevronMat, chevronGeo, stakeGeo);
 
   const chevronBoards: { pos: THREE.Vector3; quat: THREE.Quaternion; polePos: THREE.Vector3 }[] = [];
@@ -1415,12 +1415,12 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
       const outSign = f.curvature > 0 ? -1 : 1;
       const pos = f.pos
         .clone()
-        .addScaledVector(f.right, outSign * (halfW + 0.65))
-        .addScaledVector(f.up, 2.35);
+        .addScaledVector(f.right, outSign * (halfW + 0.90))
+        .addScaledVector(f.up, 2.05);
       const polePos = f.pos
         .clone()
-        .addScaledVector(f.right, outSign * (halfW + 0.72))
-        .addScaledVector(f.up, rural ? 1.40 : urban ? 1.472 : 1.5);
+        .addScaledVector(f.right, outSign * (halfW + 0.97))
+        .addScaledVector(f.up, rural ? 1.12 : urban ? 1.18 : 1.20);
       const normalIn = f.right.clone().multiplyScalar(-outSign);
       const planeX = f.tangent.clone().multiplyScalar(outSign > 0 ? 1 : -1);
       basisMat.makeBasis(planeX, f.up, normalIn);

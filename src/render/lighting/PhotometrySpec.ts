@@ -106,7 +106,7 @@ export const PHOTOMETRY_REGIMES: Readonly<Record<LightingRegime, PhotometryRegim
     lampDiffuseMaxDeltaY: 0.018,
     lampSpecularMaxDeltaY: 0.006,
     glassReflectionP99MaxY: 0.42,
-    litInteriorY: [0.08, 0.44],
+    litInteriorY: [0.12, 0.56],
     signageEmissionCeilingY: 0.75,
     cityGroundEmissionCeilingY: 0.24,
     envIntensityRange: [0.34, 0.36],

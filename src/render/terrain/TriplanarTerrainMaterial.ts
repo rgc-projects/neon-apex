@@ -13,7 +13,14 @@ faceWorld *= inversesqrt(max(1e-16, dot(faceWorld, faceWorld)));
 vec3 nWorld = normalize(mix(normalize(vTerrainWorldNormal), faceWorld, 0.72));
 vec3 axisSign = step(vec3(0.0), nWorld) * 2.0 - 1.0;
 vec3 p = vTerrainWorldPos / 14.0;
-#ifndef MANX_MEADOW
+#ifdef MANX_MEADOW
+  // Domain-warped near meadow UV (32 deg) + orthogonal macro UV (67 deg) completely eliminate directional parallel stripes
+  vec3 pm = vTerrainWorldPos / 44.0;
+  const mat2 meadowNearRot = mat2(0.8480, -0.5299, 0.5299, 0.8480);
+  const mat2 meadowMacroRot = mat2(0.3907, -0.9205, 0.9205, 0.3907);
+  vec2 meadowWarp = 0.38 * vec2(sin(p.z * 0.55 + p.x * 0.25), cos(p.x * 0.48 - p.z * 0.31));
+  vec2 mUvY = meadowMacroRot * (vec2(axisSign.y * pm.x, -pm.z) + meadowWarp * 0.22);
+#else
   // Break the scanned sediment bands into tilted, irregular strata.
   p.y += 0.16 * sin(p.x * 1.9 + p.z) + 0.13 * cos(p.z * 2.1 - p.x);
   p.y += 0.038 * sin(dot(p, vec3(7.2, 3.2, 5.7)));
@@ -34,17 +41,30 @@ vec3 p = vTerrainWorldPos / 14.0;
     vec2 mUvY = volcRot * vec2(axisSign.y * pm.x, -pm.z);
     vec2 mUvZ = volcRot * vec2(axisSign.z * pm.x, pm.y);
   #else
-    vec2 mUvX = vec2(-axisSign.x * pm.z, pm.y);
-    vec2 mUvY = vec2(axisSign.y * pm.x, -pm.z);
-    vec2 mUvZ = vec2(axisSign.z * pm.x, pm.y);
+    // Rotate macro UVs by 31 deg to eliminate horizontal canyon/cliff repetition bands at zero extra samples
+    const mat2 macroRot = mat2(0.8572, -0.5150, 0.5150, 0.8572);
+    vec2 mUvX = macroRot * vec2(-axisSign.x * pm.z, pm.y);
+    vec2 mUvY = macroRot * vec2(axisSign.y * pm.x, -pm.z);
+    vec2 mUvZ = macroRot * vec2(axisSign.z * pm.x, pm.y);
   #endif
 #endif
 vec2 uvX = vec2(-axisSign.x * p.z, p.y);
-vec2 uvY = vec2(axisSign.y * p.x, -p.z);
+#ifdef MANX_MEADOW
+  vec2 uvY = meadowNearRot * (vec2(axisSign.y * p.x, -p.z) + meadowWarp);
+#else
+  vec2 uvY = vec2(axisSign.y * p.x, -p.z);
+#endif
 vec2 uvZ = vec2(axisSign.z * p.x, p.y);
 float steep = 1.0 - smoothstep(0.42, 0.84, abs(nWorld.y));
 vec3 ground = texture2D(map, uvY).rgb;
-#if defined(MANX_MEADOW) || defined(SAKURA) || defined(VOLCANIC)
+#ifdef MANX_MEADOW
+  vec3 meadowMacro = texture2D(map, mUvY).rgb;
+  ground = mix(ground, meadowMacro, 0.58);
+  float fieldPatch = 0.5 + 0.5 * sin(vTerrainWorldPos.x * 0.013 + vTerrainWorldPos.z * 0.010 + 1.5 * cos(vTerrainWorldPos.z * 0.008 - vTerrainWorldPos.x * 0.009));
+  float finePatch = 0.5 + 0.5 * cos(vTerrainWorldPos.x * 0.031 - vTerrainWorldPos.z * 0.027);
+  ground *= mix(vec3(0.84, 0.92, 0.82), vec3(1.13, 1.08, 0.92), fieldPatch * 0.72 + finePatch * 0.28);
+  ground = mix(ground, texture2D(uRock, uvY).rgb, steep);
+#elif defined(SAKURA) || defined(VOLCANIC)
   ground = mix(ground, texture2D(uRock, uvY).rgb, steep);
 #endif
 #ifdef FULL_TERRAIN
@@ -175,6 +195,10 @@ const normals = `
       ny = ny * 0.52 + mny * 0.36;
       nz = nz * 0.52 + mnz * 0.36;
     #else
+      const mat2 macroInvRot = mat2(0.8572, 0.5150, -0.5150, 0.8572);
+      mnx = macroInvRot * mnx;
+      mny = macroInvRot * mny;
+      mnz = macroInvRot * mnz;
       nx = nx * 0.58 + mnx * 0.88;
       ny = ny * 0.52 + mny * 0.82;
       nz = nz * 0.58 + mnz * 0.88;

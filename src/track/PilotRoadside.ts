@@ -265,6 +265,22 @@ export function manxPlantings(spline: TrackSpline, rand: () => number, sample: S
     dummy.updateMatrix();
     (shrub ? shrubs : trees).push(dummy.matrix.clone());
   }
+  // Lush Douglas / Braddan village flanking tree groves & garden hedgerows so cottages sit nestled in greenery.
+  for (let i = 0; i < 120; i++) {
+    const t = forwardT(spline, 0.004 + rand() * 0.072);
+    const s = t * spline.totalLength;
+    const side = rand() < 0.5 ? -1 : 1;
+    const centre = 24 + rand() * 68;
+    const count = 2 + Math.floor(rand() * 4);
+    for (let j = 0; j < count; j++) {
+      plant(s + (rand() - 0.5) * 26, side * (centre + (rand() - 0.5) * 20), false);
+    }
+    if (shrubs.length < 150) {
+      for (let j = 0; j < 2 && shrubs.length < 150; j++) {
+        plant(s + (rand() - 0.5) * 20, side * (20 + rand() * 42), true);
+      }
+    }
+  }
   // Random centres leave gaps between stands. Jitter each member in both
   // distance along the road and lateral position, following bends independently.
   for (let i = 0; i < 2150; i++) {
