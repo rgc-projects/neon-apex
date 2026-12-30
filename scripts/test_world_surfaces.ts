@@ -64,16 +64,12 @@ function auditStreetLights(spline: TrackSpline) {
     assert.match(shader.fragmentShader, /BRDF_GGX\(L, V, normal, film\)/);
   }
   assert.equal(lenses.count, 2 * stations.length);
-  assert.equal(Boolean(halos), !daytime);
-  assert.equal(Boolean(mist), !daytime);
+  assert.equal(halos, undefined);
+  assert.equal(mist, undefined);
   assert.equal(Boolean(left || right), !daytime);
   if (daytime) {
     assert.deepEqual([style.intensity, style.diffuseIntensity, style.specIntensity], [0, 0, 0]);
   } else {
-    assert.equal(halos!.count, lenses.count);
-    assert.deepEqual(halos!.instanceMatrix.array, lenses.instanceMatrix.array);
-    assert.equal(mist!.count, lenses.count);
-    assert.deepEqual(mist!.instanceMatrix.array, lenses.instanceMatrix.array);
     for (const mesh of roads) {
       assert.equal(mesh.geometry.getAttribute('lampLeft'), left);
       assert.equal(mesh.geometry.getAttribute('lampRight'), right);

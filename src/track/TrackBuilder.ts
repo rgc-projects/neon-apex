@@ -4,11 +4,6 @@ import {
   buildStreetLightLayout,
   type StreetLightLayout,
 } from '../render/lighting/StreetLightLayout';
-import {
-  createStreetLightHaloMaterial,
-  createStreetLightMistConeGeometry,
-  createStreetLightMistConeMaterial,
-} from '../render/lighting/StreetLightHaloMaterial';
 import { createRetroStudGeometry, createRetroStudMaterial } from '../render/lighting/HeadlightProjection';
 import { isCyberNightTrack, resolveLightingRegime } from '../render/lighting/PhotometryResolver';
 import { TUNNEL_PHOTOMETRY } from '../render/lighting/PhotometrySpec';
@@ -1167,7 +1162,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   const poleGeo = new THREE.CylinderGeometry(0.16, 0.24, 11.2, 8);
   const armGeo = buildCobraArmHousingGeometry();
   // Downward-facing recessed lens aperture (1.22 x 0.43 m), normal pointing -Y
-  const headGeo = new THREE.PlaneGeometry(1.22, 0.43);
+  const headGeo = new THREE.PlaneGeometry(1.30, 0.48);
   headGeo.rotateX(Math.PI / 2);
   headGeo.translate(0, 0.012, 0);
 
@@ -1182,10 +1177,11 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     metalness: 0.72,
     roughness: 0.38,
   });
+  // Pure 3D HDR emissive luminaire lens (triggers natural tight MipmapBloom with zero fake 2D billboard halos or mist cones)
   const lampLensMat = !lamps.style.enabled
     ? new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.35 })
     : new THREE.MeshBasicMaterial({
-        color: new THREE.Color(lamps.style.lensColor).multiplyScalar(2.4),
+        color: new THREE.Color(lamps.style.lensColor).multiplyScalar(2.85),
         toneMapped: false,
       });
   disposables.push(poleGeo, armGeo, headGeo, lampPoleMat, armHousingMat, lampLensMat);
@@ -1194,25 +1190,6 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   const armInst = new THREE.InstancedMesh(armGeo, armHousingMat, totalLamps);
   const headInst = new THREE.InstancedMesh(headGeo, lampLensMat, totalLamps);
   headInst.name = 'streetlight_lenses';
-  let haloInst: THREE.InstancedMesh | undefined;
-  let mistInst: THREE.InstancedMesh | undefined;
-  if (lamps.style.enabled && totalLamps > 0) {
-    const geometry = new THREE.PlaneGeometry(4.6, 4.6);
-    const material = createStreetLightHaloMaterial(lamps.style);
-    disposables.push(geometry, material);
-    haloInst = new THREE.InstancedMesh(geometry, material, totalLamps);
-    haloInst.name = 'streetlight_halos';
-    group.add(haloInst);
-
-    if (!entry) {
-      const mistGeo = createStreetLightMistConeGeometry();
-      const mistMat = createStreetLightMistConeMaterial(lamps.style);
-      disposables.push(mistGeo, mistMat);
-      mistInst = new THREE.InstancedMesh(mistGeo, mistMat, totalLamps);
-      mistInst.name = 'streetlight_mist';
-      group.add(mistInst);
-    }
-  }
 
   let lIdx = 0;
   for (const station of lamps.stations) {
@@ -1238,13 +1215,11 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
       dummy.updateMatrix();
       armInst.setMatrixAt(lIdx, dummy.matrix);
 
-      // Recessed downward-only lens, downward optical flare, and volumetric mist cone share the exact lens anchor.
+      // Recessed downward-only 3D luminaire lens shares the exact lens anchor.
       dummy.position.copy(lensAnchor);
       dummy.quaternion.copy(q);
       dummy.updateMatrix();
       headInst.setMatrixAt(lIdx, dummy.matrix);
-      haloInst?.setMatrixAt(lIdx, dummy.matrix);
-      mistInst?.setMatrixAt(lIdx, dummy.matrix);
       lIdx++;
     }
   }
