@@ -1,6 +1,14 @@
 import { finishBuild } from './BuildSteps';
-import { attachRoadLampAttributes, buildStreetLightLayout } from '../render/lighting/StreetLightLayout';
-import { createStreetLightHaloMaterial } from '../render/lighting/StreetLightHaloMaterial';
+import {
+  attachRoadLampAttributes,
+  buildStreetLightLayout,
+  type StreetLightLayout,
+} from '../render/lighting/StreetLightLayout';
+import {
+  createStreetLightHaloMaterial,
+  createStreetLightMistConeGeometry,
+  createStreetLightMistConeMaterial,
+} from '../render/lighting/StreetLightHaloMaterial';
 import { createRoadSurfaceMaterial, createShoulderMaterial } from '../render/road/RoadSurfaceMaterial';
 import { buildRoadsideRibbon, addRailPosts, applyRoadsideSpill } from '../render/road/RoadsideGeometry';
 import { getHardwareCapabilities } from '../settings/SettingsManager';
@@ -37,6 +45,7 @@ export interface TrackBuildResult {
   group: THREE.Group;
   boostTexture: THREE.CanvasTexture;
   countdownLights: THREE.MeshStandardMaterial[];
+  streetLightLayout: StreetLightLayout;
   visibility: TrackVisibility;
   update: (dt: number, elapsed: number) => void;
   updateVisibility: (camera: THREE.Camera) => void;
@@ -58,12 +67,13 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   const cfg = spline.config;
   const halfW = spline.halfWidth;
   const N = spline.sampleCount;
-  const lamps = buildStreetLightLayout(spline);
+  const entry = getHardwareCapabilities().entryMobile;
+  const lamps = buildStreetLightLayout(spline, entry);
 
   // 1. Photorealistic PBR Wet-Asphalt Road Ribbon + Concrete Viaduct Deck + Jersey Barriers + Steel W-Beam Guardrails
   const rural = cfg.theme === 'manx' || cfg.theme === 'nujiang';
   const urban = cfg.theme === 'city' || cfg.theme === 'tunnel';
-  const entry = getHardwareCapabilities().entryMobile;
+  const hasBarrierAccent = cfg.theme === 'city' || cfg.theme === 'tunnel' || cfg.theme === 'coaster';
   const concreteTex = createConcreteTexture();
   concreteTex.repeat.set(80, 1);
   const curbTex = createCurbTexture();
@@ -87,8 +97,8 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   const wallUvs = new Float32Array(segCount * 8);
   const wallIndices = makeIndexArray(segCount * 4, N * 12);
 
-  const accentLeftPos = new Float32Array(rural ? 0 : segCount * 6);
-  const accentRightPos = new Float32Array(rural ? 0 : segCount * 6);
+  const accentLeftPos = new Float32Array(hasBarrierAccent ? segCount * 6 : 0);
+  const accentRightPos = new Float32Array(hasBarrierAccent ? segCount * 6 : 0);
   const accentIndices = roadIndices;
 
   const leftEdge = new THREE.Vector3();
@@ -216,7 +226,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     wallUvs[u8 + 6] = wallV;
     wallUvs[u8 + 7] = 1;
 
-    if (!rural) {
+    if (hasBarrierAccent) {
       // Thin tasteful architectural highway reflector strip tucked cleanly under top lip (0.09m thin!)
       const sB = 1.06;
       const sT = 1.15;
@@ -432,7 +442,12 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   roadGeo.setIndex(new THREE.BufferAttribute(roadIndices, 1));
 
   attachRoadLampAttributes(roadGeo, lamps);
-  attachChunkedLayer(roadGeo, createRoadSurfaceMaterial(cfg, entry, lamps.road ? lamps.style : undefined), 6, 'track_road');
+  attachChunkedLayer(
+    roadGeo,
+    createRoadSurfaceMaterial(cfg, entry, lamps.road ? lamps.style : undefined, lamps.dense),
+    6,
+    'track_road'
+  );
   yield;
   const verge = buildRoadsideRibbon(spline, false);
   const shoulder = createShoulderMaterial(cfg.theme, entry);
@@ -514,36 +529,61 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   const postMat = new THREE.MeshStandardMaterial({ color: 0x939faa, roughness: 0.46, metalness: 0.64 });
   disposables.push(postMat, addRailPosts(spline, group, railOffset, postMat));
 
-  // Subtle architectural LED reflector strip along barrier crown (tasteful modern realism)
+  // Subtle architectural LED reflector strip along barrier crown (urban & coaster spectacle only)
   const makeAccent = (positions: Float32Array, hexColor: number, name: string) => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geo.setIndex(new THREE.BufferAttribute(accentIndices, 1));
     geo.computeVertexNormals();
+    const intensity = cfg.theme === 'coaster' ? 1.05 : 0.82;
     const mat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(hexColor).multiplyScalar(1.05),
+      color: new THREE.Color(hexColor).multiplyScalar(intensity),
       side: THREE.DoubleSide,
     });
     attachChunkedLayer(geo, mat, 6, name);
   };
-  if (!rural) {
+  if (hasBarrierAccent) {
     makeAccent(accentLeftPos, cfg.railLeftColor, 'track_accent_l');
     makeAccent(accentRightPos, cfg.railRightColor, 'track_accent_r');
   }
 
   yield;
-  // 2. Embedded Optical Road Boost Pads
+  // 2. Embedded Optical Road Boost Pads (theme-calibrated opacity & realistic linear saturation)
   const boostTexture = createBoostPadTexture();
   disposables.push(boostTexture);
+  const boostOpacity =
+    cfg.theme === 'coaster'
+      ? 0.66
+      : cfg.theme === 'city' || cfg.theme === 'tunnel'
+        ? 0.55
+        : cfg.theme === 'akina' || cfg.theme === 'mountain'
+          ? 0.46
+          : cfg.theme === 'fjord'
+            ? 0.44
+            : cfg.theme === 'bridge' || cfg.theme === 'island'
+              ? 0.40
+              : 0.38;
+  const realisticBoost = cfg.theme !== 'coaster' && cfg.theme !== 'city' && cfg.theme !== 'tunnel';
   const boostMat = new THREE.MeshBasicMaterial({
     map: boostTexture,
     transparent: true,
-    opacity: 0.66,
+    opacity: boostOpacity,
     side: THREE.DoubleSide,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
   });
+  if (realisticBoost) {
+    boostMat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        float boostLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+        diffuseColor.rgb = mix(vec3(boostLuma), diffuseColor.rgb, 0.52);`
+      );
+    };
+    boostMat.customProgramCacheKey = () => 'boost_realistic_v1';
+  }
   disposables.push(boostMat);
 
   for (const pad of cfg.boostPads) {
@@ -996,14 +1036,103 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   const dummy = new THREE.Object3D();
   const basisMat = new THREE.Matrix4();
   const q = new THREE.Quaternion();
+  const qFlipY = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+  const qLeft = new THREE.Quaternion();
+
+  const poleOut = rural ? 1.08 : 0.9;
+  const xPoleFromLens = 3.2 + poleOut;
+
+  // Build merged 6-segment curved swan-neck arm + chamfered dark metallic cobra-head shell
+  // anchored at the exact optical lens origin (0, 0, 0) with +X pointing toward the outer pole.
+  const buildCobraArmHousingGeometry = (): THREE.BufferGeometry => {
+    const parts: THREE.BufferGeometry[] = [];
+    const armCol = new THREE.Color(0x64748b);
+    const hoodCol = new THREE.Color(0x303b49);
+    const pushColored = (geo: THREE.BufferGeometry, col: THREE.Color) => {
+      const nonIdx = geo.index ? geo.toNonIndexed() : geo;
+      if (nonIdx !== geo) geo.dispose();
+      const count = nonIdx.getAttribute('position').count;
+      const colors = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        colors[i * 3] = col.r;
+        colors[i * 3 + 1] = col.g;
+        colors[i * 3 + 2] = col.b;
+      }
+      nonIdx.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      parts.push(nonIdx);
+    };
+    const pushBox = (w: number, h: number, d: number, x: number, y: number, z: number, col: THREE.Color) => {
+      const g = new THREE.BoxGeometry(w, h, d);
+      g.translate(x, y, z);
+      pushColored(g, col);
+    };
+
+    // Chamfered cobra-head shell enclosing a 35mm-recessed 1.22 x 0.43 m downward lens aperture
+    pushBox(1.48, 0.13, 0.56, 0.08, 0.135, 0, hoodCol); // main hood body
+    pushBox(1.16, 0.075, 0.42, 0.14, 0.23, 0, hoodCol); // upper aerodynamic crown
+    pushBox(1.38, 0.095, 0.055, 0.02, 0.025, 0.245, hoodCol); // +Z side baffle (bottom y = -0.0225)
+    pushBox(1.38, 0.095, 0.055, 0.02, 0.025, -0.245, hoodCol); // -Z side baffle
+    pushBox(0.08, 0.095, 0.54, -0.64, 0.025, 0, hoodCol); // front nose baffle
+    pushBox(0.32, 0.15, 0.42, 0.78, 0.06, 0, hoodCol); // rear neck collar
+
+    // 6-segment swept curved arm from cobra neck (0.86, 0.10) arching cleanly into outer pole (xPoleFromLens, -0.35)
+    const armPts: THREE.Vector3[] = [];
+    const segs = 6;
+    for (let s = 0; s <= segs; s++) {
+      const u = s / segs;
+      const x = THREE.MathUtils.lerp(0.84, xPoleFromLens, u);
+      const arch = Math.sin(u * Math.PI) * 0.52;
+      const y = THREE.MathUtils.lerp(0.10, -0.28, u * u) + arch;
+      armPts.push(new THREE.Vector3(x, y, 0));
+    }
+    const yAxis = new THREE.Vector3(0, 1, 0);
+    const segDir = new THREE.Vector3();
+    const segMid = new THREE.Vector3();
+    const segQuat = new THREE.Quaternion();
+    const segMat = new THREE.Matrix4();
+    const unitScale = new THREE.Vector3(1, 1, 1);
+    for (let s = 0; s < segs; s++) {
+      const a = armPts[s];
+      const b = armPts[s + 1];
+      segDir.subVectors(b, a);
+      const len = segDir.length();
+      const r0 = THREE.MathUtils.lerp(0.085, 0.125, s / segs);
+      const r1 = THREE.MathUtils.lerp(0.085, 0.125, (s + 1) / segs);
+      const cyl = new THREE.CylinderGeometry(r1, r0, len + 0.06, 6);
+      segMid.addVectors(a, b).multiplyScalar(0.5);
+      segQuat.setFromUnitVectors(yAxis, segDir.normalize());
+      segMat.compose(segMid, segQuat, unitScale);
+      cyl.applyMatrix4(segMat);
+      pushColored(cyl, armCol);
+    }
+    // Pole mounting clamp collar
+    const collar = new THREE.CylinderGeometry(0.21, 0.22, 0.44, 8);
+    collar.translate(xPoleFromLens, -0.28, 0);
+    pushColored(collar, armCol);
+
+    const merged = mergeGeometries(parts, false);
+    for (const p of parts) p.dispose();
+    if (!merged) throw new Error('Failed to merge cobra streetlight arm/housing geometry');
+    return merged;
+  };
 
   const poleGeo = new THREE.CylinderGeometry(0.16, 0.24, 11.2, 8);
-  const armGeo = new THREE.BoxGeometry(4.6, 0.2, 0.22);
-  const headGeo = new THREE.BoxGeometry(1.5, 0.22, 0.58);
+  const armGeo = buildCobraArmHousingGeometry();
+  // Downward-facing recessed lens aperture (1.22 x 0.43 m), normal pointing -Y
+  const headGeo = new THREE.PlaneGeometry(1.22, 0.43);
+  headGeo.rotateX(Math.PI / 2);
+  headGeo.translate(0, 0.012, 0);
+
   const lampPoleMat = new THREE.MeshStandardMaterial({
     color: 0x64748b,
     metalness: 0.78,
     roughness: 0.34,
+  });
+  const armHousingMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    metalness: 0.72,
+    roughness: 0.38,
   });
   const lampLensMat = !lamps.style.enabled
     ? new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.35 })
@@ -1011,20 +1140,30 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
         color: new THREE.Color(lamps.style.lensColor).multiplyScalar(1.6),
         toneMapped: false,
       });
-  disposables.push(poleGeo, armGeo, headGeo, lampPoleMat, lampLensMat);
+  disposables.push(poleGeo, armGeo, headGeo, lampPoleMat, armHousingMat, lampLensMat);
   const totalLamps = lamps.stations.length * 2;
   const poleInst = new THREE.InstancedMesh(poleGeo, lampPoleMat, totalLamps);
-  const armInst = new THREE.InstancedMesh(armGeo, lampPoleMat, totalLamps);
+  const armInst = new THREE.InstancedMesh(armGeo, armHousingMat, totalLamps);
   const headInst = new THREE.InstancedMesh(headGeo, lampLensMat, totalLamps);
   headInst.name = 'streetlight_lenses';
   let haloInst: THREE.InstancedMesh | undefined;
+  let mistInst: THREE.InstancedMesh | undefined;
   if (lamps.style.enabled && totalLamps > 0) {
-    const geometry = new THREE.PlaneGeometry(8, 8);
+    const geometry = new THREE.PlaneGeometry(5.6, 5.6);
     const material = createStreetLightHaloMaterial(lamps.style);
     disposables.push(geometry, material);
     haloInst = new THREE.InstancedMesh(geometry, material, totalLamps);
     haloInst.name = 'streetlight_halos';
     group.add(haloInst);
+
+    if (!entry) {
+      const mistGeo = createStreetLightMistConeGeometry();
+      const mistMat = createStreetLightMistConeMaterial(lamps.style);
+      disposables.push(mistGeo, mistMat);
+      mistInst = new THREE.InstancedMesh(mistGeo, mistMat, totalLamps);
+      mistInst.name = 'streetlight_mist';
+      group.add(mistInst);
+    }
   }
 
   let lIdx = 0;
@@ -1032,26 +1171,32 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     const f = spline.samples[station.sample];
     basisMat.makeBasis(f.right, f.up, f.tangent.clone().negate());
     q.setFromRotationMatrix(basisMat);
+    qLeft.copy(q).multiply(qFlipY);
 
     for (const side of [-1, 1] as const) {
       // Pole sitting outside barrier
-      dummy.position.copy(f.pos).addScaledVector(f.right, side * (halfW + (rural ? 1.08 : 0.9)))
+      dummy.position.copy(f.pos).addScaledVector(f.right, side * (halfW + poleOut))
         .addScaledVector(f.up, rural ? 5.49 : urban ? 5.565 : 5.6);
       dummy.quaternion.copy(q);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       poleInst.setMatrixAt(lIdx, dummy.matrix);
 
-      // Cantilevered arm leaning inward over the road
-      dummy.position.copy(f.pos).addScaledVector(f.right, side * (halfW - 1.2)).addScaledVector(f.up, 11.0);
+      // Curved swan-neck arm + chamfered dark cobra-head housing anchored around optical lens
+      // (rotated 180 deg around local Y on left side so determinant stays +1)
+      const lensAnchor = side < 0 ? station.left : station.right;
+      dummy.position.copy(lensAnchor);
+      dummy.quaternion.copy(side < 0 ? qLeft : q);
       dummy.updateMatrix();
       armInst.setMatrixAt(lIdx, dummy.matrix);
 
-      // The lens stays reflective in daylight.
-      dummy.position.copy(side < 0 ? station.left : station.right);
+      // Recessed downward-only lens, downward optical flare, and volumetric mist cone share the exact lens anchor.
+      dummy.position.copy(lensAnchor);
+      dummy.quaternion.copy(q);
       dummy.updateMatrix();
       headInst.setMatrixAt(lIdx, dummy.matrix);
       haloInst?.setMatrixAt(lIdx, dummy.matrix);
+      mistInst?.setMatrixAt(lIdx, dummy.matrix);
       lIdx++;
     }
   }
@@ -1479,11 +1624,18 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   group.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh) || !(obj.material instanceof THREE.MeshStandardMaterial)) return;
     obj.receiveShadow = true;
-    if (obj.material === steelMat || obj.material === trussMat || obj.material === housingMat || obj.material === lampPoleMat || obj.material === deckMat) {
+    if (
+      obj.material === steelMat ||
+      obj.material === trussMat ||
+      obj.material === housingMat ||
+      obj.material === lampPoleMat ||
+      obj.material === armHousingMat ||
+      obj.material === deckMat
+    ) {
       obj.castShadow = true;
     }
   });
-  headInst.castShadow = true;
+  headInst.castShadow = false;
 
   const setCountdownState = (stage: number) => {
     for (let i = 0; i < 4; i++) {
@@ -1508,6 +1660,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     group,
     boostTexture,
     countdownLights,
+    streetLightLayout: lamps,
     visibility,
     update: (dt: number, elapsed = 0) => {
       boostTexture.offset.y -= dt * 2.0;

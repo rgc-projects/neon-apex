@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { TRACK_CONFIGS } from '../src/config/tracks';
+import { CAR_SPECS } from '../src/config/cars';
+import { TrackSpline } from '../src/track/TrackSpline';
+import { createTrackVariant } from '../src/track/TrackVariant';
+import { buildTrackMesh } from '../src/track/TrackBuilder';
+import { buildStreetLightLayout } from '../src/render/lighting/StreetLightLayout';
+import { CurtainWallMaterial } from '../src/render/city/CurtainWallMaterial';
+import { getTrackLighting } from '../src/render/lighting/WorldLighting';
+import { CarModel } from '../src/vehicle/CarModel';
+
+const originalDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
+const stubCtx = new Proxy({}, { get: () => () => ({ addColorStop() {} }) });
+
+try {
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: { createElement: () => ({ getContext: () => stubCtx }) },
+  });
+
+  // 1. Dense urban circuits: 38-42m pitch, forward/reverse correspondence, smooth overlap R < 1.15:1
+  for (const id of ['neo-tokyo', 'monaco-harbor', 'hyperion-bay']) {
+    const cfg = TRACK_CONFIGS.find((c) => c.id === id)!;
+    const fwd = new TrackSpline(createTrackVariant(cfg, 'forward'));
+    const rev = new TrackSpline(createTrackVariant(cfg, 'reverse'));
+    const fwdLayout = buildStreetLightLayout(fwd, false);
+    const revLayout = buildStreetLightLayout(rev, false);
+
+    assert.equal(fwdLayout.dense, true, `${id} should use dense urban streetlight layout`);
+    assert.equal(fwdLayout.spacingSamples, 15, `${id} dense spacing should be 15 samples`);
+    assert.ok(
+      fwdLayout.nominalPitchM >= 37.5 && fwdLayout.nominalPitchM <= 42.5,
+      `${id} nominal pitch ${fwdLayout.nominalPitchM.toFixed(2)}m out of 38-42m envelope`
+    );
+    assert.equal(fwdLayout.phaseOffset, 7);
+    assert.equal(revLayout.phaseOffset, 8);
+    assert.equal(fwdLayout.stations.length, revLayout.stations.length, `${id} fwd/rev station count mismatch`);
+    assert.ok(fwdLayout.overlap && fwdLayout.overlap.length === (fwd.sampleCount + 1) * 2);
+
+    // Measure baked overlap modulation on uniform interior open spans (away from tunnel portals & bank exclusions)
+    const ov = fwdLayout.overlap!;
+    let minOv = Infinity;
+    let maxOv = 0;
+    let sampleCount = 0;
+    for (let k = 2; k < fwdLayout.stations.length - 2; k++) {
+      const a = fwdLayout.stations[k];
+      const b = fwdLayout.stations[k + 1];
+      if (b.sample - a.sample !== 15) continue;
+      if (fwdLayout.stations[k - 1].sample !== a.sample - 15) continue;
+      if (fwdLayout.stations[k + 2].sample !== b.sample + 15) continue;
+      for (let i = a.sample; i <= b.sample; i++) {
+        const v = ov[i * 2];
+        if (v < minOv) minOv = v;
+        if (v > maxOv) maxOv = v;
+        sampleCount++;
+      }
+    }
+    assert.ok(sampleCount > 50, `${id} must have uniform open spans to audit overlap`);
+    const ratio = maxOv / Math.max(1e-5, minOv);
+    const modPct = ((maxOv - minOv) / (maxOv + minOv)) * 100;
+    assert.ok(ratio < 1.15, `${id} dense overlap ripple ratio ${ratio.toFixed(4)} >= 1.15`);
+    assert.ok(modPct < 4.0, `${id} dense overlap modulation ${modPct.toFixed(2)}% >= 4%`);
+
+    // entryMobile stays strictly isolated on 26-sample spacing
+    const entryLayout = buildStreetLightLayout(fwd, true);
+    assert.equal(entryLayout.dense, false, `${id} entryMobile must not enable dense streetlights`);
+    assert.equal(entryLayout.spacingSamples, 26);
+  }
+
+  // 2. Cobra-head fixture orientation, downward lens normal, positive determinant arm transforms & accent policy
+  const accentThemes = new Set(['city', 'tunnel', 'coaster']);
+  const tmpMat = new THREE.Matrix4();
+  for (const cfg of TRACK_CONFIGS) {
+    const spline = new TrackSpline(cfg);
+    const track = buildTrackMesh(spline);
+    let hasAccentL = false;
+    let hasAccentR = false;
+    track.group.traverse((obj) => {
+      if (obj.name.startsWith('track_accent_l')) hasAccentL = true;
+      if (obj.name.startsWith('track_accent_r')) hasAccentR = true;
+    });
+    assert.equal(hasAccentL, accentThemes.has(cfg.theme), `${cfg.id} barrier accent L mismatch`);
+    assert.equal(hasAccentR, accentThemes.has(cfg.theme), `${cfg.id} barrier accent R mismatch`);
+
+    const lenses = track.group.getObjectByName('streetlight_lenses') as THREE.InstancedMesh;
+    const normAttr = lenses.geometry.getAttribute('normal');
+    for (let i = 0; i < normAttr.count; i++) {
+      assert.ok(normAttr.getY(i) < -0.99, `${cfg.id} lens normal must face strictly downward (-Y)`);
+    }
+    // Verify no negative-determinant instanced transform anywhere in the track group
+    track.group.traverse((obj) => {
+      if (obj instanceof THREE.InstancedMesh && obj.count > 0) {
+        obj.getMatrixAt(0, tmpMat);
+        assert.ok(tmpMat.determinant() > 0, `${cfg.id} ${obj.name} has negative determinant instance transform`);
+        if (obj.count > 1) {
+          obj.getMatrixAt(1, tmpMat);
+          assert.ok(tmpMat.determinant() > 0, `${cfg.id} ${obj.name}[1] has negative determinant instance transform`);
+        }
+      }
+    });
+    track.dispose();
+  }
+
+  // 3. Golden Dusk glazing define & bridge/island warm rim rebalance
+  const aerial = { fogColor: 0x1a2230, horizonColor: 0x2a3345, sunColor: 0xff9a4d, sunDir: new THREE.Vector3(0.8, 0.4, 0.5).normalize(), fogDensity: 0.001, maxDistance: 1200 };
+  const duskMat = new CurtainWallMaterial(aerial, { warm: 0xffc887, cool: 0x9acaff, glass: 0x45596e }, false, 'bridge');
+  assert.equal(duskMat.defines.GOLDEN_DUSK, 1, 'Bridge curtain wall must enable GOLDEN_DUSK glazing');
+  const nightMat = new CurtainWallMaterial(aerial, { warm: 0xffd0a0, cool: 0xaecfff, glass: 0x263650 }, false, 'city');
+  assert.equal(nightMat.defines.GOLDEN_DUSK, undefined, 'City night curtain wall must not enable GOLDEN_DUSK');
+  duskMat.dispose();
+  nightMat.dispose();
+
+  const bridgeLight = getTrackLighting('bridge');
+  const islandLight = getTrackLighting('island');
+  assert.equal(bridgeLight.sunIntensity, 1.24);
+  assert.equal(bridgeLight.hemiIntensity, 0.33);
+  assert.equal(bridgeLight.rimColor, 0xffc18a);
+  assert.equal(islandLight.sunIntensity, 1.23);
+  assert.equal(islandLight.hemiIntensity, 0.35);
+  assert.equal(islandLight.rimColor, 0xffbd82);
+
+  // 4. Heavy braking surge & pinned rearBounce front edge
+  const car = new CarModel(CAR_SPECS[0], undefined, undefined, true);
+  const bounce = car.root.getObjectByName('rearBounce') as THREE.Mesh;
+  assert.ok(bounce, 'rearBounce mesh must exist');
+  const baseZ = bounce.position.z;
+  const frontEdge0 = baseZ - 2.2;
+  for (let i = 0; i < 20; i++) {
+    car.updateVisuals({
+      dt: 0.016, speed: 65, steerVisual: 0, visualSlipAngle: 0, bodyRoll: 0, bodyPitch: -0.04,
+      suspensionY: 0, isBraking: true, isDrifting: false, boostIntensity: 0, isSuperNitro: false, isAirborne: false,
+    });
+  }
+  const stretchedLen = 4.4 * bounce.scale.z;
+  assert.ok(stretchedLen > 6.1 && stretchedLen <= 6.45, `Heavy brake bounce length ${stretchedLen.toFixed(2)}m out of range`);
+  const frontEdge1 = bounce.position.z - stretchedLen * 0.5;
+  assert.ok(Math.abs(frontEdge1 - frontEdge0) < 1e-4, 'rearBounce front edge must stay pinned during stretch');
+  assert.ok(Math.abs(bounce.position.y - 0.07) < 1e-4, 'rearBounce Y must stay 0.07m');
+  car.dispose();
+} finally {
+  if (originalDoc) Object.defineProperty(globalThis, 'document', originalDoc);
+  else Reflect.deleteProperty(globalThis, 'document');
+}
+
+console.log('[PASS] Streetlight dense overlap anti-flicker, cobra fixtures, accent discipline, dusk glazing & heavy brake surge');

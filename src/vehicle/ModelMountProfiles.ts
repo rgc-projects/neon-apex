@@ -54,6 +54,8 @@ export interface ModelMountProfile {
     splitterZ: number;
     diffuserZ: number;
     addAeroSkirts: boolean;
+    /** Optional symmetric [absX, frontZ] bumper-following carbon lip profile (replaces rectangular splitter box). */
+    splitterContour?: readonly (readonly [number, number])[];
   };
   /** Ground underglow footprint & perimeter LED tube anchor */
   underglow: {
@@ -96,7 +98,24 @@ export const MODEL_PROFILES: Record<string, ModelMountProfile> = {
     caliperSource: 'procedural',
     discSource: 'builtin',
     wing: { deckY: 1.079, width: 1.98, y: 1.21, z: 2.12, strutBaseY: 0.88, strutX: 0.5, endH: 0.25, baseAngle: 0.07 },
-    aero: { skirtX: 1.04, skirtLen: 1.81, splitterW: 2.04, splitterZ: -2.32, diffuserZ: 2.34, addAeroSkirts: true },
+    aero: {
+      skirtX: 1.04,
+      skirtLen: 1.81,
+      splitterW: 2.04,
+      splitterZ: -2.32,
+      diffuserZ: 2.34,
+      addAeroSkirts: true,
+      // Validated against normalized supercar.glb bumper raycast at Y=0.17m (+16mm uniform projection, tapered at |X|=0.85m).
+      splitterContour: [
+        [0.0, -2.489],
+        [0.2, -2.477],
+        [0.4, -2.443],
+        [0.6, -2.367],
+        [0.75, -2.286],
+        [0.8, -2.252],
+        [0.85, -2.195],
+      ],
+    },
     underglow: { glowW: 3.3, glowL: 5.7, stripHalfX: 0.96, stripHalfZ: 1.95, stripY: 0.14 },
     exhaust: { y: 0.34, z: 2.46, offsets: [-0.32, 0.32], rearFace: 2.562, quadFace: 2.49, sillFace: 1.031,
       cover: [.423, .29, .102] },

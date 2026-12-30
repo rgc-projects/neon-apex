@@ -40,15 +40,15 @@ export const urbanSkyGrade = `
 // the overcast Manx key above the horizon for legible road shadows.
 const profiles: Record<TrackTheme, TrackLightingProfile> = {
   bridge: {
-    sunDir: new THREE.Vector3(0.78978, 0.40, 0.61246).normalize(), sunColor: 0xff9a4d, sunIntensity: 1.18,
-    skyColor: 0x354b7a, groundColor: 0x131b2b, hemiIntensity: 0.38,
-    rimColor: 0x6ba6eb, rimIntensity: 0.38, exposure: 0.98, envIntensity: 0.30,
+    sunDir: new THREE.Vector3(0.78978, 0.40, 0.61246).normalize(), sunColor: 0xff9a4d, sunIntensity: 1.24,
+    skyColor: 0x354b7a, groundColor: 0x131b2b, hemiIntensity: 0.33,
+    rimColor: 0xffc18a, rimIntensity: 0.40, exposure: 0.98, envIntensity: 0.30,
     hdriPath: envPath('sunset-bay.hdr'), skyPath: envPath('sunset-bay-sky.webp'),
   },
   island: {
-    sunDir: new THREE.Vector3(0.78978, 0.40, 0.61246).normalize(), sunColor: 0xff9e54, sunIntensity: 1.15,
-    skyColor: 0x384e7d, groundColor: 0x141d2e, hemiIntensity: 0.40,
-    rimColor: 0x70abf0, rimIntensity: 0.40, exposure: 0.98, envIntensity: 0.32,
+    sunDir: new THREE.Vector3(0.78978, 0.40, 0.61246).normalize(), sunColor: 0xff9e54, sunIntensity: 1.23,
+    skyColor: 0x384e7d, groundColor: 0x141d2e, hemiIntensity: 0.35,
+    rimColor: 0xffbd82, rimIntensity: 0.40, exposure: 0.98, envIntensity: 0.32,
     hdriPath: envPath('sunset-bay.hdr'), skyPath: envPath('sunset-bay-sky.webp'),
   },
   nujiang: {

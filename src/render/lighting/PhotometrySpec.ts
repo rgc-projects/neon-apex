@@ -257,16 +257,30 @@ export const SHOWROOM_PHOTOMETRY: Readonly<Record<ShowroomVariant, ShowroomPhoto
   light: {
     variant: 'light',
     backgroundHex: 0xdbe3ee,
-    fogDensity: 0.011,
+    fogDensity: 0.0085,
     envIntensity: 1.15,
     exposure: 1.08,
     hemiSkyHex: 0xffffff,
-    hemiGroundHex: 0x94a3b8,
-    hemiIntensity: 2.15,
+    hemiGroundHex: 0x7b8899,
+    hemiIntensity: 1.63,
     keyHex: 0xffffff,
-    keyIntensity: 2.35,
+    keyIntensity: 2.15,
     rimHex: 0xdbeafe,
-    rimIntensity: 1.05,
-    pointIntensities: [0.65, 0.65],
+    rimIntensity: 1.27,
+    pointIntensities: [0.45, 0.45],
   },
 };
+
+/**
+ * v3.1 Real-time lighting interaction budgets (scene-linear Rec.709 Y).
+ */
+export const INTERACTION_PHOTOMETRY = {
+  vehicleLampSpecularMaxY: 0.85,
+  vehicleTunnelSpecularMaxY: 1.15,
+  vehicleDiffuseWrapMaxY: 0.045,
+  headlightAsphaltMaxY: 0.14,
+  headlightPaintMaxY: 0.34,
+  headlightSteelMaxY: 0.24,
+  retroStudReturnMaxY: 1.25,
+  streetlightMistMaxY: 0.018,
+} as const;

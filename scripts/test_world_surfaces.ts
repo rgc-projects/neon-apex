@@ -25,13 +25,16 @@ import { finishBuild } from '../src/track/BuildSteps';
 // rasterization for the unrelated signs and track textures is stubbed.
 function auditStreetLights(spline: TrackSpline) {
   const { config, sampleCount: n } = spline;
-  const { style, stations } = buildStreetLightLayout(spline);
+  const layout = buildStreetLightLayout(spline);
+  const { style, stations, spacingSamples, phaseOffset, dense } = layout;
   const daytime = ['manx', 'nujiang', 'canyon', 'dune', 'sakura'].includes(config.theme);
   assert.equal(style.enabled, !daytime);
   assert.ok(stations.length > 0);
   const track = buildTrackMesh(spline);
+  assert.equal(track.streetLightLayout.stations.length, stations.length);
   const lenses = track.group.getObjectByName('streetlight_lenses') as THREE.InstancedMesh;
   const halos = track.group.getObjectByName('streetlight_halos') as THREE.InstancedMesh | undefined;
+  const mist = track.group.getObjectByName('streetlight_mist') as THREE.InstancedMesh | undefined;
   const roads: THREE.Mesh[] = [];
   let disposed = 0;
   track.group.traverse(obj => {
@@ -47,8 +50,10 @@ function auditStreetLights(spline: TrackSpline) {
   });
   const geometry = roads[0].geometry;
   const left = geometry.getAttribute('lampLeft'), right = geometry.getAttribute('lampRight');
+  const overlap = geometry.getAttribute('lampOverlap');
   const tunnel = geometry.getAttribute('tunnelLight');
   assert.equal(!!tunnel, tunnelLightRuns(spline).length > 0);
+  assert.equal(!!overlap, !daytime && dense);
   for (const mesh of roads) assert.equal(mesh.geometry.getAttribute('tunnelLight'), tunnel);
   const material = roads[0].material as THREE.MeshStandardMaterial;
   const shader = { ...THREE.ShaderLib.standard, uniforms: {} } as THREE.WebGLProgramParametersWithUniforms;
@@ -60,12 +65,15 @@ function auditStreetLights(spline: TrackSpline) {
   }
   assert.equal(lenses.count, 2 * stations.length);
   assert.equal(Boolean(halos), !daytime);
+  assert.equal(Boolean(mist), !daytime);
   assert.equal(Boolean(left || right), !daytime);
   if (daytime) {
     assert.deepEqual([style.intensity, style.diffuseIntensity, style.specIntensity], [0, 0, 0]);
   } else {
     assert.equal(halos!.count, lenses.count);
     assert.deepEqual(halos!.instanceMatrix.array, lenses.instanceMatrix.array);
+    assert.equal(mist!.count, lenses.count);
+    assert.deepEqual(mist!.instanceMatrix.array, lenses.instanceMatrix.array);
     for (const mesh of roads) {
       assert.equal(mesh.geometry.getAttribute('lampLeft'), left);
       assert.equal(mesh.geometry.getAttribute('lampRight'), right);
@@ -76,7 +84,7 @@ function auditStreetLights(spline: TrackSpline) {
     const step = spline.totalLength / n;
     for (const [k, station] of stations.entries()) {
       const i = station.sample, f = spline.samples[i];
-      assert.equal((i - 18) % 26, 0);
+      assert.equal((i - phaseOffset) % spacingSamples, 0);
       assert.ok(!spline.isInTunnel(i / n) && f.up.y >= 0.78);
       const next = stations[k + 1]?.sample ?? stations[0].sample + n;
       const mid = Math.floor((i + next) / 2);
@@ -144,6 +152,7 @@ function auditStreetLights(spline: TrackSpline) {
     const scale = 1500 * 1.45 / new TrackSpline(base).totalLength;
     const compact = new TrackSpline({
       ...base,
+      id: 'compact-legacy-test',
       points: base.points.map(p => ({ ...p, x: p.x * scale, y: p.y * scale, z: p.z * scale })),
       tunnelZones: [{ tStart: 21.5 / 1500, tEnd: 27.5 / 1500 }],
     });

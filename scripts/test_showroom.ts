@@ -65,8 +65,16 @@ const restored = new THREE.Texture();
 scene.environment = restored;
 seed();
 stage.setMode('light');
+let hasCyclorama = false;
+let hasLightGrid = false;
+showcaseGroup.traverse((obj) => {
+  if (obj.name === 'showroom_cyclorama' && obj instanceof THREE.Mesh) hasCyclorama = true;
+  if (obj instanceof THREE.GridHelper) hasLightGrid = true;
+});
+assert.ok(hasCyclorama, 'Light studio must build seamless curved cyclorama');
+assert.ok(!hasLightGrid, 'Light studio must not mount harsh GridHelper');
 stage.dispose();
 stage.dispose();
 checkTrack(restored);
 assert.equal(releases, 6);
-console.log('[PASS] showroom rollback, visibility, refreshed track environment, 6/6 RT disposals');
+console.log('[PASS] showroom rollback, white cyclorama, visibility, refreshed track environment, 6/6 RT disposals');

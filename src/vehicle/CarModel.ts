@@ -161,6 +161,9 @@ export class CarModel {
     tmp.dispose();
   }
   private brakeHeat = 0;
+  private heavyBrakeBlend = 0;
+  private rearBounceMesh!: THREE.Mesh;
+  private rearBounceBaseZ = 0;
   private backfireTimer = 0;
   private disposed = false;
   private customFlameHex: number | null = null;
@@ -738,8 +741,10 @@ export class CarModel {
     const bounceGeo = new THREE.PlaneGeometry(3.6, 4.4);
     bounceGeo.rotateX(-Math.PI / 2);
     const rearBounce = new THREE.Mesh(bounceGeo, this.rearBounceMat);
-    rearBounce.position.set(0, 0.07, this.profile.exhaust.z + 0.65);
+    this.rearBounceBaseZ = this.profile.exhaust.z + 0.65;
+    rearBounce.position.set(0, 0.07, this.rearBounceBaseZ);
     rearBounce.name = 'rearBounce';
+    this.rearBounceMesh = rearBounce;
     this.driftYawPivot.add(rearBounce);
     this.disposables.push(bounceGeo);
 
@@ -1553,6 +1558,85 @@ export class CarModel {
     }
   }
 
+  /** Build a symmetric bumper-contour-following indexed carbon front lip (28 lateral segments). */
+  private static buildContouredSplitterGeometry(
+    contour: readonly (readonly [number, number])[],
+    yBottom = 0.13,
+    thickness = 0.04,
+    segments = 28
+  ): THREE.BufferGeometry {
+    const maxX = contour[contour.length - 1][0];
+    const sampleFrontZ = (absX: number): number => {
+      if (absX <= contour[0][0]) return contour[0][1];
+      for (let i = 1; i < contour.length; i++) {
+        const [x1, z1] = contour[i];
+        if (absX <= x1 || i === contour.length - 1) {
+          const [x0, z0] = contour[i - 1];
+          const t = x1 > x0 ? Math.max(0, Math.min(1, (absX - x0) / (x1 - x0))) : 0;
+          return z0 + (z1 - z0) * t;
+        }
+      }
+      return contour[contour.length - 1][1];
+    };
+
+    const yTop = yBottom + thickness;
+    const cols = segments + 1;
+    // 4 vertices per lateral station: 0=frontBottom, 1=frontTop, 2=backTop, 3=backBottom
+    const positions = new Float32Array(cols * 4 * 3);
+    const indices: number[] = [];
+
+    for (let i = 0; i < cols; i++) {
+      const u = i / segments;
+      const x = -maxX + u * (maxX * 2);
+      const absX = Math.abs(x);
+      const zFront = sampleFrontZ(absX);
+      const tipFrac = Math.min(1, absX / Math.max(0.01, maxX));
+      // Taper lip chord smoothly toward outer fender arch while anchoring securely beneath the undertray
+      const chord = 0.34 - 0.18 * tipFrac * tipFrac;
+      const zBack = Math.min(-2.02, zFront + chord);
+      const base = i * 12;
+      // 0: frontBottom
+      positions[base + 0] = x;
+      positions[base + 1] = yBottom;
+      positions[base + 2] = zFront;
+      // 1: frontTop (subtle 12mm chamfered nose)
+      positions[base + 3] = x;
+      positions[base + 4] = yTop;
+      positions[base + 5] = zFront + 0.012;
+      // 2: backTop
+      positions[base + 6] = x;
+      positions[base + 7] = yTop;
+      positions[base + 8] = zBack;
+      // 3: backBottom
+      positions[base + 9] = x;
+      positions[base + 10] = yBottom;
+      positions[base + 11] = zBack;
+
+      if (i < segments) {
+        const a = i * 4;
+        const b = (i + 1) * 4;
+        // Top face (1 -> 2)
+        indices.push(a + 1, a + 2, b + 1, b + 1, a + 2, b + 2);
+        // Bottom face (0 -> 3)
+        indices.push(a + 0, b + 0, a + 3, b + 0, b + 3, a + 3);
+        // Front beveled lip (0 -> 1)
+        indices.push(a + 0, a + 1, b + 0, b + 0, a + 1, b + 1);
+        // Back face (2 -> 3)
+        indices.push(a + 2, a + 3, b + 2, b + 2, a + 3, b + 3);
+      }
+    }
+    // Left (-X) & right (+X) closed end caps
+    indices.push(0, 3, 1, 1, 3, 2);
+    const last = segments * 4;
+    indices.push(last + 0, last + 1, last + 3, last + 1, last + 2, last + 3);
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
   /** Fixed model-specific aero (front canards, carbon skirts/splitter/diffuser), isolated from spoilerSlot */
   private buildFixedAeroKit(): void {
     const style = this.spec.bodyStyle;
@@ -1577,9 +1661,13 @@ export class CarModel {
       const skirtR = new THREE.Mesh(skirtGeo, this.carbonMat);
       skirtR.position.set(aero.skirtX, 0.16, 0.12);
 
-      const splitGeo = new THREE.BoxGeometry(aero.splitterW, 0.04, 0.36);
+      const splitGeo = aero.splitterContour
+        ? CarModel.buildContouredSplitterGeometry(aero.splitterContour, 0.13, 0.04, 28)
+        : new THREE.BoxGeometry(aero.splitterW, 0.04, 0.36);
       const splitter = new THREE.Mesh(splitGeo, this.carbonMat);
-      splitter.position.set(0, 0.15, aero.splitterZ);
+      if (!aero.splitterContour) {
+        splitter.position.set(0, 0.15, aero.splitterZ);
+      }
 
       const strakeGeo = new THREE.BoxGeometry(0.032, 0.17, 0.34);
       for (const sx of [-0.6, -0.22, 0.22, 0.6]) {
@@ -1773,11 +1861,32 @@ export class CarModel {
       this.rearWingFlap.rotation.x += (targetFlapX - this.rearWingFlap.rotation.x) * Math.min(1, dt * 10);
     }
 
-    this.brakeLightMat.emissiveIntensity = isBraking ? 3.2 : isDrifting ? 1.95 : 1.0;
-    this.rearBounceMat.opacity = isBraking ? 0.28 : isDrifting ? 0.18 : 0.09;
-    this.tailHaloMat.opacity = isBraking ? 0.72 : isDrifting ? 0.48 : 0.28;
-    const haloScaleX = isBraking ? 1.38 : isDrifting ? 1.06 : 0.84;
-    const haloScaleY = isBraking ? 0.92 : isDrifting ? 0.7 : 0.56;
+    // Smooth heavy-braking taillight & ground red-bounce surge (55 ms attack / 140 ms release, airborne fade)
+    const speedBrake = Math.max(0, Math.min(1, (speed - 12) / 45));
+    const diveBrake = bodyPitch < 0 ? Math.max(0, Math.min(1, -bodyPitch / 0.035)) : 0;
+    const heavyBrakeTarget = isBraking ? Math.max(0.22, Math.min(1, speedBrake * 0.72 + diveBrake * 0.45)) : 0;
+    const brakeTau = heavyBrakeTarget > this.heavyBrakeBlend ? 0.055 : 0.14;
+    this.heavyBrakeBlend += (heavyBrakeTarget - this.heavyBrakeBlend) * (1 - Math.exp(-Math.max(0, dt) / brakeTau));
+    const heavy = this.heavyBrakeBlend;
+    const bounceAirFade = isAirborne ? 0.12 : 1.0;
+
+    this.brakeLightMat.emissiveIntensity = isBraking
+      ? 3.2 + 0.95 * heavy
+      : isDrifting
+        ? Math.max(1.95, 1.0 + 2.2 * heavy)
+        : 1.0 + 2.2 * heavy;
+    const baseBounceOpacity = isBraking ? 0.28 + 0.08 * heavy : isDrifting ? Math.max(0.18, 0.09 + 0.22 * heavy) : 0.09 + 0.22 * heavy;
+    this.rearBounceMat.opacity = baseBounceOpacity * bounceAirFade;
+    const extraBounceLen = 2.0 * heavy; // 4.4 m -> 6.4 m under heavy braking
+    this.rearBounceMesh.scale.set(1, 1, (4.4 + extraBounceLen) / 4.4);
+    this.rearBounceMesh.position.z = this.rearBounceBaseZ + extraBounceLen * 0.5;
+    this.tailHaloMat.opacity = isBraking
+      ? 0.72 + 0.06 * heavy
+      : isDrifting
+        ? Math.max(0.48, 0.28 + 0.44 * heavy)
+        : 0.28 + 0.44 * heavy;
+    const haloScaleX = isBraking ? 1.38 + 0.12 * heavy : isDrifting ? 1.06 : 0.84;
+    const haloScaleY = isBraking ? 0.92 + 0.06 * heavy : isDrifting ? 0.7 : 0.56;
     this.tailHaloL.scale.set(haloScaleX, haloScaleY, 1);
     this.tailHaloR.scale.set(haloScaleX, haloScaleY, 1);
 

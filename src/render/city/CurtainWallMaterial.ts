@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { TrackTheme } from '../../types';
 import { resolveTrackPhotometry } from '../lighting/PhotometryResolver';
 import { PHOTOMETRY_GLSL } from '../lighting/PhotometryShader';
+import { getTrackLighting } from '../lighting/WorldLighting';
 import { applyAerialPerspective, type AerialPerspectiveConfig } from '../world/AerialPerspective';
 import { getInteriorAtlasTexture } from './InteriorAtlas';
 
@@ -22,6 +23,8 @@ const varyings = `
   #ifndef CITY_ENTRY
     varying highp vec3 vRoomRay;
   #endif
+  varying highp vec3 vWorldPos;
+  varying highp vec3 vWorldNorm;
 `;
 
 const vertex = `
@@ -56,12 +59,16 @@ const vertex = `
     highp vec3 ray = mvPosition.xyz * axes;
     vRoomRay = vec3(dot(ray, across), ray.y, -dot(ray, normal));
   #endif
+  highp vec4 wp = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
+  vWorldPos = wp.xyz;
+  vWorldNorm = normalize((mat3(modelMatrix) * mat3(instanceMatrix)) * (objectNormal / max(aBldgDim * aBldgDim, vec3(0.0001))));
 `;
 
 const functions = `
   ${PHOTOMETRY_GLSL}
   uniform vec3 uWarm, uCool;
   uniform vec2 uInteriorLimit;
+  uniform vec3 uSunDir;
   #ifndef CITY_ENTRY
     uniform sampler2D uInteriorAtlas;
   #endif
@@ -83,9 +90,15 @@ const functions = `
     vec2 t = clamp((fract(p) - 0.5) / min(1.6 * width, vec2(1.0)) + 0.5, 0.0, 1.0);
     vec4 suites = vec4(cityHash(cell), cityHash(cell + vec2(1.0, 0.0)),
                        cityHash(cell + vec2(0.0, 1.0)), cityHash(cell + 1.0));
-    suites = 2.25 * smoothstep(vec4(0.23), vec4(0.89), suites);
-    vec2 rows = mix(suites.xz, suites.yw, t.x);
-    float contrast = 1.0 - smoothstep(0.38, 0.95, max(width.x, width.y));
+    #ifdef GOLDEN_DUSK
+      suites = 1.42 * smoothstep(vec4(0.28), vec4(0.92), suites);
+      vec2 rows = mix(suites.xz, suites.yw, t.x);
+      float contrast = (1.0 - smoothstep(0.24, 0.65, max(width.x, width.y))) * smoothstep(2.5, 6.0, 1.0 / max(footprint.x, footprint.y));
+    #else
+      suites = 2.25 * smoothstep(vec4(0.23), vec4(0.89), suites);
+      vec2 rows = mix(suites.xz, suites.yw, t.x);
+      float contrast = 1.0 - smoothstep(0.38, 0.95, max(width.x, width.y));
+    #endif
     return mix(1.0, mix(rows.x, rows.y, t.y), contrast);
   }
 
@@ -165,7 +178,11 @@ const facade = `
   vec2 grid = vWallMeters / pitch;
   vec2 footprint = max(fwidth(grid), vec2(0.0001));
   float pixels = 1.0 / max(footprint.x, footprint.y);
-  float resolved = smoothstep(2.0, 4.0, pixels);
+  #ifdef GOLDEN_DUSK
+    float resolved = smoothstep(4.0, 8.0, pixels);
+  #else
+    float resolved = smoothstep(3.0, 6.0, pixels);
+  #endif
   float glazing = 0.0;
   if (vWallSize.x > 0.0) {
     vec2 edge = min(vWallMeters, vWallSize.xy - vWallMeters);
@@ -188,6 +205,10 @@ const facade = `
       float dominantWarm = step(0.60 - 0.34 * residential, fract(seed * 11.0));
       float warm = mix(0.15 + 0.70 * dominantWarm, 1.0, lobby);
       float density = mix(occupancy + 0.10 * (floorBand - 0.5), 0.80 + 0.15 * seed, lobby);
+    #endif
+    #ifdef GOLDEN_DUSK
+      density *= 0.52;
+      warm = mix(warm, 0.90, 0.80);
     #endif
     float spandrel = style == 2.0 ? 0.19 : style == 3.0 ? 0.16 : 0.11;
     vec2 border = 0.5 - abs(fract(grid) - 0.5);
@@ -316,6 +337,25 @@ const facade = `
     #endif
     vec3 interiorGlow = glow * wall * (0.62 + 0.45 * lobby) * (1.0 - 0.87 * fresnel);
     totalEmissiveRadiance += limitLuminance(interiorGlow, uInteriorLimit.x, uInteriorLimit.y);
+    #ifdef GOLDEN_DUSK
+      // Dedicated sunset sky + solar Fresnel glaze reflection on dusk curtain walls (P99 <= 0.60).
+      vec3 Vw = normalize(cameraPosition - vWorldPos);
+      vec3 Nw = normalize(vWorldNorm);
+      vec3 Rw = reflect(-Vw, Nw);
+      float duskF = 0.045 + 0.955 * pow(1.0 - clamp(dot(Nw, Vw), 0.0, 1.0), 5.0);
+      float duskSun = pow(max(dot(Rw, uSunDir), 0.0), 24.0);
+      vec3 duskSky = mix(vec3(0.84, 0.44, 0.17), vec3(0.15, 0.22, 0.40), smoothstep(-0.12, 0.55, Rw.y));
+      vec3 duskRefl = glazing * duskF * (duskSky * 0.62 + duskSun * vec3(1.18, 0.68, 0.28) * 0.68);
+      totalEmissiveRadiance += limitLuminance(duskRefl, 0.42, 0.60);
+    #elif !defined(TIMBER) && !defined(CITY_ENTRY)
+      // Subtle cool night-sky grazing glaze reflection on metropolitan curtain walls (P99 <= 0.38).
+      vec3 VwN = normalize(cameraPosition - vWorldPos);
+      vec3 NwN = normalize(vWorldNorm);
+      vec3 RwN = reflect(-VwN, NwN);
+      float nightF = 0.045 + 0.955 * pow(1.0 - clamp(dot(NwN, VwN), 0.0, 1.0), 5.0);
+      vec3 nightSky = mix(vec3(0.10, 0.18, 0.34), vec3(0.03, 0.06, 0.15), smoothstep(-0.08, 0.55, RwN.y));
+      totalEmissiveRadiance += limitLuminance(glazing * nightF * nightSky * 0.42, 0.24, 0.38);
+    #endif
   }
 `;
 
@@ -327,13 +367,18 @@ export class CurtainWallMaterial extends THREE.MeshStandardMaterial {
     theme: TrackTheme = 'city'
   ) {
     super({ color: palette.glass, roughness: 0.55, metalness: 0.34, precision: 'highp' });
-    const limit = resolveTrackPhotometry(theme).interiorLimit;
+    const photometry = resolveTrackPhotometry(theme);
+    const limit = photometry.interiorLimit;
+    const isDusk = photometry.regime === 'GOLDEN_DUSK';
+    const sunDir = getTrackLighting(theme).sunDir;
     const atlas = entryMobile ? null : getInteriorAtlasTexture(false);
     if (entryMobile) this.defines.CITY_ENTRY = 1;
+    if (isDusk) this.defines.GOLDEN_DUSK = 1;
     this.onBeforeCompile = shader => {
       shader.uniforms.uWarm = { value: new THREE.Color(palette.warm) };
       shader.uniforms.uCool = { value: new THREE.Color(palette.cool) };
       shader.uniforms.uInteriorLimit = { value: new THREE.Vector2(limit.knee, limit.ceiling) };
+      shader.uniforms.uSunDir = { value: sunDir.clone() };
       if (atlas) shader.uniforms.uInteriorAtlas = { value: atlas };
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
@@ -348,6 +393,9 @@ export class CurtainWallMaterial extends THREE.MeshStandardMaterial {
         .replace('#include <common>', '#include <common>\n' + varyings + functions)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + facade);
     };
-    applyAerialPerspective(this, aerial, undefined, entryMobile ? 'city_wall_entry_v3' : 'city_wall_v3');
+    const key = entryMobile
+      ? (isDusk ? 'city_wall_entry_dusk_v4' : 'city_wall_entry_v4')
+      : (isDusk ? 'city_wall_dusk_v4' : 'city_wall_v4');
+    applyAerialPerspective(this, aerial, undefined, key);
   }
 }

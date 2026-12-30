@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { TrackSpline } from '../../track/TrackSpline';
-import type { TrackTheme } from '../../types';
+import type { TrackConfig, TrackTheme } from '../../types';
 import { buildTunnelRoadAttribute, getTunnelZonesInMeters, TUNNEL_RAIL_OFFSET } from './TunnelLighting';
 import { isDaytimeTrack } from './WorldLighting';
 
@@ -11,6 +11,7 @@ export function getStreetLightStyle(theme: TrackTheme) {
   const dusk = theme === 'bridge' || theme === 'island';
   return {
     enabled,
+    dusk,
     color: sodium || dusk ? 0xffc266 : 0xcceeff,
     lensColor: sodium || dusk ? 0xffd28a : 0xe0f2fe,
     intensity: !enabled ? 0 : dusk ? 0.8 : 1,
@@ -21,25 +22,82 @@ export function getStreetLightStyle(theme: TrackTheme) {
 
 export type StreetLightStyle = ReturnType<typeof getStreetLightStyle>;
 
-interface Station {
+export interface StreetLightStation {
   sample: number;
+  s: number;
   left: THREE.Vector3;
   right: THREE.Vector3;
 }
 
+export interface StreetLightLayout {
+  style: StreetLightStyle;
+  stations: StreetLightStation[];
+  dense: boolean;
+  spacingSamples: number;
+  phaseOffset: number;
+  nominalPitchM: number;
+  road?: Float32Array;
+  overlap?: Float32Array;
+  spill?: Uint8Array;
+  tunnel?: Float32Array;
+  /** O(1) per-sample nearest station indices for Wave B vehicle lighting. */
+  stationBefore: Uint16Array;
+  stationAfter: Uint16Array;
+}
+
 export const TUNNEL_LENS_OFFSET = TUNNEL_RAIL_OFFSET;
+
+const DENSE_URBAN_IDS = new Set(['neo-tokyo', 'monaco-harbor', 'hyperion-bay']);
+
+export function isDenseUrbanStreetLightTrack(cfg: TrackConfig, entryMobile = false): boolean {
+  return !entryMobile && DENSE_URBAN_IDS.has(cfg.id);
+}
 
 /** Return CIE 88 tunnel zone spans in meters along the active route direction for every tunnel circuit. */
 export function tunnelLightRuns(spline: TrackSpline) {
   return getTunnelZonesInMeters(spline);
 }
 
-export function buildStreetLightLayout(spline: TrackSpline) {
-  const { config: cfg, sampleCount: n, samples, halfWidth } = spline;
+/** Signed shortest arc delta on a closed loop of length L, in [-L/2, L/2]. */
+function signedLoopDelta(s: number, sRef: number, totalLength: number): number {
+  let d = s - sRef;
+  if (d > totalLength * 0.5) d -= totalLength;
+  else if (d < -totalLength * 0.5) d += totalLength;
+  return d;
+}
+
+/** Check whether the arc interval between `sA` and `sB` crosses any tunnel portal. */
+function crossesTunnelPortal(
+  sA: number,
+  sB: number,
+  zones: readonly { start: number; end: number }[],
+  totalLength: number
+): boolean {
+  if (zones.length === 0) return false;
+  const ds = signedLoopDelta(sB, sA, totalLength);
+  for (const z of zones) {
+    for (const portal of [z.start, z.end]) {
+      const dp = signedLoopDelta(portal, sA, totalLength);
+      if (ds >= 0 ? dp >= -1 && dp <= ds + 1 : dp <= 1 && dp >= ds - 1) return true;
+    }
+  }
+  return false;
+}
+
+export function buildStreetLightLayout(spline: TrackSpline, entryMobile = false): StreetLightLayout {
+  const { config: cfg, sampleCount: n, samples, halfWidth, totalLength } = spline;
   const style = getStreetLightStyle(cfg.theme);
-  const stations: Station[] = [];
-  const lampInterval = 26;
-  for (let i = 18; i < n - 18; i += lampInterval) {
+  const dense = isDenseUrbanStreetLightTrack(cfg, entryMobile);
+  const lampInterval = dense ? 15 : 26;
+  // Align forward (phase 7) & reverse (phase 8) on 1500-sample dense circuits so world stations correspond.
+  const phaseOffset = dense ? (cfg.isReverseVariant ? 8 : 7) : 18;
+  const startIdx = dense ? phaseOffset : 18;
+  const endIdx = dense ? n - 6 : n - 18;
+  const step = totalLength / n;
+  const nominalPitchM = lampInterval * step;
+
+  const stations: StreetLightStation[] = [];
+  for (let i = startIdx; i < endIdx; i += lampInterval) {
     const t = i / n;
     const f = samples[i];
     if (spline.isInTunnel(t) || f.up.y < 0.78) continue;
@@ -49,13 +107,14 @@ export function buildStreetLightLayout(spline: TrackSpline) {
         (routeT > 0.558 && routeT < 0.590) || routeT > 0.962;
       if (!inTown) continue;
     } else if (cfg.theme === 'nujiang') {
-      const inZone = t < 0.048 || (routeT > 0.485 && routeT < 0.545 && (routeT < 0.501 || routeT > 0.527)) || t > 0.955;
+      const inZone = t < 0.048 || (routeT > 0.485 && routeT < 0.545 && (routeT < 0.501 || routeT > 527 / 1000)) || t > 0.955;
       if (!inZone) continue;
     } else if (!style.enabled && t > 0.045 && t < 0.945) continue;
 
     const center = f.pos.clone().addScaledVector(f.up, 10.85);
     stations.push({
       sample: i,
+      s: i * step,
       left: center.clone().addScaledVector(f.right, 3.2 - halfWidth),
       right: center.addScaledVector(f.right, halfWidth - 3.2),
     });
@@ -64,10 +123,26 @@ export function buildStreetLightLayout(spline: TrackSpline) {
   const active = style.enabled && stations.length > 0;
   const spill = active ? new Uint8Array(n + 1) : undefined;
   const road = active ? new Float32Array((n + 1) * 16) : undefined;
+  const overlap = active && dense ? new Float32Array((n + 1) * 2) : undefined;
+  const stationBefore = new Uint16Array(n);
+  const stationAfter = new Uint16Array(n);
+
+  if (stations.length > 0) {
+    for (let k = 0; k < stations.length; k++) {
+      const a = stations[k];
+      const nextK = (k + 1) % stations.length;
+      const b = stations[nextK];
+      const end = b.sample + (b.sample <= a.sample ? n : 0);
+      for (let j = a.sample; j < end; j++) {
+        const i = j % n;
+        stationBefore[i] = k;
+        stationAfter[i] = nextK;
+      }
+    }
+  }
+
   if (road && spill) {
-    // Uniform arc sampling lets us sweep consecutive pairs, including the
-    // last-to-first interval, in linear time. Each edge gets two vec4s.
-    const step = spline.totalLength / n;
+    const zones = getTunnelZonesInMeters(spline);
     for (let k = 0; k < stations.length; k++) {
       const a = stations[k], b = stations[(k + 1) % stations.length];
       const end = b.sample + (b.sample <= a.sample ? n : 0);
@@ -78,8 +153,8 @@ export function buildStreetLightLayout(spline: TrackSpline) {
         const ds = (j <= mid ? j - a.sample : j - end) * step;
         // Mask both ends of any triangle crossing a switch or portal. Keep
         // the actual head coordinates even at zero weight for adjacent faces.
-        const blocked = j === mid || j === mid + 1 ||
-          cfg.tunnelZones.some(z => (i + 1) / n >= z.tStart && (i - 1) / n <= z.tEnd);
+        const inTunnelRow = cfg.tunnelZones.some(z => (i + 1) / n >= z.tStart && (i - 1) / n <= z.tEnd);
+        const blocked = j === mid || j === mid + 1 || inTunnelRow;
         const mask = blocked ? 0 : 1 - THREE.MathUtils.smoothstep(Math.abs(ds), 16, 24);
         const p = i * 16;
         station.left.toArray(road, p);
@@ -87,20 +162,67 @@ export function buildStreetLightLayout(spline: TrackSpline) {
         station.right.toArray(road, p + 4);
         road[p + 7] = mask;
         road.copyWithin(p + 8, p, p + 8);
-        spill[i] = Math.round(255 * mask * Math.exp(-ds * ds / 144));
+
+        if (overlap) {
+          // Baked smooth 4-station Gaussian overlap envelope E(s) for dense urban routes:
+          // eliminates 3.0-3.25 Hz periodic dark seams while respecting tunnel portals.
+          let env = 0;
+          if (!inTunnelRow) {
+            const sRow = i * step;
+            const prevIdx = (k - 1 + stations.length) % stations.length;
+            const nextIdx = (k + 1) % stations.length;
+            const next2Idx = (k + 2) % stations.length;
+            const candidates = [prevIdx, k, nextIdx, next2Idx];
+            const seen = new Set<number>();
+            for (const cIdx of candidates) {
+              if (seen.has(cIdx)) continue;
+              seen.add(cIdx);
+              const st = stations[cIdx];
+              const dM = signedLoopDelta(sRow, st.s, totalLength);
+              const u = Math.abs(dM) / nominalPitchM;
+              if (u >= 2.0) continue;
+              if (crossesTunnelPortal(st.s, sRow, zones, totalLength)) continue;
+              const g = Math.exp(-2.0 * u * u) * (1 - THREE.MathUtils.smoothstep(u, 1.75, 2.0));
+              env += g;
+            }
+            env = Math.min(1.12, env / 1.25307);
+          }
+          overlap[i * 2] = overlap[i * 2 + 1] = env;
+          spill[i] = Math.round(255 * Math.min(1, env * 0.92));
+        } else {
+          spill[i] = Math.round(255 * mask * Math.exp(-ds * ds / 144));
+        }
       }
     }
     road.copyWithin(n * 16, 0, 16);
     spill[n] = spill[0];
+    if (overlap) {
+      overlap[n * 2] = overlap[0];
+      overlap[n * 2 + 1] = overlap[1];
+    }
   }
+
   // Continuous CIE 88 tunnel envelope (illuminationScale, presence) for all tunnel circuits.
-  // Eliminates longitudinal fixture phase and 2.5-15 Hz high-speed strobe across every tunnel.
   const tunnel = buildTunnelRoadAttribute(spline);
-  return { style, stations, road, spill, tunnel };
+  return {
+    style,
+    stations,
+    dense,
+    spacingSamples: lampInterval,
+    phaseOffset,
+    nominalPitchM,
+    road,
+    overlap,
+    spill,
+    tunnel,
+    stationBefore,
+    stationAfter,
+  };
 }
 
-export function attachRoadLampAttributes(geometry: THREE.BufferGeometry, layout: ReturnType<typeof buildStreetLightLayout>) {
+export function attachRoadLampAttributes(geometry: THREE.BufferGeometry, layout: StreetLightLayout) {
   if (layout.tunnel) geometry.setAttribute('tunnelLight', new THREE.BufferAttribute(layout.tunnel, 2));
+  if (layout.overlap) geometry.setAttribute('lampOverlap', new THREE.BufferAttribute(layout.overlap, 1));
   if (!layout.road) return;
   const buffer = new THREE.InterleavedBuffer(layout.road, 8);
   geometry.setAttribute('lampLeft', new THREE.InterleavedBufferAttribute(buffer, 4, 0));

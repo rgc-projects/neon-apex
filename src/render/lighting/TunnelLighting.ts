@@ -3,7 +3,7 @@ import type { TrackSpline } from '../../track/TrackSpline';
 import type { TrackTheme } from '../../types';
 import { createConcreteTexture } from '../../utils/textures';
 import { resolveLightingRegime } from './PhotometryResolver';
-import { logLuminanceMix, quinticSmoothstep, scaleColorToLuminance } from './PhotometryShader';
+import { logLuminanceMix, PHOTOMETRY_GLSL, quinticSmoothstep, scaleColorToLuminance } from './PhotometryShader';
 import { TUNNEL_PHOTOMETRY, type LightingRegime } from './PhotometrySpec';
 
 export const TUNNEL_RAIL_OFFSET = TUNNEL_PHOTOMETRY.railOffsetM;
@@ -313,10 +313,41 @@ export function buildContinuousTunnelLighting(
   railGeo.setAttribute('color', new THREE.Float32BufferAttribute(railCol, 3));
   railGeo.setAttribute('uv', new THREE.Float32BufferAttribute(railUv, 2));
   railGeo.setIndex(railIdx);
-  const railMat = new THREE.MeshBasicMaterial({
+  // Transverse diffuser feathering + recessed aluminum bezel edges (zero longitudinal ripple)
+  const railMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uRailLimit: { value: new THREE.Vector2(TUNNEL_PHOTOMETRY.ledDiffuserY[0], TUNNEL_PHOTOMETRY.ledDiffuserY[1]) },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vCol;
+      varying vec2 vUv;
+      void main() {
+        vCol = color;
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      ${PHOTOMETRY_GLSL}
+      uniform vec2 uRailLimit;
+      varying vec3 vCol;
+      varying vec2 vUv;
+      void main() {
+        float x = abs(vUv.x * 2.0 - 1.0);
+        // Dark metallic recessed aluminum bezel along outer 11% edges; soft feathered diffuser across aperture
+        float bezel = smoothstep(0.84, 0.92, x);
+        float profile = (1.0 - 0.24 * smoothstep(0.55, 0.88, x)) / 0.9496;
+        vec3 lit = limitLuminance(vCol * profile, uRailLimit.x * 1.15, uRailLimit.y);
+        vec3 finalRgb = mix(lit, vec3(0.06, 0.08, 0.11), bezel);
+        gl_FragColor = vec4(finalRgb, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
     vertexColors: true,
     side: THREE.DoubleSide,
   });
+  railMat.userData.preserveShader = true;
   const rails = new THREE.Mesh(railGeo, railMat);
   rails.name = (options.namePrefix ?? 'tunnel') + '_led_rails';
   group.add(rails);
@@ -383,10 +414,14 @@ export function buildContinuousConcreteTunnel(
   const indices: number[] = [];
   const fans: THREE.Matrix4[] = [];
   const ringStride = innerProfile.length + outerProfile.length;
+  const regime = resolveLightingRegime(spline.config.theme);
+  const isDaylightTunnel = regime === 'DAYLIGHT';
   const pos = new THREE.Vector3();
 
   for (const zone of zones) {
-    const ringCount = Math.max(8, Math.ceil(zone.length / 4.5));
+    // Use denser ring sampling on daylight tunnels so the 15m portal daylight wash is silky smooth
+    const targetStep = isDaylightTunnel ? 3.2 : 4.5;
+    const ringCount = Math.max(10, Math.ceil(zone.length / targetStep));
     const stepM = zone.length / ringCount;
 
     for (let r = 0; r <= ringCount; r++) {
@@ -394,6 +429,11 @@ export function buildContinuousConcreteTunnel(
       const frame = spline.getFrameAtDistance(zone.start + localS);
       const { right, up, tangent } = frame;
       const base = positions.length / 3;
+      const portalDist = Math.min(localS, zone.length - localS);
+      const daylightWash = isDaylightTunnel ? 1 - quinticSmoothstep(0, 15, portalDist) : 0;
+      const washR = 1 + 0.42 * daylightWash;
+      const washG = 1 + 0.39 * daylightWash;
+      const washB = 1 + 0.33 * daylightWash;
 
       for (let j = 0; j < innerProfile.length; j++) {
         const [x, y, shade] = innerProfile[j];
@@ -401,7 +441,7 @@ export function buildContinuousConcreteTunnel(
         positions.push(pos.x, pos.y, pos.z);
         const vGrime = 0.06 + 0.86 * (1 - Math.max(0, Math.min(1, y / height)));
         uvs.push(localS / 18, vGrime);
-        colors.push(shade * 0.92, shade * 0.94, shade * 0.97);
+        colors.push(shade * 0.92 * washR, shade * 0.94 * washG, shade * 0.97 * washB);
         if (r > 0 && j > 0) {
           const k = base + j;
           indices.push(k - 1, k, k - ringStride - 1, k - ringStride - 1, k, k - ringStride);

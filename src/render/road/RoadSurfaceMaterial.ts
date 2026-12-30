@@ -140,7 +140,9 @@ function addRoadLamps(
   shader: THREE.WebGLProgramParametersWithUniforms,
   style: StreetLightStyle,
   photometry: ResolvedTrackPhotometry,
-  hasTunnel: boolean
+  hasTunnel: boolean,
+  denseLamps: boolean,
+  satinAsphalt: boolean
 ) {
   shader.uniforms.uLampColor = { value: new THREE.Color(style.color) };
   shader.uniforms.uLampParams = { value: new THREE.Vector2(style.diffuseIntensity, style.specIntensity) };
@@ -153,13 +155,13 @@ function addRoadLamps(
   const varyings = `
 varying vec4 vLampLeft;
 varying vec4 vLampRight;
-`;
+${denseLamps ? 'varying float vLampOverlap;\n' : ''}`;
   shader.vertexShader = varyings + `
 attribute vec4 lampLeft;
 attribute vec4 lampRight;
-` + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+${denseLamps ? 'attribute float lampOverlap;\n' : ''}` + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
 vLampLeft = vec4(mat3(modelViewMatrix) * (lampLeft.xyz - position), lampLeft.w);
-vLampRight = vec4(mat3(modelViewMatrix) * (lampRight.xyz - position), lampRight.w);`);
+vLampRight = vec4(mat3(modelViewMatrix) * (lampRight.xyz - position), lampRight.w);${denseLamps ? '\nvLampOverlap = lampOverlap;' : ''}`);
   shader.fragmentShader = varyings + `
 uniform vec3 uLampColor;
 uniform vec2 uLampParams;
@@ -168,20 +170,32 @@ uniform vec2 uLampSpecLimit;
 ` + shader.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 {
   float ds = vLampLeft.w;
-  // Bound the interpolation tail on triangles straddling the 24 m limit.
-  float mask = min(vLampRight.w${hasTunnel ? ' * (1.0 - vTunnelLight.y)' : ''}, 1.0 - smoothstep(16.0, 24.0, abs(ds)));
+  float tunnelFade = ${hasTunnel ? '(1.0 - vTunnelLight.y)' : '1.0'};
+  float mask = min(vLampRight.w * tunnelFade, 1.0 - smoothstep(16.0, 24.0, abs(ds)));
+  vec3 lampDiff = vec3(0.0);
+  vec3 lampSpec = vec3(0.0);
+  float diffGain = uLampParams.x * mix(mix(5.2, 4.2, uRoad.z), 1.35, paint);
+  vec3 V = geometryViewDir;
+  float viewDist = length(vViewPosition);
+${denseLamps ? `
+  float overlapEnv = vLampOverlap * tunnelFade;
+  if (overlapEnv > 0.001) {
+    // Baked smooth 4-station Gaussian overlap field eliminates midpoint dark seams on dense urban circuits.
+    float laneDist = max(0.0, uRoad.x - 3.2 - lateral);
+    float acrossLeft = lateral + (uRoad.x - 3.2);
+    float transverse = exp(-pow2(laneDist / 7.8)) + exp(-pow2(acrossLeft / 7.8));
+    float smoothAtten = 0.42 * min(1.35, transverse);
+    lampDiff += uLampColor * (overlapEnv * smoothAtten) * material.diffuseColor * diffGain;
+${satinAsphalt ? `
+    float grazing = pow2(1.0 - saturate(dot(V, normal)));
+    float satinDist = smoothstep(8.0, 32.0, viewDist) * (1.0 - smoothstep(110.0, 220.0, viewDist));
+    lampSpec += uLampColor * (overlapEnv * satinDist * grazing * 0.095 * (1.0 - paint * 0.82));` : ''}
+  }` : ''}
   if (mask > 0.0) {
     vec3 axis = normalize(vLampRight.xyz - vLampLeft.xyz);
-    vec3 V = geometryViewDir;
-    float viewDist = length(vViewPosition);
     PhysicalMaterial film = material;
-    film.roughness = mix(0.46, 0.56, smoothstep(14.0, 85.0, viewDist));
-    // Anchor the primary illumination to a stationary IES diffuse pool directly beneath each lamp
-    // and bound diffuse & specular delta-Y via PhotometrySpec so highlights never slide or overpower.
-    float diffGain = uLampParams.x * mix(mix(5.2, 4.2, uRoad.z), 1.35, paint);
-    float sheen = uLampParams.y * 0.32 * smoothstep(6.0, 18.0, viewDist) * (1.0 - paint * 0.82);
-    vec3 lampDiff = vec3(0.0);
-    vec3 lampSpec = vec3(0.0);
+    film.roughness = mix(${satinAsphalt ? '0.42, 0.52' : '0.46, 0.56'}, smoothstep(14.0, 85.0, viewDist));
+    float sheen = uLampParams.y * ${denseLamps ? '0.24' : '0.32'} * smoothstep(6.0, 18.0, viewDist) * (1.0 - paint * 0.82);
     for (int head = 0; head < 2; ++head) {
       vec3 delta = head == 0 ? vLampLeft.xyz : vLampRight.xyz;
       float dist2 = max(dot(delta, delta), 16.0);
@@ -190,12 +204,11 @@ uniform vec2 uLampSpecLimit;
       float radius2 = pow2(lateralM / 6.8) + pow2(ds / 11.5);
       float heightAtten = min(1.0, 118.0 / dist2);
       vec3 incident = uLampColor * (mask * heightAtten * saturate(dot(normal, L)));
-      lampDiff += incident * material.diffuseColor * diffGain * exp(-1.15 * radius2);
-      lampSpec += incident * BRDF_GGX(L, V, normal, film) * sheen * exp(-0.85 * radius2);
+${denseLamps ? '' : '      lampDiff += incident * material.diffuseColor * diffGain * exp(-1.15 * radius2);\n'}      lampSpec += incident * BRDF_GGX(L, V, normal, film) * sheen * exp(-0.85 * radius2);
     }
-    reflectedLight.directDiffuse += limitLuminance(lampDiff, uLampDiffLimit.x, uLampDiffLimit.y);
-    reflectedLight.directSpecular += limitLuminance(lampSpec, uLampSpecLimit.x, uLampSpecLimit.y);
   }
+  reflectedLight.directDiffuse += limitLuminance(lampDiff, uLampDiffLimit.x, uLampDiffLimit.y);
+  reflectedLight.directSpecular += limitLuminance(lampSpec, uLampSpecLimit.x, uLampSpecLimit.y);
 }`);
 }
 
@@ -230,7 +243,7 @@ uniform float uTunnelAmberGain;
 }
 
 export function createRoadSurfaceMaterial(
-  cfg: TrackConfig, entry = false, lamps?: StreetLightStyle
+  cfg: TrackConfig, entry = false, lamps?: StreetLightStyle, denseLamps = false
 ): THREE.MeshStandardMaterial {
   const photometry = resolveTrackPhotometry(cfg.theme);
   const activeLamps = lamps?.enabled && !photometry.isDaytime ? lamps : undefined;
@@ -238,14 +251,15 @@ export function createRoadSurfaceMaterial(
   const mountain = ['nujiang', 'mountain', 'akina', 'canyon', 'sakura'].includes(cfg.theme);
   const touge = cfg.theme === 'akina' || cfg.theme === 'mountain';
   const wet = cfg.theme === 'manx';
+  const satin = cfg.id === 'neo-tokyo' && !entry;
   const material = scannedSurface(mountain ? 'asphalt-mountain' : 'asphalt-track', entry);
   // Match the two scans' different reflectances in linear space. Leave envMap
   // unset so r170 uses the scene's PMREM and environmentIntensity.
   if (mountain) material.color.setRGB(0.22, 0.24, 0.28);
   else if (photometry.isDaytime) material.color.setRGB(0.46, 0.49, 0.54);
   else material.color.setRGB(0.54, 0.58, 0.65);
-  material.normalScale.setScalar(wet ? 0.64 : 0.52);
-  material.roughness = touge ? 0.62 : wet ? 0.68 : mountain ? 0.84 : 0.69;
+  material.normalScale.setScalar(wet ? 0.64 : satin ? 0.43 : 0.52);
+  material.roughness = touge ? 0.62 : wet ? 0.68 : mountain ? 0.84 : satin ? 0.58 : 0.69;
   material.onBeforeCompile = shader => {
     shader.uniforms.uRoad = { value: new THREE.Vector3(cfg.roadWidth * 0.5, wet || touge ? 1 : 0, mountain ? 1 : 0) };
     shader.fragmentShader = shader.fragmentShader
@@ -270,15 +284,16 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.69, 0.73, 0.77), white * 0.85);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.55, 0.025), yellow * 0.94);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 float grain = texelRoughness.g - 0.8;
-float dryR = roughness + grain * 0.14;
+${satin ? `float satinR = clamp(0.58 + 0.10 * grain, 0.54, 0.64);
+roughnessFactor = mix(satinR, 0.72, paint);` : `float dryR = roughness + grain * 0.14;
 float wetR = uRoad.z > 0.5 ? clamp(roughness + grain * 0.1, 0.58, 0.65)
                           : clamp(roughness + grain * 0.12, 0.62, 0.74);
 roughnessFactor = mix(mix(dryR, clamp(dryR, 0.76, 0.88), uRoad.z), wetR, uRoad.y);
-roughnessFactor = mix(roughnessFactor, 0.72, paint);`);
-    if (activeLamps) addRoadLamps(shader, activeLamps, photometry, hasTunnel);
+roughnessFactor = mix(roughnessFactor, 0.72, paint);`}`);
+    if (activeLamps) addRoadLamps(shader, activeLamps, photometry, hasTunnel, denseLamps, satin);
     if (hasTunnel) addTunnelLights(shader, cfg.theme);
   };
   material.customProgramCacheKey = () =>
-    'metric_road_v6' + (activeLamps ? '_lamps' : '') + (hasTunnel ? '_tunnel' : '');
+    'metric_road_v7' + (activeLamps ? '_lamps' : '') + (denseLamps ? '_dense' : '') + (satin ? '_satin' : '') + (hasTunnel ? '_tunnel' : '');
   return material;
 }

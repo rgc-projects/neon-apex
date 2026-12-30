@@ -138,22 +138,66 @@ export class ShowroomStage {
 
     const isBay = variant === 'bay';
     const isDark = variant === 'dark';
+    const isLight = variant === 'light';
 
-    // 1. Honed Architectural Studio Floor (low visual noise, smooth specular falloff)
-    const floorGeo = new THREE.CircleGeometry(42, 48);
-    floorGeo.rotateX(-Math.PI / 2);
-    const floorMat = new THREE.MeshStandardMaterial({
-      color: isBay ? 0x1e2636 : isDark ? 0x0b101d : 0xd0dae6,
-      metalness: isBay ? 0.34 : isDark ? 0.52 : 0.08,
-      roughness: isBay ? 0.38 : isDark ? 0.28 : 0.66,
-    });
-    const floor = new THREE.Mesh(floorGeo, floorMat);
-    floor.receiveShadow = true;
-    floor.position.y = 0.015;
-    g.add(floor);
-    this.disposables.push(floorGeo, floorMat);
+    if (isLight) {
+      // 1. Seamless automotive white-studio curved cyclorama (replaces flat floor + harsh grid)
+      // Profile reversed from top wall -> cove -> center so LatheGeometry normals face cleanly inward/upward.
+      const profilePts: THREE.Vector2[] = [
+        new THREE.Vector2(14.0, 12.015),
+        new THREE.Vector2(14.0, 7.215),
+      ];
+      const coveSegs = 12;
+      for (let i = coveSegs; i >= 0; i--) {
+        const theta = (i / coveSegs) * (Math.PI * 0.5);
+        profilePts.push(new THREE.Vector2(10.0 + 4.0 * Math.sin(theta), 0.015 + 4.0 * (1.0 - Math.cos(theta))));
+      }
+      profilePts.push(new THREE.Vector2(5.0, 0.015), new THREE.Vector2(0.0, 0.015));
 
-    // 2. Clean Floor Ring Accents (Bay & Dark get subtle recessed gallery rings; Dark/Light keep optional metric feel)
+      const cycGeo = new THREE.LatheGeometry(profilePts, 64);
+      const posAttr = cycGeo.getAttribute('position');
+      const vColors = new Float32Array(posAttr.count * 3);
+      const floorCol = new THREE.Color(0xc2ccd8);
+      const wallCol = new THREE.Color(0xe6edf4);
+      const tmpCol = new THREE.Color();
+      for (let i = 0; i < posAttr.count; i++) {
+        const y = posAttr.getY(i);
+        const blend = THREE.MathUtils.smoothstep(y, 0.05, 5.8);
+        tmpCol.copy(floorCol).lerp(wallCol, blend);
+        vColors[i * 3] = tmpCol.r;
+        vColors[i * 3 + 1] = tmpCol.g;
+        vColors[i * 3 + 2] = tmpCol.b;
+      }
+      cycGeo.setAttribute('color', new THREE.BufferAttribute(vColors, 3));
+      const cycMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.78,
+        metalness: 0.0,
+        side: THREE.FrontSide,
+      });
+      const cyclorama = new THREE.Mesh(cycGeo, cycMat);
+      cyclorama.name = 'showroom_cyclorama';
+      cyclorama.receiveShadow = true;
+      g.add(cyclorama);
+      this.disposables.push(cycGeo, cycMat);
+    } else {
+      // 1. Honed Architectural Studio Floor (low visual noise, smooth specular falloff)
+      const floorGeo = new THREE.CircleGeometry(42, 48);
+      floorGeo.rotateX(-Math.PI / 2);
+      const floorMat = new THREE.MeshStandardMaterial({
+        color: isBay ? 0x1e2636 : 0x0b101d,
+        metalness: isBay ? 0.34 : 0.52,
+        roughness: isBay ? 0.38 : 0.28,
+      });
+      const floor = new THREE.Mesh(floorGeo, floorMat);
+      floor.receiveShadow = true;
+      floor.position.y = 0.015;
+      g.add(floor);
+      this.disposables.push(floorGeo, floorMat);
+    }
+
+    // 2. Clean Floor Ring Accents (Bay gets recessed gallery rings; Dark keeps metric grid; Light uses pure cyclorama)
     if (isBay) {
       const outerRingGeo = new THREE.RingGeometry(5.6, 5.69, 64);
       outerRingGeo.rotateX(-Math.PI / 2);
@@ -233,13 +277,8 @@ export class ShowroomStage {
         ceilRingGeo,
         ceilRingMat
       );
-    } else {
-      const grid = new THREE.GridHelper(
-        36,
-        36,
-        isDark ? 0x0ea5e9 : 0x64748b,
-        isDark ? 0x1e293b : 0x94a3b8
-      );
+    } else if (isDark) {
+      const grid = new THREE.GridHelper(36, 36, 0x0ea5e9, 0x1e293b);
       grid.position.y = 0.025;
       g.add(grid);
       this.disposables.push(

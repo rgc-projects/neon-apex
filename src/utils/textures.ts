@@ -817,17 +817,17 @@ export function createAutomotiveStudioEnvMap(
   rearPanel.rotation.y = Math.PI;
   envScene.add(frontPanel, rearPanel);
 
-  // Subtle dark negative-fill flags on Light studio so white/silver body lines stay sharply sculpted
+  // Negative-fill flags on Light studio preserve deep saturated ruby/metallic clearcoat contrast
   let negFlagGeo: THREE.PlaneGeometry | null = null;
   let negFlagMat: THREE.MeshBasicMaterial | null = null;
   if (isLight) {
-    negFlagGeo = new THREE.PlaneGeometry(18, 3.2);
-    negFlagMat = new THREE.MeshBasicMaterial({ color: 0x334155, side: THREE.DoubleSide });
+    negFlagGeo = new THREE.PlaneGeometry(22, 4.8);
+    negFlagMat = new THREE.MeshBasicMaterial({ color: 0x222d3d, side: THREE.DoubleSide });
     const flagL = new THREE.Mesh(negFlagGeo, negFlagMat);
-    flagL.position.set(-14, 8.6, 0);
+    flagL.position.set(-13.5, 7.6, 0);
     flagL.rotation.y = Math.PI / 2;
     const flagR = new THREE.Mesh(negFlagGeo, negFlagMat);
-    flagR.position.set(14, 8.6, 0);
+    flagR.position.set(13.5, 7.6, 0);
     flagR.rotation.y = -Math.PI / 2;
     envScene.add(flagL, flagR);
   }
