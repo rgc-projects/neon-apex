@@ -49,7 +49,7 @@ export interface StreetLightLayout {
 
 export const TUNNEL_LENS_OFFSET = TUNNEL_RAIL_OFFSET;
 
-const DENSE_URBAN_IDS = new Set(['neo-tokyo', 'monaco-harbor', 'hyperion-bay']);
+const DENSE_URBAN_IDS = new Set(['neo-tokyo', 'monaco-harbor', 'hyperion-bay', 'sub-zero']);
 
 export function isDenseUrbanStreetLightTrack(cfg: TrackConfig, entryMobile = false): boolean {
   return !entryMobile && DENSE_URBAN_IDS.has(cfg.id);

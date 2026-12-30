@@ -303,7 +303,7 @@ const facade = `
           #ifdef TOKYO
             vec3 detailed = atlasRgb * mix(vec3(1.0), tint * 1.22, 0.38) * (1.12 + 0.35 * row);
           #else
-            vec3 detailed = atlasRgb * mix(vec3(1.0), tint * 1.18, 0.28) * (1.05 + 0.35 * row);
+            vec3 detailed = atlasRgb * mix(vec3(1.0), tint * 1.20, 0.34) * (1.11 + 0.35 * row);
           #endif
           // Smooth 8px -> 16px transition prevents high-speed distance sparkle
           roomColor = mix(roomColor, detailed, smoothstep(8.0, 16.0, pixels));
@@ -363,8 +363,11 @@ const facade = `
       vec3 interiorGlow = glow * wall * (0.84 + 0.35 * lobby) * (1.0 - 0.87 * fresnel);
     #elif defined(GOLDEN_DUSK)
       vec3 interiorGlow = glow * wall * (0.96 + 0.40 * lobby) * (1.0 - 0.82 * fresnel);
-    #else
+    #elif defined(TIMBER)
       vec3 interiorGlow = glow * wall * (0.62 + 0.45 * lobby) * (1.0 - 0.87 * fresnel);
+    #else
+      // Align all night-city skylines (sub-zero, coaster, monaco-harbor) upward to Neo-Tokyo gem-window clarity
+      vec3 interiorGlow = glow * wall * (0.82 + 0.36 * lobby) * (1.0 - 0.87 * fresnel);
     #endif
     totalEmissiveRadiance += limitLuminance(interiorGlow, uInteriorLimit.x, uInteriorLimit.y);
     #ifdef GOLDEN_DUSK

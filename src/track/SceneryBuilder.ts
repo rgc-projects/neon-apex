@@ -765,14 +765,21 @@ export function* buildIsleOfManWorld(
   applyAerialPerspective(whitewashMat, manxAerial, undefined, 'manx_arch');
   applyAerialPerspective(slateRoofMat, manxAerial, undefined, 'manx_arch');
   applyAerialPerspective(stoneWallMat, manxAerial, undefined, 'manx_trim');
-  const warmWindowMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(0xffdfa0).multiplyScalar(1.35),
-    toneMapped: false,
+  // Realistic sunlit architectural glass & painted racing-gold trim (no glowing lightbulb windows in daylight)
+  const warmWindowMat = new THREE.MeshStandardMaterial({
+    color: 0x2a3545,
+    emissive: 0x3a2e1a,
+    emissiveIntensity: 0.22,
+    roughness: 0.18,
+    metalness: 0.42,
   });
-  const racingGoldMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(0xfacc15).multiplyScalar(1.35),
-    toneMapped: false,
+  const racingGoldMat = new THREE.MeshStandardMaterial({
+    color: 0xd9a116,
+    roughness: 0.38,
+    metalness: 0.35,
   });
+  applyAerialPerspective(warmWindowMat, manxAerial, undefined, 'manx_arch');
+  applyAerialPerspective(racingGoldMat, manxAerial, undefined, 'manx_arch');
   disposables.push(
     trimTex, trimNorm, trimWallMat,
     whitewashMat, slateRoofMat, manxCrimsonMat, darkIronMat, stoneWallMat, warmWindowMat, racingGoldMat

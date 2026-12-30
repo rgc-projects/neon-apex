@@ -371,7 +371,7 @@ export function createRoadSurfaceMaterial(
   const touge = cfg.theme === 'akina' || cfg.theme === 'mountain';
   const wet = cfg.theme === 'manx';
   const dusk = photometry.regime === 'GOLDEN_DUSK';
-  const neoTokyo = cfg.id === 'neo-tokyo' && !entry;
+  const urbanSatin = (cfg.theme === 'city' || cfg.theme === 'tunnel') && !entry;
   const material = scannedSurface(mountain ? 'asphalt-mountain' : 'asphalt-track', entry);
 
   // Calibrated base tint + measured decoded scan median Y + proportional charcoal target
@@ -392,7 +392,7 @@ export function createRoadSurfaceMaterial(
     targetRoadY = 0.0235;
   }
 
-  material.normalScale.setScalar(wet ? 0.64 : dusk ? 0.45 : neoTokyo ? 0.50 : 0.56);
+  material.normalScale.setScalar(wet ? 0.64 : dusk ? 0.45 : urbanSatin ? 0.50 : 0.56);
   material.roughness = touge ? 0.64 : wet ? 0.70 : mountain ? 0.86 : dusk ? 0.76 : 0.71;
   material.onBeforeCompile = shader => {
     shader.uniforms.uRoad = { value: new THREE.Vector3(cfg.roadWidth * 0.5, wet || touge ? 1 : 0, mountain ? 1 : 0) };
@@ -434,7 +434,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.69, 0.73, 0.77), white * 0.85);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.55, 0.025), yellow * 0.94);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 float grain = texelRoughness.g - 0.8;
-${neoTokyo ? `float satinR = clamp(0.69 + 0.08 * grain, 0.65, 0.75);
+${urbanSatin ? `float satinR = clamp(0.69 + 0.08 * grain, 0.65, 0.75);
 roughnessFactor = mix(satinR, 0.72, paint);` : `float dryR = roughness + grain * 0.14;
 float wetR = uRoad.z > 0.5 ? clamp(roughness + grain * 0.1, 0.58, 0.65)
                           : clamp(roughness + grain * 0.12, 0.62, 0.74);
@@ -443,6 +443,6 @@ roughnessFactor = mix(roughnessFactor, 0.72, paint);`}`);
     installOrderedRoadLighting(shader, cfg, photometry, activeLamps, denseLamps, hasTunnel, !entry);
   };
   material.customProgramCacheKey = () =>
-    'metric_road_v10_' + photometry.regime + (activeLamps ? '_lamps' : '') + (denseLamps ? '_dense' : '') + (neoTokyo ? '_neo' : '') + (hasTunnel ? '_tunnel' : '') + (!entry ? '_hl' : '');
+    'metric_road_v10_' + photometry.regime + (activeLamps ? '_lamps' : '') + (denseLamps ? '_dense' : '') + (urbanSatin ? '_neo' : '') + (hasTunnel ? '_tunnel' : '') + (!entry ? '_hl' : '');
   return material;
 }

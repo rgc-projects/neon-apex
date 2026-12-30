@@ -667,9 +667,9 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     map: rampTex,
     emissive: 0xffffff,
     emissiveMap: rampTex,
-    emissiveIntensity: 0.35,
-    roughness: 0.42,
-    metalness: 0.45,
+    emissiveIntensity: isDaytimeTrack(cfg.theme) ? 0.08 : 0.28,
+    roughness: 0.48,
+    metalness: 0.42,
     side: THREE.DoubleSide,
   });
   const rampSideMat = new THREE.MeshStandardMaterial({
@@ -1361,8 +1361,8 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
         map: signTex,
         emissive: 0xffffff,
         emissiveMap: signTex,
-        emissiveIntensity: isDaytimeTrack(cfg.theme) ? 0.32 : 0.58,
-        roughness: 0.44,
+        emissiveIntensity: isDaytimeTrack(cfg.theme) ? 0.12 : 0.40,
+        roughness: 0.52,
       });
       signMatCache.set(key, signMat);
       disposables.push(signTex, signMat);

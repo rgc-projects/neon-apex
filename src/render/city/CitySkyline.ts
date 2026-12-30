@@ -49,7 +49,7 @@ const profiles: Record<CityProfile, Profile> = {
     styles: [Residential, Hotel, Hotel, Residential], occupancy: 0.39,
   },
   'sub-zero-industrial': {
-    glass: 0x243449, warm: 0xffac55, cool: 0x97e3ff, accent: 0xff7026,
+    glass: 0x152132, warm: 0xffac55, cool: 0x97e3ff, accent: 0xff7026,
     styles: [Office, Twins, Office, Financial], occupancy: 0.25,
   },
   'aurora-village': {
@@ -57,7 +57,7 @@ const profiles: Record<CityProfile, Profile> = {
     styles: [Residential, Hotel, Residential], occupancy: 0.76,
   },
   'coaster-harbor': {
-    glass: 0x514c70, warm: 0xffaf82, cool: 0x98baff, accent: 0x12ebff,
+    glass: 0x383454, warm: 0xffaf82, cool: 0x98baff, accent: 0x12ebff,
     styles: [Twins, Residential, Hotel, Financial], occupancy: 0.40,
   },
 };
