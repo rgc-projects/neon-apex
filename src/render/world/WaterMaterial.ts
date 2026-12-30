@@ -5,6 +5,7 @@ import type { TrackTheme } from '../../types';
 import { resolveTrackPhotometry } from '../lighting/PhotometryResolver';
 import { PHOTOMETRY_GLSL } from '../lighting/PhotometryShader';
 import { getTrackLighting, urbanSkyGrade } from '../lighting/WorldLighting';
+import { URBAN_ATMOSPHERE_FUNCTIONS_GLSL } from './UrbanAtmosphere';
 
 const palette: Partial<Record<TrackTheme, [number, number]>> = {
   dune: [0x095f6e, 0x45cdd6],
@@ -90,6 +91,7 @@ export class WaterMaterial extends THREE.ShaderMaterial {
           ${nightSky}
         #elif defined(MARINA)
           ${urbanSkyGrade}
+          ${URBAN_ATMOSPHERE_FUNCTIONS_GLSL}
         #endif
         uniform sampler2D waves, skyMap;
         uniform mat3 skyTransform;
@@ -131,13 +133,18 @@ export class WaterMaterial extends THREE.ShaderMaterial {
               mist = urbanSky(mist, skyUv.y) * vec3(0.55, 0.58, 0.64);
               reflectedSky = polarSky(reflectedSky, R, reflectedUv.y, sunDir, time);
             #elif defined(MARINA)
-              mist = urbanSky(mist, skyUv.y);
-              reflectedSky = urbanSky(reflectedSky, reflectedUv.y);
+              vec3 horizonDir = normalize(vec3(-V.x, max(0.0, V.y), -V.z));
+              mist = urbanSkyWithAtmosphere(mist, horizonDir, 0.5);
+              reflectedSky = urbanSkyWithAtmosphere(reflectedSky, normalize(R), reflectedUv.y);
             #endif
             reflectedSky = limitLuminance(reflectedSky, reflLimit.x, reflLimit.y);
             water = mix(water, reflectedSky, 0.13 + 0.56 * fresnel);
           #endif
-          float haze = max(smoothstep(340.0, 1650.0, dist), 1.0 - smoothstep(0.0, 0.045, V.y));
+          #ifdef MARINA
+            float haze = max(smoothstep(260.0, 1350.0, dist), 1.0 - smoothstep(0.0, 0.068, V.y));
+          #else
+            float haze = max(smoothstep(340.0, 1650.0, dist), 1.0 - smoothstep(0.0, 0.045, V.y));
+          #endif
           #ifdef MARINA
             // Broken, vertical glints from warm quay lights over the two moving wave bands.
             float bearing = atan(R.z, -R.x);

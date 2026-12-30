@@ -5,8 +5,13 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ---
 
-## [Unreleased — v2.5.8 Staging] — 2026-12-29
+## [Unreleased — v2.5.8 Staging] — 2026-12-30
 
+- **v3.0 统一光度光影架构、CIE 88 高速防频闪隧道与 3A 写实夜城全面升级（M1 → M3 全量交付 · `src/render/lighting/Photometry*.ts`, `TunnelLighting.ts`, `src/render/city/InteriorAtlas.ts`, `CityTowerGeometry.ts`, `BayshoreTower.ts`, `CommercialFrontage.ts`, `CityStreetLayout.ts`, `CityTrafficTrails.ts`, `WaterfrontBuilder.ts`, `src/render/world/UrbanAtmosphere.ts`, `scripts/bake_city_atlas.mjs`, `scripts/benchmark_temporal.mjs`）**：
+  - **M1 — 统一光度学契约与全图 11 段隧道高速防频闪重构**：建立 `PhotometrySpec / PhotometryResolver / PhotometryShader` 单一真相源，统一管辖晴昼/黄金黄昏/星空月夜/都市夜景四时段亮度、路灯镜面/漫反射比（`≤ 40%`）、室内/街面/水面保色柔肩限幅、泛光（threshold/knee/strength/radius）及改装室棚拍配置；将全 7 条赛道 11 段隧道（含都市隧道与山道/峡谷/环岛混凝土隧道）全部迁移至连续嵌入式双轨 LED 导轨与纯横向连续路面照明，移除 12m/10.4m 离散灯箱、叠加光晕卡片及纵向 24m 暗环贴图，并落地 CIE 88 对数亮度五次平滑洞口过渡与白天车头灯平滑渐亮（0–500 km/h 全速段 2.5–15 Hz 解析调制 `≤ 3%`，`sub-zero` 实机高速采集拱顶波动仅 `1.0246:1 / 1.22%`）；
+  - **M2 — 16 套 5 面真实室内房间图集、6 类非方盒轮廓与东京湾地标铁塔**：离线烘焙 `2048²` 16 套真实室内房间图集（`interior-atlas.webp`，103 KB，单次双线性采样防偏导抖动）与原创商业灯牌图集（`commercial-atlas.webp`，61 KB），升级 `CurtainWallMaterial` 为同套间连贯 5 面 3D 室内视差（含办公区/会议室图表/书房/公寓/餐厅/大堂等）；扩展 6 类建筑轮廓（退台/切角八角/20 边圆柱/斜冠/斜交网格外骨架/双子塔），在 `(720, 576)` 落成 260m 东京湾发光钢结构网格地标铁塔（2 DC），并以 1 DC 落地克制沿街商铺/竖牌/广告屏；
+  - **M3 — 活着的底层车流、滨海护岸港吊与天水统一光污染夜空**：抽出共享街网与岸线拓扑 `CityStreetLayout`，落地 **1 DC / 0 CPU** GPU 顶点动画底层双灯车流（`CityTrafficTrails`）、连续混凝土防波堤/护栏/码头灯及 3 座东京湾工业港口龙门吊（`WaterfrontBuilder`），并通过 `UrbanAtmosphere` 将都市光污染暖雾与远海反射/地平线雾收敛至 `< 1.25:1`；上线 `scripts/benchmark_temporal.mjs` 自动化高速防频闪 QA；
+  - **零回归门禁全绿**：`neo-tokyo` 1600×900 Ultra 总 DrawCall 控制在 `320`（预算 `≤ 324`）、三角面 `1.33M`（预算 `≤ 1.36M`）、`0` 卡顿、`cars.ts / CarPhysics.ts` 零 diff、三端剥离门禁（`38.75 MiB / 512 MB`）与 Chrome 70 WebView 兼容审计 0 问题。
 - **第二批 & 第三批全图现代 PBR 夜景/黄昏/都市/隧道/极光写实升级（全 14 赛道收官 · `src/render/lighting/StreetLightLayout.ts`, `StreetLightHaloMaterial.ts`, `SunShadowController.ts`, `src/render/city/`, `src/track/Twilight*.ts`, `BayLandmarks.ts`, `UrbanScenery.ts`, `UrbanTunnel.ts`, `SpectacleScenery.ts`, `src/render/world/NightSky.ts`, `src/vfx/ShowroomStage.ts`）**：
   - **引擎盖阴影自交条纹修复与棚拍高密阴影视锥**：`SunShadowController` 按 `PCFSoftShadowMap` 9-tap 双线性滤波核（`2.12` 纹素对角）将 `normalBias` 改为动态纹素标定 `2.25 × texelSize`（替代硬编码 `0.038`），并为大厅展台收紧至 `30m` 视锥、改装室 `ShowroomStage` 收紧至 `11m` 棚拍视锥（阴影密度提升 6×），根除 `KATANA-RS` 与 `APEX-V12` 引擎盖平行条纹并大幅提升车底投影锐度；
   - **零新增实时光源的统一路灯路面照明与大气光晕**：抽出 `StreetLightLayout.ts` 统一对齐实体灯头与路面顶点属性（零漂移、避让隧道与过山车倒环、白天零发亮），在 `RoadSurfaceMaterial.ts` 注入 IES 椭圆暖黄钠灯/冷白 LED 路面光斑与随视角拉长的微湿沥青 GGX 高光带，替换扁平圆盘光晕为面向相机的三层大气光晕（`StreetLightHaloMaterial.ts`），并补齐护栏/路缘受光反光（`0` 新增 DrawCall、GPU 仅增 `0.05ms`）；

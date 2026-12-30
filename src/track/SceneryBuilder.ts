@@ -15,7 +15,8 @@ import { createManxSurfaceSampler, createManxTerrainModel, createPlaneSampler, f
 import * as THREE from 'three';
 import { getHardwareCapabilities, isMobileDevice, QualityPreset, settingsManager } from '../settings/SettingsManager';
 import { createWaveNormal, WaterMaterial } from '../render/world/WaterMaterial';
-import { getTrackLighting, isDaytimeTrack, urbanSkyGrade } from '../render/lighting/WorldLighting';
+import { getTrackLighting, isDaytimeTrack } from '../render/lighting/WorldLighting';
+import { URBAN_ATMOSPHERE_GLSL } from '../render/world/UrbanAtmosphere';
 import { applyAerialPerspective, AerialPerspectiveConfig } from '../render/world/AerialPerspective';
 import { loadWorldTexture, remapGeometryUvBand } from '../render/world/WorldMaterialLibrary';
 import { SceneryLOD } from '../render/world/SceneryLOD';
@@ -109,10 +110,16 @@ export function* buildScenerySteps(spline: TrackSpline, msaa = false, preset = s
   });
   if (cfg.theme === 'city' || cfg.theme === 'tunnel') {
     skyMat.onBeforeCompile = shader => {
-      shader.fragmentShader = urbanSkyGrade + shader.fragmentShader.replace('#include <map_fragment>',
-        '#include <map_fragment>\ndiffuseColor.rgb = urbanSky(diffuseColor.rgb, vMapUv.y);');
+      shader.vertexShader = 'varying vec3 vUrbanSkyDir;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>', '#include <begin_vertex>\nvUrbanSkyDir = position;'
+      );
+      shader.fragmentShader = URBAN_ATMOSPHERE_GLSL + '\nvarying vec3 vUrbanSkyDir;\n' +
+        shader.fragmentShader.replace(
+          '#include <map_fragment>',
+          '#include <map_fragment>\ndiffuseColor.rgb = urbanSkyWithAtmosphere(diffuseColor.rgb, normalize(vUrbanSkyDir), vMapUv.y);'
+        );
     };
-    skyMat.customProgramCacheKey = () => 'urban_sky';
+    skyMat.customProgramCacheKey = () => 'urban_sky_v2';
   }
   const skyClock = cfg.theme === 'fjord' || cfg.theme === 'coaster' ? installNightSky(skyMat, cfg.theme) : null;
   // The procedural sky stays visible until either the panorama or legacy horizon decodes.
@@ -234,7 +241,7 @@ export function* buildScenerySteps(spline: TrackSpline, msaa = false, preset = s
   const animatedUpdaters: ((dt: number, elapsed: number) => void)[] = [];
 
   if (cfg.theme === 'city' || cfg.theme === 'tunnel') {
-    buildUrbanScenery(spline, group, disposables, getHardwareCapabilities().entryMobile);
+    buildUrbanScenery(spline, group, disposables, getHardwareCapabilities().entryMobile, animatedUpdaters);
   } else if (cfg.theme === 'bridge') {
     yield* buildRealisticSuspensionBridge(spline, group, disposables, rand, groundPlane.position.y,
       sceneryLod, kits, fullTerrain(preset), groundGeo);

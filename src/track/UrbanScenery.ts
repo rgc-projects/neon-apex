@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { buildBayshoreTower } from '../render/city/BayshoreTower';
 import { buildCitySkyline, type CitySite } from '../render/city/CitySkyline';
+import { extractTrafficLanes, extractWaterfrontEdges, type ParcelCell } from '../render/city/CityStreetLayout';
+import { buildCityTrafficTrails } from '../render/city/CityTrafficTrails';
 import { buildCommercialFrontage } from '../render/city/CommercialFrontage';
 import { CityGroundMaterial } from '../render/city/CityGroundMaterial';
+import { buildWaterfront } from '../render/city/WaterfrontBuilder';
 import { getTrackLighting } from '../render/lighting/WorldLighting';
 import { createSeededRandom } from '../utils/math';
 import type { TrackSpline } from './TrackSpline';
@@ -91,8 +94,13 @@ function tokyoSite(spline: TrackSpline, blocksView: ReturnType<typeof tokyoSight
   return { priority, distance, site: { x, z, y: 0, width, depth, height, yaw, financial: canyon || !!landmark } };
 }
 
-export function buildUrbanScenery(spline: TrackSpline, group: THREE.Group,
-  resources: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[], entryMobile: boolean) {
+export function buildUrbanScenery(
+  spline: TrackSpline,
+  group: THREE.Group,
+  resources: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[],
+  entryMobile: boolean,
+  animatedUpdaters?: ((dt: number, elapsed: number) => void)[]
+) {
   const cfg = spline.config;
   const marina = cfg.id === 'monaco-harbor';
   const industrial = cfg.id === 'sub-zero';
@@ -119,6 +127,7 @@ export function buildUrbanScenery(spline: TrackSpline, group: THREE.Group,
     geometry.clearGroups();
   }
   const decks: THREE.Matrix4[] = [];
+  const parcels: ParcelCell[] = [];
   const sites: CitySite[] = [];
   const candidates: NonNullable<ReturnType<typeof tokyoSite>>[] = [];
   const blocksView = tokyo && tokyoSightlines(spline);
@@ -141,9 +150,11 @@ export function buildUrbanScenery(spline: TrackSpline, group: THREE.Group,
       const rand = createSeededRandom(Math.imul(i + 127, 73856093) ^ Math.imul(j + 83, 19349663));
       const terraces = marina ? Math.min(6, Math.floor(Math.max(0, -x - 10, -z - 630) / block)) : 0;
       const thickness = marina ? 3 + terraces * 12 : 1;
+      const deckTopY = (marina ? floor : floor - 1) + thickness;
       const deck = new THREE.Matrix4().makeScale(block, thickness, block)
         .setPosition(x, (marina ? floor : floor - 1) + thickness / 2, z);
       decks.push(deck);
+      parcels.push({ i, j, x, z, topY: deckTopY });
       let site: CitySite;
       if (blocksView) {
         const candidate = tokyoSite(spline, blocksView, x, z, rand);
@@ -205,6 +216,34 @@ export function buildUrbanScenery(spline: TrackSpline, group: THREE.Group,
   if (tokyo || marina) {
     buildCommercialFrontage(
       { spline, sites, aerial, theme: cfg.theme, entryMobile, name: 'urban' },
+      group,
+      resources
+    );
+  }
+
+  // M3: Single-draw-call GPU vertex-animated distant city street traffic (0 per-vehicle CPU work)
+  const trafficLanes = extractTrafficLanes(parcels, bayshoreSite ? [...sites, bayshoreSite] : sites, block);
+  const traffic = buildCityTrafficTrails(
+    { lanes: trafficLanes, aerial, theme: cfg.theme, entryMobile, name: 'urban' },
+    group,
+    resources
+  );
+  if (traffic && animatedUpdaters) {
+    animatedUpdaters.push((_dt, elapsed) => traffic.update(elapsed));
+  }
+
+  // M3: Continuous concrete seawalls, promenade lamps & Tokyo Bayshore industrial port gantry cranes
+  if (tokyo || marina) {
+    const waterY = floor - (tokyo ? 1 : 0);
+    const isWaterCell = (wx: number, wz: number, wi: number, wj: number): boolean => {
+      if (tokyo) return wx >= 648 && Math.abs(wz) <= 360;
+      return (wx > 730 && wi < 18 && wj !== -6 && wj !== 0) ||
+        (wz > 105 && wx > 295 && wx < 900) ||
+        (wz > -245 && wz < 90 && wx > 220 && wx < 580);
+    };
+    const wfEdges = extractWaterfrontEdges(parcels, block, isWaterCell);
+    buildWaterfront(
+      { spline, edges: wfEdges, waterY, aerial, industrialCranes: tokyo, name: 'urban' },
       group,
       resources
     );

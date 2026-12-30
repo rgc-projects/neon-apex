@@ -1,7 +1,7 @@
 # NEON APEX — 项目交接手册与阶段工作总结（Project Handoff & Summary）
 
-> **更新日期**：2026-12-29
-> **当前分支与状态**：`main`（`v2.5.8-staging`：现代 3D PBR 外景升级 + 原版立体高架结构保护 + 165Hz 性能深度优化 + 双轨 AAA 性能基准测试系统）
+> **更新日期**：2026-12-30
+> **当前分支与状态**：`main`（`v2.5.8-staging`：v3.0 统一光度光影架构 + CIE 88 高速防频闪隧道 + 3A 写实夜城 M1–M3 全量收官 + 165Hz 性能与双轨 QA 门禁）
 > **当前发布基线版本**：`v2.5.7`（Android `versionCode = 28` / Windows `2.5.7.0`；`v2.5.8-staging` 待正式发版时统一升版本号）。
 
 ---
@@ -19,8 +19,8 @@
 | **多端统一底座** | `@rgc/game-kit v0.1.3`（`rgc.config.ts` 统一管理 `web / taptap / android` 三端构建与裁剪门禁） |
 | **存档与离线合规** | 当前 Android / Windows 发布包为**纯单机离线构建**（`cloud: 'local'`，无 TapSDK / TapADN / OkHttp 联网依赖，无自有域名外链），完整保留本地双槽原子存档 + `NAP2` 离线存档码 + `.neonapex` 文件导出/导入（未来若办理工信部 APP 备案，可从 Git 历史一键恢复 TapSDK 云存档） |
 | **玩法与资产规模** | **14 条原创主题赛道 / 36 条可玩路线**（14 标准 + 10 逆向 + 11 单人分段计时 + 1 驾照考证）、**5 台离线 Draco `.glb` 超跑**、**深度改装车间 2.0（真实 3D 离屏棚拍配件缩略图 + 5 阶机械图标 + 10 款实时配色拉花卡 + 9 款动态材质球 + 每车 6 槽实车 3D 涂装方案与赛前一键换装）**、**专属车行 + 动态改装分级车库 + 18 项成就 + 6 级 Rank/PI + 4 档 PI 匹配 AI**、**20:9 全面屏触屏 HUD 布局与编辑器**、**100% 离线字体与资产** |
-| **三端裁剪与兼容门禁** | `npm run check:strip` 全绿（独立端 `512 MB` 预算，当前 `dist ≈ 38.50 MiB`，含 8 首主题 BGM + 全 14 图 Poly Haven CC0 写实 HDRI/PBR/Draco 外景资产，`0 src/dev` 泄漏）+ `node scripts/check_webview_compat.mjs` `0` 问题（Chrome 70 / ES2018 兼容） |
-| **本轮交接状态** | 已完成**全部 14 张赛道**（Pilot 2 图 + Wave 1 晴昼 3 图 + Wave 2 暗夜山道/黄昏海湾 4 图 + Wave 3 都市/海港/隧道/极光/过山车 5 图）现代 3D PBR 写实外景全面升级，同步落地 3A 三层光影泛光管线（Specular AA + `MipmapBloomPass` + HDRI `16→32` 柔膝钳位）、纹素标定 `normalBias` 与棚拍/展台高密阴影视锥、零点光源 IES 路灯/隧道顶灯路面光斑与湿滑 GGX 高光带、以及可复用 1–3 DrawCall 视差室内窗现代夜城套件（`src/render/city/`）；RTX 4070 Ti 1600×900 Ultra 全图稳锁 **S 级 165.0 FPS（0 卡顿，GPU 3.14–3.50 ms）**，全套单测与多视口实机审图均已验收通过 |
+| **三端裁剪与兼容门禁** | `npm run check:strip` 全绿（独立端 `512 MB` 预算，当前 `dist ≈ 38.75 MiB`，含 8 首主题 BGM + 全 14 图 Poly Haven CC0 写实 HDRI/PBR/Draco 外景 + 2K 16 房间室内图集与商业灯牌图集，`0 src/dev` 泄漏）+ `node scripts/check_webview_compat.mjs` `0` 问题（Chrome 70 / ES2018 兼容） |
+| **本轮交接状态** | 已在全部 14 赛道写实升级之上，完整交付 **NEON APEX v3.0 视觉与光影总方案（M1–M3）**：① `PhotometrySpec / PhotometryResolver / PhotometryShader` 全项目统一光度契约 + 全 7 赛道 11 段隧道连续嵌入式 LED 导轨防频闪重构（`R < 1.15:1`，0–500 km/h 2.5–15 Hz ≤ 3%）；② `2048²` 16 套 5 面真实室内房间图集 + 6 类非方盒高楼轮廓 + 260m 东京湾发光钢结构地标铁塔 + 1 DC 沿街商业招牌；③ 1 DC / 0 CPU GPU 动态底层车流 + 滨海混凝土防波堤/港吊 + `UrbanAtmosphere` 天水同源光污染夜空（远海接缝 `< 1.25:1`）+ `benchmark_temporal.mjs` 动态频闪 QA；`neo-tokyo` 1600×900 Ultra 守住 `320 DC / 1.33M` 三角面 / `0` 卡顿，车辆物理 `0` 改动 |
 
 ---
 
