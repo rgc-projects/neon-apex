@@ -1081,7 +1081,7 @@ for (const profile of ['bay-harbor', 'neo-tokyo', 'monaco-harbor', 'sub-zero-ind
     assert.deepEqual(attribute.array, entry[0].geometry.getAttribute(key).array);
   }
   const occupancy = {
-    'bay-harbor': 0.34, 'neo-tokyo': 0.30, 'monaco-harbor': 0.39,
+    'bay-harbor': 0.38, 'neo-tokyo': 0.30, 'monaco-harbor': 0.39,
     'sub-zero-industrial': 0.25, 'aurora-village': 0.76, 'coaster-harbor': 0.40,
   }[profile];
   const seeds = full[0].geometry.getAttribute('aBldgSeed');

@@ -20,6 +20,8 @@ export interface VehicleLightingUniforms {
   uCarTunnelRailR: { value: THREE.Vector4 };
   uCarRailAxis: { value: THREE.Vector3 };
   uCarTunnelColor: { value: THREE.Vector3 };
+  /** Race-only night/dusk hero-car readability fill (rgb = warm-neutral tint, w = strength; 0 in showroom/daylight). */
+  uCarHeroFill: { value: THREE.Vector4 };
 }
 
 export function createVehicleLightingUniforms(): VehicleLightingUniforms {
@@ -33,6 +35,7 @@ export function createVehicleLightingUniforms(): VehicleLightingUniforms {
     uCarTunnelRailR: { value: new THREE.Vector4(5.5, 8, 0, 1) },
     uCarRailAxis: { value: new THREE.Vector3(0, 0, -1) },
     uCarTunnelColor: { value: new THREE.Vector3(0.76, 0.88, 1.0) },
+    uCarHeroFill: { value: new THREE.Vector4(1.0, 0.96, 0.91, 0) },
   };
 }
 
@@ -60,6 +63,7 @@ uniform vec4 uCarTunnelRailL;
 uniform vec4 uCarTunnelRailR;
 uniform vec3 uCarRailAxis;
 uniform vec3 uCarTunnelColor;
+uniform vec4 uCarHeroFill;
 
 // Karis representative-point closest point on tube segment [center - axis*halfLen, center + axis*halfLen]
 // relative to shaded surface point P (all in view space).
@@ -196,7 +200,37 @@ export function buildVehicleLightingFragmentChunk(isGlass: boolean): string {
     reflectedLight.directSpecular += limitLuminance(vTunnelSpec, ${tunnelSpecKnee}, ${tunnelSpecMax});
   }
 
-  ${isGlass ? '' : `reflectedLight.directDiffuse += limitLuminance(vCarDiffWrap, ${diffKnee}, ${diffMax});`}
+  ${isGlass ? '' : `reflectedLight.directDiffuse += limitLuminance(vCarDiffWrap, ${diffKnee}, ${diffMax});
+  // 3. AAA Racing Hero-Car Night/Dusk Readability Fill (decoupled from dark night HDRI horizon; 0 in showroom/daylight)
+  float heroW = uCarHeroFill.w;
+  if (heroW > 0.002) {
+    vec3 heroTint = uCarHeroFill.rgb;
+    // Camera-anchored upper-rear-right key restores rich pigment & metallic specular on vertical rear bumpers
+    vec3 Lh = normalize(vec3(0.28, 0.68, 0.68));
+    float ndh = saturate(dot(carN, Lh));
+    float wrapH = saturate((dot(carN, Lh) + 0.35) / 1.35);
+    float upWrap = 0.55 + 0.45 * clamp(carN.y * 0.5 + 0.5, 0.0, 1.0);
+    // Warm-neutral diffuse pigment lift + subtle metallic base-coat IBL floor (prevents 0.84-metalness crimson turning dark brown)
+    vec3 heroDiff = material.diffuseColor * heroTint * (0.22 * wrapH + 0.075 * upWrap) * heroW;
+    PhysicalMaterial heroBase = material;
+    heroBase.roughness = clamp(max(material.roughness * 1.45, 0.28), 0.28, 0.68);
+    vec3 heroSpec = heroTint * (
+      BRDF_GGX(Lh, carV, carN, heroBase) * (0.38 * ndh + 0.14 * wrapH)
+      + material.specularColor * (0.095 * upWrap * (0.45 + 0.55 * saturate(dot(carN, carV))))
+    ) * heroW;
+    // Crisp upper-left-rear contour clearcoat rim separates car silhouette cleanly from dark night sky
+    #ifdef USE_CLEARCOAT
+      vec3 Lr = normalize(vec3(-0.56, 0.62, 0.55));
+      PhysicalMaterial heroCoat = material;
+      heroCoat.roughness = max(material.clearcoatRoughness, 0.11);
+      heroCoat.specularColor = vec3(0.045);
+      heroCoat.specularF90 = 1.0;
+      heroSpec += heroTint * BRDF_GGX(Lr, carV, clearcoatNormal, heroCoat)
+        * saturate(dot(clearcoatNormal, Lr)) * material.clearcoat * (0.42 * heroW);
+    #endif
+    reflectedLight.indirectDiffuse += limitLuminance(heroDiff, 0.14, 0.24);
+    reflectedLight.indirectSpecular += limitLuminance(heroSpec, 0.28, 0.48);
+  }`}
 }
 `;
 }
@@ -211,6 +245,8 @@ export class VehicleLightingController {
   private zones: readonly TunnelZoneMetrics[] = [];
   private regime: LightingRegime = resolveLightingRegime('city');
   private railHeight = 8.0;
+  private heroFillStrength = 0;
+  private readonly heroFillTint = new THREE.Color(1.0, 0.96, 0.91);
   private readonly lampColorLin = new THREE.Color(0xcceeff);
   private readonly tunnelColorLin = new THREE.Color(0.76, 0.88, 1.0);
 
@@ -234,6 +270,19 @@ export class VehicleLightingController {
     const urban = spline.config.theme === 'city' || spline.config.theme === 'tunnel';
     if (urban) this.tunnelColorLin.setRGB(0.76, 0.88, 1.0);
     else this.tunnelColorLin.setRGB(0.95, 0.88, 0.78);
+    // Hero-car race-only night/dusk readability fill (0 on daylight tracks & in showroom)
+    if (this.regime === 'DAYLIGHT') {
+      this.heroFillStrength = 0;
+    } else if (this.regime === 'GOLDEN_DUSK') {
+      this.heroFillStrength = 0.46;
+      this.heroFillTint.setRGB(1.0, 0.92, 0.84);
+    } else if (this.regime === 'URBAN_NIGHT_AND_TUNNEL') {
+      this.heroFillStrength = 0.88;
+      this.heroFillTint.setRGB(1.0, 0.96, 0.91);
+    } else {
+      this.heroFillStrength = 0.95;
+      this.heroFillTint.setRGB(1.0, 0.96, 0.92);
+    }
   }
 
   public clearTrack(): void {
@@ -254,6 +303,7 @@ export class VehicleLightingController {
     u.uCarLampR.value.w = 0;
     u.uCarTunnelRailL.value.w = 0;
     u.uCarTunnelRailR.value.w = 1;
+    u.uCarHeroFill.value.w = 0;
   }
 
   /**
@@ -298,6 +348,9 @@ export class VehicleLightingController {
     const tunEnv = evaluateTunnelEnvelopeAtDistance(s, this.zones, this.regime);
     const tunPresence = tunEnv.presence;
     const outdoorVis = 1 - tunPresence * TUNNEL_PHOTOMETRY.outdoorOcclusionByRegime[this.regime];
+    // Apply decoupled hero-car night/dusk readability fill (gently attenuated inside tunnels where LED rails take over)
+    const heroW = this.heroFillStrength * distFade * (1 - 0.35 * tunPresence);
+    u.uCarHeroFill.value.set(this.heroFillTint.r, this.heroFillTint.g, this.heroFillTint.b, heroW);
     if (tunPresence > 0.002) {
       const f = spline.getFrameAtDistance(s);
       const h = this.railHeight;

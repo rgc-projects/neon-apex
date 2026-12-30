@@ -43,6 +43,7 @@ try {
   const stPos = neoSpline.samples[openStation.sample].pos;
   controller.updateCar(u, camera, stPos, stT, true, true);
   assert.ok(u.uCarLampL.value.w > 0.95, `Expected strong streetlight weight directly under station, got ${u.uCarLampL.value.w}`);
+  assert.ok(u.uCarHeroFill.value.w > 0.8, 'Night race tracks must enable decoupled hero-car readability fill');
   worldL.set(u.uCarLampL.value.x, u.uCarLampL.value.y, u.uCarLampL.value.z).applyMatrix4(invView);
   assert.ok(worldL.distanceTo(openStation.left) < 0.01, 'View-space lamp L must match exact physical station.left');
 
@@ -78,6 +79,7 @@ try {
   controller.updateCar(u, camera, tunFrame.pos, tunMidT, true, false);
   assert.equal(u.uCarTunnelRailL.value.w, 0, 'Disabled/showroom state must zero vehicle lighting uniforms');
   assert.equal(u.uCarTunnelRailR.value.w, 1, 'Disabled/showroom state must keep outdoorVis = 1.0');
+  assert.equal(u.uCarHeroFill.value.w, 0, 'Disabled/showroom state must zero hero-car night fill');
 
   // 4. Paint & glass shader injection preserves AA, opacity & distinct program cache keys
   const car = new CarModel(CAR_SPECS[0], undefined, undefined, true);

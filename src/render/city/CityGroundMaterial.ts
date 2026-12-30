@@ -56,11 +56,11 @@ export class CityGroundMaterial extends THREE.MeshStandardMaterial {
               float lane = max(road.x, road.y);
               float stripe = dot(mark, dash) + 0.53 * (curb.x + curb.y);
               float lines = stripe * (1.0 - smoothstep(0.16, 1.2, max(aa.x, aa.y)));
-              groundGlow = vec3(0.43, 0.69, 1.0) * (0.012 + 0.065 * lines)
-                + uStreetLamp * (0.011 + 0.046 * lane + 0.10 * spill + 0.46 * pool) * detail;
+              groundGlow = vec3(0.43, 0.69, 1.0) * (0.010 + 0.055 * lines)
+                + uStreetLamp * (0.008 + 0.030 * lane + 0.070 * spill + 0.28 * pool) * detail;
             #else
-              groundGlow = uStreetLamp * (0.025 + 0.045 * horizon +
-                mix(0.07, 0.65 * pool + 0.38 * spill, detail));
+              groundGlow = uStreetLamp * (0.018 + 0.032 * horizon +
+                mix(0.05, 0.36 * pool + 0.22 * spill, detail));
             #endif
             totalEmissiveRadiance += limitLuminance(groundGlow, uGroundLimit.x, uGroundLimit.y);
           } else {

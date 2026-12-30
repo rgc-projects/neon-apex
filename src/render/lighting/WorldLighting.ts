@@ -66,13 +66,13 @@ const profiles: Record<TrackTheme, TrackLightingProfile> = {
   fjord: {
     sunDir: new THREE.Vector3(0.78502, 0.42, 0.57109).normalize(), sunColor: 0x9edfff, sunIntensity: 1.02,
     skyColor: 0x30537a, groundColor: 0x0c182a, hemiIntensity: 0.40,
-    rimColor: 0x6feada, rimIntensity: 0.57, exposure: 1.0, envIntensity: 0.29,
+    rimColor: 0x6feada, rimIntensity: 0.57, exposure: 1.00, envIntensity: 0.31,
     hdriPath: envPath('touge-night.hdr'), skyPath: envPath('touge-night-sky.webp'),
   },
   coaster: {
     sunDir: new THREE.Vector3(0.78502, 0.42, 0.57109).normalize(), sunColor: 0xa5bfff, sunIntensity: 0.94,
     skyColor: 0x2c376c, groundColor: 0x201330, hemiIntensity: 0.38,
-    rimColor: 0x60cbff, rimIntensity: 0.62, exposure: 0.98, envIntensity: 0.26,
+    rimColor: 0x60cbff, rimIntensity: 0.62, exposure: 1.00, envIntensity: 0.31,
     hdriPath: envPath('touge-night.hdr'), skyPath: envPath('touge-night-sky.webp'),
   },
   akina: {

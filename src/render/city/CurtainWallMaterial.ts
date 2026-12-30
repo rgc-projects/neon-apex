@@ -358,7 +358,7 @@ const facade = `
       float duskF = 0.045 + 0.955 * pow(1.0 - clamp(dot(Nw, Vw), 0.0, 1.0), 5.0);
       float duskSun = pow(max(dot(Rw, uSunDir), 0.0), 24.0);
       vec3 duskSky = mix(vec3(0.84, 0.44, 0.17), vec3(0.15, 0.22, 0.40), smoothstep(-0.12, 0.55, Rw.y));
-      vec3 duskRefl = glazing * duskF * (duskSky * 0.62 + duskSun * vec3(1.18, 0.68, 0.28) * 0.68);
+      vec3 duskRefl = glazing * duskF * (duskSky * 0.36 + duskSun * vec3(1.15, 0.64, 0.24) * 0.48);
       totalEmissiveRadiance += limitLuminance(duskRefl, uGlassLimit.x, uGlassLimit.y);
     #elif !defined(TIMBER) && !defined(CITY_ENTRY)
       // Restrained cool night-sky grazing glaze reflection preserving deep obsidian facade contrast.

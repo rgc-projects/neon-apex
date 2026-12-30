@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createConcreteTexture } from '../utils/textures';
+import { createPbrConcreteTexture } from '../utils/textures';
 import { CityGroundMaterial } from '../render/city/CityGroundMaterial';
 import { buildCitySkyline, type CitySite } from '../render/city/CitySkyline';
 import { getHardwareCapabilities } from '../settings/SettingsManager';
@@ -14,9 +14,11 @@ const up = new THREE.Vector3(0, 1, 0);
 export function bridgeTowers(spline: TrackSpline, group: THREE.Group, resources: WorldResources,
   waterY: number, height: TwilightSurface['height']) {
   const { box, part, round, finish, glow, mount } = workshop(resources);
-  const stone = finish(0xe0dcd2, 0.08, 0.68), steel = finish(0x475567, 0.74, 0.31);
+  const stone = finish(0xd8c4b0, 0.06, 0.72), steel = finish(0x526175, 0.72, 0.32);
+  stone.emissive.setHex(0x3a2110);
+  stone.emissiveIntensity = 0.16;
   if (typeof document !== 'undefined') {
-    stone.map = createConcreteTexture();
+    stone.map = createPbrConcreteTexture();
     stone.map.repeat.set(3, 9);
     resources.push(stone.map);
   }

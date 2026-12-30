@@ -37,8 +37,8 @@ interface Profile extends CityPalette {
 const { Financial, Twins, Residential, Office, Hotel } = Style;
 const profiles: Record<CityProfile, Profile> = {
   'bay-harbor': {
-    glass: 0x45596e, warm: 0xffc887, cool: 0x9acaff, accent: 0x93ddff,
-    styles: [Financial, Twins, Residential, Office, Hotel], occupancy: 0.34,
+    glass: 0x243347, warm: 0xffbe68, cool: 0x9acaff, accent: 0x93ddff,
+    styles: [Financial, Twins, Residential, Office, Hotel], occupancy: 0.38,
   },
   'neo-tokyo': {
     glass: 0x101b30, warm: 0xffbe69, cool: 0xb8ddff, accent: 0x34e5ff,
