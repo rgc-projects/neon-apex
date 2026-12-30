@@ -82,30 +82,48 @@ export function buildRoadsideRibbon(
   return { geometry, indicesPerSeg, stride };
 }
 
-// Composable roadside PBR lighting hook: combines baked streetlight spill
-// and real-time analytical ECE R112 headlight projection onto rolled steel guardrails.
+// Composable roadside PBR lighting hook: combines tunnel outdoor occlusion,
+// baked streetlight spill, and real-time analytical ECE R112 headlight projection onto rolled steel guardrails.
 export function applyRoadsideLighting(
   geometry: THREE.BufferGeometry,
   material: THREE.MeshStandardMaterial,
   spill: Uint8Array | null,
   style: StreetLightStyle,
-  enableHeadlights: boolean
+  enableHeadlights: boolean,
+  tunnelPresence?: Uint8Array | null,
+  tunnelOcclusion = 0
 ): void {
   const hasSpill = Boolean(spill);
+  const hasTunnel = Boolean(tunnelPresence && tunnelOcclusion > 0.001);
   if (spill) {
     geometry.setAttribute('lampSpill', new THREE.BufferAttribute(spill, 1, true));
   }
-  if (!hasSpill && !enableHeadlights) return;
+  if (hasTunnel && tunnelPresence) {
+    geometry.setAttribute('railTunnel', new THREE.BufferAttribute(tunnelPresence, 1, true));
+  }
+  if (!hasSpill && !enableHeadlights && !hasTunnel) return;
   const steelMax = INTERACTION_PHOTOMETRY.headlightSteelMaxY.toFixed(3);
   const steelKnee = (INTERACTION_PHOTOMETRY.headlightSteelMaxY * 0.68).toFixed(3);
   material.userData.preserveShader = true;
   material.customProgramCacheKey = () =>
-    'roadside_lit_v2' + (hasSpill ? '_spill' : '') + (enableHeadlights ? '_hl' : '');
+    'roadside_lit_v3' + (hasTunnel ? '_tun' : '') + (hasSpill ? '_spill' : '') + (enableHeadlights ? '_hl' : '');
   material.onBeforeCompile = shader => {
     let vDecl = '';
     let vBody = '';
     let fDecl = '';
     let fBody = '';
+    if (hasTunnel) {
+      shader.uniforms.uRailTunnelOcc = { value: tunnelOcclusion };
+      vDecl += 'attribute float railTunnel;\nvarying float vRailTunnel;\n';
+      vBody += '\nvRailTunnel = railTunnel;';
+      fDecl += 'uniform float uRailTunnelOcc;\nvarying float vRailTunnel;\n';
+      fBody += `
+float railOutdoor = 1.0 - vRailTunnel * uRailTunnelOcc;
+reflectedLight.directDiffuse *= railOutdoor;
+reflectedLight.indirectDiffuse *= railOutdoor;
+reflectedLight.directSpecular *= railOutdoor;
+reflectedLight.indirectSpecular *= railOutdoor;`;
+    }
     if (hasSpill) {
       shader.uniforms.uLampSpill = { value: new THREE.Color(style.color).multiplyScalar(0.27 * style.diffuseIntensity) };
       vDecl += 'attribute float lampSpill;\nvarying float vLampSpill;\n';
@@ -126,10 +144,10 @@ export function applyRoadsideLighting(
   if (railBeam > 0.0005) {
     float ndl = saturate(dot(normal, railL));
     float wrap = saturate((dot(normal, railL) + 0.25) / 1.25);
-    vec3 steelDiff = uHeadlightColor * material.diffuseColor * (railBeam * wrap * 1.45);
+    vec3 steelDiff = uHeadlightColor * material.diffuseColor * (railBeam * wrap * 1.15);
     PhysicalMaterial railFilm = material;
     railFilm.roughness = max(material.roughness, 0.34);
-    vec3 steelSpec = uHeadlightColor * BRDF_GGX(railL, geometryViewDir, normal, railFilm) * (railBeam * ndl * 1.15);
+    vec3 steelSpec = uHeadlightColor * BRDF_GGX(railL, geometryViewDir, normal, railFilm) * (railBeam * ndl * 0.92);
     reflectedLight.directDiffuse += limitLuminance(steelDiff, ${steelKnee}, ${steelMax});
     reflectedLight.directSpecular += limitLuminance(steelSpec, ${steelKnee}, ${steelMax});
   }

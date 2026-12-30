@@ -67,6 +67,9 @@ for (const baseCfg of tunnelCircuits) {
     assert.equal(group.getObjectByName('tunnel_lenses'), undefined, `${cfg.id} must not emit discrete tunnel_lenses`);
     assert.equal(group.getObjectByName('tunnel_halos'), undefined, `${cfg.id} must not emit discrete tunnel_halos`);
 
+    const portalMesh = group.getObjectByName('urban_tunnel_portals') ?? group.getObjectByName('concrete_tunnel_portals');
+    assert.ok(portalMesh, `${cfg.id} (${direction}) missing architectural tunnel portals`);
+
     const rails = group.getObjectByName('tunnel_led_rails') as THREE.Mesh | undefined;
     assert.ok(rails, `${cfg.id} (${direction}) missing continuous tunnel_led_rails`);
     const railPos = rails.geometry.getAttribute('position');
@@ -109,7 +112,19 @@ for (const baseCfg of tunnelCircuits) {
       for (let s = interiorStart; s <= interiorEnd; s += 0.25) {
         const env = evaluateTunnelEnvelopeAtDistance(s, [zone], regime);
         assert.ok(env.presence >= 0.999, `${cfg.id} interior presence dropped to ${env.presence}`);
-        const irr = evaluateTunnelRoadIrradiance(TUNNEL_PHOTOMETRY.railOffsetM, env.presence, env.illuminationScale, spline.halfWidth);
+        const irr = evaluateTunnelRoadIrradiance(
+          TUNNEL_PHOTOMETRY.railOffsetM,
+          env.presence,
+          env.illuminationScale,
+          spline.halfWidth,
+          regime
+        );
+        if (regime === 'DAYLIGHT') {
+          const outY = TUNNEL_PHOTOMETRY.daylightOutdoorReferenceY;
+          const occ = TUNNEL_PHOTOMETRY.outdoorOcclusionByRegime.DAYLIGHT;
+          const estRoadY = outY * (1 - env.presence * occ) + 0.03 * irr.overhead;
+          assert.ok(estRoadY < outY * 0.7, `Daylight tunnel interior Y=${estRoadY.toFixed(4)} must stay strictly darker than outdoor ${outY}`);
+        }
         samples.push(irr.total);
       }
       const minY = Math.min(...samples);

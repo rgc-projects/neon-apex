@@ -19,7 +19,7 @@ vec3 p = vTerrainWorldPos / 14.0;
   p.y += 0.038 * sin(dot(p, vec3(7.2, 3.2, 5.7)));
   // Macro-scale domain-warped coordinates (~78m tile) so 300-1000m canyon walls keep crisp crags & strata instead of blurring to smooth clay!
   #ifdef VOLCANIC
-    vec3 pm = vTerrainWorldPos / 74.0;
+    vec3 pm = vTerrainWorldPos / 83.0;
     pm.xz += vec2(sin(pm.z * 1.76 + pm.y), cos(pm.x * 1.32 - pm.y)) * 0.14;
   #elif defined(CANYON)
     vec3 pm = vTerrainWorldPos / 72.0;
@@ -27,9 +27,17 @@ vec3 p = vTerrainWorldPos / 14.0;
     vec3 pm = vTerrainWorldPos / 78.0;
   #endif
   pm.y += 0.22 * sin(pm.x * 2.3 - pm.z * 1.7) + 0.18 * cos(pm.z * 2.1 + pm.x * 1.4);
-  vec2 mUvX = vec2(-axisSign.x * pm.z, pm.y);
-  vec2 mUvY = vec2(axisSign.y * pm.x, -pm.z);
-  vec2 mUvZ = vec2(axisSign.z * pm.x, pm.y);
+  #ifdef VOLCANIC
+    // Rotate macro UVs by 37 deg so isotropic volcanic basalt never shows horizontal repetition bands
+    const mat2 volcRot = mat2(0.7986, -0.6018, 0.6018, 0.7986);
+    vec2 mUvX = volcRot * vec2(-axisSign.x * pm.z, pm.y);
+    vec2 mUvY = volcRot * vec2(axisSign.y * pm.x, -pm.z);
+    vec2 mUvZ = volcRot * vec2(axisSign.z * pm.x, pm.y);
+  #else
+    vec2 mUvX = vec2(-axisSign.x * pm.z, pm.y);
+    vec2 mUvY = vec2(axisSign.y * pm.x, -pm.z);
+    vec2 mUvZ = vec2(axisSign.z * pm.x, pm.y);
+  #endif
 #endif
 vec2 uvX = vec2(-axisSign.x * p.z, p.y);
 vec2 uvY = vec2(axisSign.y * p.x, -p.z);
@@ -54,10 +62,14 @@ vec3 ground = texture2D(map, uvY).rgb;
     vec3 macroSurf = texture2D(uRock, mUvX).rgb * weights.x
                    + texture2D(uRock, mUvY).rgb * weights.y
                    + texture2D(uRock, mUvZ).rgb * weights.z;
-    #if defined(SAKURA) || defined(VOLCANIC)
+    #if defined(SAKURA)
       macroSurf += weights.y * (1.0 - steep) *
         (texture2D(map, mUvY).rgb - texture2D(uRock, mUvY).rgb);
       surface = mix(surface, macroSurf, 0.42);
+    #elif defined(VOLCANIC)
+      macroSurf += weights.y * (1.0 - steep) *
+        (texture2D(map, mUvY).rgb - texture2D(uRock, mUvY).rgb);
+      surface = mix(surface, macroSurf, 0.30);
     #elif defined(DUNE)
       surface = mix(surface, macroSurf, 0.35);
     #elif defined(FJORD)
@@ -154,9 +166,19 @@ const normals = `
       ny = mix(ny, texture2D(uRockNormal, uvY).xy * 2.0 - 1.0, steep);
       mny = mix(texture2D(uGroundNormal, mUvY).xy * 2.0 - 1.0, mny, steep);
     #endif
-    nx = nx * 0.58 + mnx * 0.88;
-    ny = ny * 0.52 + mny * 0.82;
-    nz = nz * 0.58 + mnz * 0.88;
+    #ifdef VOLCANIC
+      const mat2 volcInvRot = mat2(0.7986, 0.6018, -0.6018, 0.7986);
+      mnx = volcInvRot * mnx;
+      mny = volcInvRot * mny;
+      mnz = volcInvRot * mnz;
+      nx = nx * 0.52 + mnx * 0.36;
+      ny = ny * 0.52 + mny * 0.36;
+      nz = nz * 0.52 + mnz * 0.36;
+    #else
+      nx = nx * 0.58 + mnx * 0.88;
+      ny = ny * 0.52 + mny * 0.82;
+      nz = nz * 0.58 + mnz * 0.88;
+    #endif
   #endif
   vec3 perturb = weights.x * vec3(0.0, nx.y, -nx.x * axisSign.x)
                + weights.y * vec3(ny.x * axisSign.y, 0.0, -ny.y)
@@ -178,7 +200,11 @@ const normals = `
     roughnessFactor = 0.84 - 0.28 * glint;
     totalEmissiveRadiance += vec3(0.11, 0.091, 0.055) * glint;
   #endif
-  normal = normalize(mat3(viewMatrix) * (normalize(vTerrainWorldNormal) + 1.24 * perturb));
+  #ifdef VOLCANIC
+    normal = normalize(mat3(viewMatrix) * (normalize(vTerrainWorldNormal) + 0.85 * perturb));
+  #else
+    normal = normalize(mat3(viewMatrix) * (normalize(vTerrainWorldNormal) + 1.24 * perturb));
+  #endif
 #endif
 `;
 
@@ -189,11 +215,18 @@ export class TriplanarTerrainMaterial extends THREE.MeshStandardMaterial {
     const manx = theme === 'manx';
     const volcanic = theme === 'akina' || theme === 'mountain' || theme === 'island';
     const meadow = manx || theme === 'sakura';
-    const id = theme === 'fjord' ? 'basalt-rock' : theme === 'dune' ? 'dune-sand' : theme === 'canyon' ? 'canyon-rock' : 'nujiang-rock';
+    const id =
+      volcanic || theme === 'fjord'
+        ? 'basalt-rock'
+        : theme === 'dune'
+          ? 'dune-sand'
+          : theme === 'canyon'
+            ? 'canyon-rock'
+            : 'nujiang-rock';
     const quality = theme === 'nujiang' || manx ? undefined : { anisotropy: 2 };
     const rock = loadWorldTexture(id, quality);
     const rockNormal = loadWorldTexture(`${id}-norm`, quality);
-    const floor = volcanic ? 'basalt-rock' : meadow ? 'manx-terrain' : null;
+    const floor = meadow ? 'manx-terrain' : null;
     const ground = floor ? loadWorldTexture(floor, quality) : rock;
     const groundNormal = floor ? loadWorldTexture(`${floor}-norm`, quality) : rockNormal;
     super({ map: ground, vertexColors: true, roughness: volcanic ? 0.76 : 0.91 });
@@ -205,7 +238,9 @@ export class TriplanarTerrainMaterial extends THREE.MeshStandardMaterial {
 
     // Reuse the world varyings, macro strata, broken snow line and linear
     // outgoingLight mix from the shared aerial shader on both quality paths.
-    applyAerialPerspective(this, aerial, theme !== 'nujiang' && !manx
+    applyAerialPerspective(this, aerial, volcanic
+      ? { cliffTint: 0xfffaf6, flatTint: 0xffffff, macroVariation: 0.08 }
+      : theme !== 'nujiang' && !manx
       ? { cliffTint: 0xfffaf6, flatTint: 0xffffff, macroVariation: 0.12 }
       : manx
       ? { cliffTint: 0xb4b2b0, flatTint: 0xf4f2e8, macroVariation: 0.18 }

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { TrackSpline } from '../../track/TrackSpline';
 import { resolveLightingRegime } from './PhotometryResolver';
 import { PHOTOMETRY_GLSL } from './PhotometryShader';
-import { INTERACTION_PHOTOMETRY, type LightingRegime } from './PhotometrySpec';
+import { INTERACTION_PHOTOMETRY, TUNNEL_PHOTOMETRY, type LightingRegime } from './PhotometrySpec';
 import type { StreetLightLayout } from './StreetLightLayout';
 import {
   evaluateTunnelEnvelopeAtDistance,
@@ -29,7 +29,8 @@ export function createVehicleLightingUniforms(): VehicleLightingUniforms {
     uCarLampAxis: { value: new THREE.Vector3(1, 0, 0) },
     uCarLampColor: { value: new THREE.Vector3(0, 0, 0) },
     uCarTunnelRailL: { value: new THREE.Vector4(-5.5, 8, 0, 0) },
-    uCarTunnelRailR: { value: new THREE.Vector4(5.5, 8, 0, 0) },
+    // uCarTunnelRailR.w stores outdoor visibility (1.0 outside tunnel, attenuated inside tunnel)
+    uCarTunnelRailR: { value: new THREE.Vector4(5.5, 8, 0, 1) },
     uCarRailAxis: { value: new THREE.Vector3(0, 0, -1) },
     uCarTunnelColor: { value: new THREE.Vector3(0.76, 0.88, 1.0) },
   };
@@ -107,6 +108,20 @@ export function buildVehicleLightingFragmentChunk(isGlass: boolean): string {
   return /* glsl */ `
 #include <lights_fragment_end>
 {
+  // Shared tunnel outdoor occlusion on car paint, glass & clearcoat so cars inside daylight tunnels
+  // do not continue reflecting direct outdoor sunlight.
+  float carOutdoorVis = clamp(uCarTunnelRailR.w, 0.0, 1.0);
+  if (carOutdoorVis < 0.999) {
+    reflectedLight.directDiffuse *= carOutdoorVis;
+    reflectedLight.indirectDiffuse *= carOutdoorVis;
+    reflectedLight.directSpecular *= carOutdoorVis;
+    reflectedLight.indirectSpecular *= carOutdoorVis;
+    #ifdef USE_CLEARCOAT
+      clearcoatSpecularDirect *= carOutdoorVis;
+      clearcoatSpecularIndirect *= carOutdoorVis;
+    #endif
+  }
+
   vec3 carP = -vViewPosition;
   vec3 carV = geometryViewDir;
   vec3 carN = normal;
@@ -238,7 +253,7 @@ export class VehicleLightingController {
     u.uCarLampL.value.w = 0;
     u.uCarLampR.value.w = 0;
     u.uCarTunnelRailL.value.w = 0;
-    u.uCarTunnelRailR.value.w = 0;
+    u.uCarTunnelRailR.value.w = 1;
   }
 
   /**
@@ -279,9 +294,10 @@ export class VehicleLightingController {
     const viewMat = camera.matrixWorldInverse;
     this._viewRot.setFromMatrix4(viewMat);
 
-    // 1. Evaluate cached CIE 88 tunnel envelope & twin ceiling rails
+    // 1. Evaluate cached CIE 88 tunnel envelope, outdoor occlusion & twin ceiling rails
     const tunEnv = evaluateTunnelEnvelopeAtDistance(s, this.zones, this.regime);
     const tunPresence = tunEnv.presence;
+    const outdoorVis = 1 - tunPresence * TUNNEL_PHOTOMETRY.outdoorOcclusionByRegime[this.regime];
     if (tunPresence > 0.002) {
       const f = spline.getFrameAtDistance(s);
       const h = this.railHeight;
@@ -291,14 +307,14 @@ export class VehicleLightingController {
       this._railR.applyMatrix4(viewMat);
       this._railAxis.copy(f.tangent).applyMatrix3(this._viewRot).normalize();
 
-      const tunWeight = tunPresence * Math.min(1.6, tunEnv.illuminationScale) * distFade;
+      const tunWeight = tunPresence * Math.min(1.4, tunEnv.illuminationScale) * distFade;
       u.uCarTunnelRailL.value.set(this._railL.x, this._railL.y, this._railL.z, tunWeight);
-      u.uCarTunnelRailR.value.set(this._railR.x, this._railR.y, this._railR.z, tunPresence * distFade);
+      u.uCarTunnelRailR.value.set(this._railR.x, this._railR.y, this._railR.z, outdoorVis);
       u.uCarRailAxis.value.copy(this._railAxis);
       u.uCarTunnelColor.value.set(this.tunnelColorLin.r, this.tunnelColorLin.g, this.tunnelColorLin.b);
     } else {
       u.uCarTunnelRailL.value.w = 0;
-      u.uCarTunnelRailR.value.w = 0;
+      u.uCarTunnelRailR.value.w = 1;
     }
 
     // 2. O(1) nearest streetlight lookup with smooth midpoint fade-out (zero highlight teleport!)

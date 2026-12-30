@@ -90,9 +90,10 @@ export function evaluateTunnelEnvelopeAtDistance(
     const edgeMargin = Math.max(z.approachM, 12);
     if (s < z.start - edgeMargin || s > z.end + edgeMargin) continue;
 
-    // Smooth quintic presence ramp across entrance & exit aprons (zero step at portal)
-    const enterPresence = quinticSmoothstep(-z.approachM * 0.45, 10, distFromStart);
-    const exitPresence = quinticSmoothstep(-z.approachM * 0.45, 10, distToEnd);
+    // Smooth shared 36m quintic presence ramp across entrance & exit (-18m -> 0%, 0m -> 50%, +18m -> 100%)
+    const halfSpan = TUNNEL_PHOTOMETRY.portal.presenceHalfSpanM;
+    const enterPresence = quinticSmoothstep(-halfSpan, halfSpan, distFromStart);
+    const exitPresence = quinticSmoothstep(-halfSpan, halfSpan, distToEnd);
     const presence = Math.min(enterPresence, exitPresence);
 
     // Daytime headlight beams ramp cleanly over the approach distance before entry
@@ -155,14 +156,16 @@ export function evaluateTunnelRoadIrradiance(
   lateralM: number,
   presence: number,
   illuminationScale: number,
-  halfWidth: number
+  halfWidth: number,
+  regime: LightingRegime = 'URBAN_NIGHT_AND_TUNNEL'
 ): { overhead: number; amberEdge: number; total: number } {
   const c = TUNNEL_PHOTOMETRY.roadTransverse;
+  const rt = TUNNEL_PHOTOMETRY.roadTransverseByRegime[regime];
   const absLat = Math.abs(lateralM);
   const across = absLat - TUNNEL_RAIL_OFFSET;
   const pool = Math.exp(-c.lateralFalloff * across * across);
-  const overhead = presence * illuminationScale * (c.baseIrradiance + c.railIrradiance * pool);
-  const amberEdge = presence * c.amberEdgeGain * Math.exp(-c.amberEdgeFalloff * Math.max(0, halfWidth - absLat));
+  const overhead = presence * illuminationScale * (rt.baseIrradiance + rt.railIrradiance * pool);
+  const amberEdge = presence * rt.amberEdgeGain * Math.exp(-c.amberEdgeFalloff * Math.max(0, halfWidth - absLat));
   return { overhead, amberEdge, total: overhead + amberEdge };
 }
 
@@ -224,8 +227,8 @@ export function buildContinuousTunnelLighting(
   const houseNorm: number[] = [];
   const houseIdx: number[] = [];
 
-  const halfDiffW = 0.18;
-  const houseHalfW = 0.27;
+  const halfDiffW = 0.13;
+  const houseHalfW = 0.22;
   const houseDepth = 0.12;
   const v = new THREE.Vector3();
 
@@ -248,14 +251,14 @@ export function buildContinuousTunnelLighting(
         const frame = spline.getFrameAtDistance(distS);
         const { right, up } = frame;
 
-        // Smoothly taper diffuser luminance at the exact 2.5m portal ends so rails never pop abruptly
+        // Smoothly taper diffuser luminance over 12m at portal ends so rails integrate organically into headwalls
         const endFade = Math.min(
-          quinticSmoothstep(0, 2.5, localS),
-          quinticSmoothstep(0, 2.5, zone.length - localS)
+          quinticSmoothstep(0, 12.0, localS),
+          quinticSmoothstep(0, 12.0, zone.length - localS)
         );
         const env = evaluateTunnelEnvelopeAtDistance(distS, [zone], regime);
         // Keep interior LED brightness strictly within TUNNEL_PHOTOMETRY.ledDiffuserY
-        const scale = (0.28 + 0.72 * endFade) * Math.min(1.22, 1 + (env.illuminationScale - 1) * 0.5);
+        const scale = (0.12 + 0.88 * endFade) * Math.min(1.12, 1 + (env.illuminationScale - 1) * 0.45);
 
         const cx = sign * railOffset;
         const cy = lensY;
@@ -375,6 +378,176 @@ export function buildContinuousTunnelLighting(
 }
 
 /**
+ * Shared architectural concrete tunnel portal headwall, chamfered collar, dark inner reveal,
+ * and low barrier-hugging flared wing walls at both ends of every tunnel zone.
+ * Replaces bare cut-open pipe mouths while preserving exact inner arch clearance.
+ */
+export function buildTunnelPortals(
+  spline: TrackSpline,
+  group: THREE.Group,
+  resources: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[],
+  urban: boolean,
+  entryMobile = false
+): void {
+  const zones = getTunnelZonesInMeters(spline);
+  if (zones.length === 0) return;
+
+  const radius = spline.halfWidth + 2.4;
+  const height = radius * 0.72;
+  const outerR = radius + 1.65;
+  const outerH = outerR * 0.72;
+  const headW = outerR + 2.2;
+  const headH = outerH + 1.8;
+  const collarDepth = 2.8;
+  const revealDepth = 0.32;
+  const archSegs = entryMobile ? 16 : 32;
+
+  const posArr: number[] = [];
+  const uvArr: number[] = [];
+  const colArr: number[] = [];
+  const idxArr: number[] = [];
+  const tmp = new THREE.Vector3();
+
+  const pushVert = (
+    frame: { pos: THREE.Vector3; right: THREE.Vector3; up: THREE.Vector3; tangent: THREE.Vector3 },
+    lx: number,
+    ly: number,
+    lz: number,
+    u: number,
+    v: number,
+    shade: number
+  ): number => {
+    tmp.copy(frame.pos).addScaledVector(frame.right, lx).addScaledVector(frame.up, ly).addScaledVector(frame.tangent, lz);
+    const id = posArr.length / 3;
+    posArr.push(tmp.x, tmp.y, tmp.z);
+    uvArr.push(u, v);
+    colArr.push(shade, shade, shade);
+    return id;
+  };
+
+  const pushQuad = (a: number, b: number, c: number, d: number) => {
+    idxArr.push(a, b, c, a, c, d);
+  };
+
+  // Precompute inner arch points and outer architectural headwall contour (chamfered rectangle on urban,
+  // stepped concrete portal collar on mountain/canyon).
+  const innerPts: [number, number][] = [];
+  const outerPts: [number, number][] = [];
+  for (let i = 0; i <= archSegs; i++) {
+    const t = i / archSegs;
+    const ang = t * Math.PI;
+    const ix = Math.cos(ang) * (radius + 0.04);
+    const iy = Math.sin(ang) * (height + 0.04);
+    innerPts.push([ix, iy]);
+
+    if (urban) {
+      // Chamfered architectural expressway portal facade wrapping smoothly outside the arch
+      const sx = Math.cos(ang);
+      const sy = Math.sin(ang);
+      const octR = 1 / Math.max(Math.abs(sx), Math.abs(sy), (Math.abs(sx) + Math.abs(sy)) * 0.78);
+      const ox = THREE.MathUtils.clamp(sx * octR * headW, -headW, headW);
+      const oy = THREE.MathUtils.clamp(sy * octR * headH, -0.35, headH);
+      outerPts.push([ox, oy]);
+    } else {
+      // Thick reinforced concrete collar + crown lintel
+      const collarR = outerR + 1.15;
+      const collarH = outerH + 1.25;
+      const ox = Math.cos(ang) * collarR;
+      const oy = Math.min(headH, Math.sin(ang) * collarH + 0.45 * Math.sin(ang));
+      outerPts.push([ox, oy]);
+    }
+  }
+
+  for (const zone of zones) {
+    for (const isExit of [false, true]) {
+      const sPortal = isExit ? zone.end : zone.start;
+      const frame = spline.getFrameAtDistance(sPortal);
+      // Outward normal along track: -tangent at entry, +tangent at exit
+      const outDir = isExit ? 1 : -1;
+      const zFront = outDir * 0.45;
+      const zBack = -outDir * (collarDepth - 0.45);
+      const zReveal = zFront - outDir * revealDepth;
+
+      const frontInner: number[] = [];
+      const frontOuter: number[] = [];
+      const backOuter: number[] = [];
+      const revealInner: number[] = [];
+
+      for (let i = 0; i <= archSegs; i++) {
+        const [ix, iy] = innerPts[i];
+        const [ox, oy] = outerPts[i];
+        const u = i / archSegs;
+        frontInner.push(pushVert(frame, ix, iy, zFront, u * 4, 0.15, 0.86));
+        frontOuter.push(pushVert(frame, ox, oy, zFront, u * 4, 0.92, 0.96));
+        backOuter.push(pushVert(frame, ox, oy, zBack, u * 4, 0.92, 0.72));
+        revealInner.push(pushVert(frame, ix, iy, zReveal, u * 4, 0.05, 0.34));
+      }
+
+      for (let i = 0; i < archSegs; i++) {
+        // Front portal face
+        pushQuad(frontInner[i], frontOuter[i], frontOuter[i + 1], frontInner[i + 1]);
+        // Outer collar depth sleeve tying cleanly into tunnel outer shell
+        pushQuad(frontOuter[i], backOuter[i], backOuter[i + 1], frontOuter[i + 1]);
+        // Dark recessed structural reveal around inner arch lip
+        pushQuad(revealInner[i], frontInner[i], frontInner[i + 1], revealInner[i + 1]);
+        // Rear cap sealing back of portal collar
+        pushQuad(backOuter[i], revealInner[i], revealInner[i + 1], backOuter[i + 1]);
+      }
+
+      // Short low flared concrete abutment wing walls hugging the outer barrier edge (keeps elevated viaduct clean)
+      const wingLen = 8.0;
+      const wallBaseY = -0.35;
+      const wallTopNear = urban ? 2.85 : 2.35;
+      const wallTopFar = 1.22;
+      for (const side of [-1, 1] as const) {
+        const xNearIn = side * (radius + 0.08);
+        const xNearOut = side * (outerR + 1.15);
+        const xFarIn = side * (spline.halfWidth + 0.95);
+        const xFarOut = side * (spline.halfWidth + 1.75);
+        const zWingEnd = zFront + outDir * wingLen;
+
+        const a0 = pushVert(frame, xNearIn, wallBaseY, zFront, 0, 0, 0.72);
+        const a1 = pushVert(frame, xNearIn, wallTopNear, zFront, 0, 1, 0.92);
+        const a2 = pushVert(frame, xFarIn, wallTopFar, zWingEnd, 1.5, 0.5, 0.88);
+        const a3 = pushVert(frame, xFarIn, wallBaseY, zWingEnd, 1.5, 0, 0.70);
+        pushQuad(a0, a1, a2, a3);
+
+        const b0 = pushVert(frame, xNearOut, wallBaseY, zFront, 0, 0, 0.68);
+        const b1 = pushVert(frame, xNearOut, wallTopNear, zFront, 0, 1, 0.88);
+        const b2 = pushVert(frame, xFarOut, wallTopFar, zWingEnd, 1.5, 0.5, 0.84);
+        const b3 = pushVert(frame, xFarOut, wallBaseY, zWingEnd, 1.5, 0, 0.66);
+        pushQuad(b0, b3, b2, b1);
+        // Sloped top coping of wing wall
+        pushQuad(a1, b1, b2, a2);
+      }
+    }
+  }
+
+  const portalGeo = new THREE.BufferGeometry();
+  portalGeo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+  portalGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2));
+  portalGeo.setAttribute('color', new THREE.Float32BufferAttribute(colArr, 3));
+  portalGeo.setIndex(idxArr);
+  portalGeo.computeVertexNormals();
+
+  const concreteTex = createConcreteTexture();
+  concreteTex.wrapS = concreteTex.wrapT = THREE.RepeatWrapping;
+  const portalMat = new THREE.MeshStandardMaterial({
+    map: concreteTex,
+    color: urban ? 0x6c7786 : 0x807d78,
+    vertexColors: true,
+    roughness: 0.86,
+    metalness: 0.06,
+    side: THREE.DoubleSide,
+  });
+  const portalMesh = new THREE.Mesh(portalGeo, portalMat);
+  portalMesh.name = (urban ? 'urban' : 'concrete') + '_tunnel_portals';
+  portalMesh.receiveShadow = true;
+  group.add(portalMesh);
+  resources.push(concreteTex, portalGeo, portalMat);
+}
+
+/**
  * Sweep a continuous arched concrete highway tunnel vault + continuous recessed LED rails
  * for non-urban mountain/canyon/island circuits (eliminating segmented box gaps and 13.2 Hz strobe).
  */
@@ -397,9 +570,12 @@ export function buildContinuousConcreteTunnel(
     const a = -0.04 + (s / segs) * (Math.PI + 0.08);
     const x = Math.cos(a) * radius;
     const y = Math.sin(a) * height;
-    const nearRail = Math.exp(-0.28 * (Math.abs(x) - TUNNEL_RAIL_OFFSET) ** 2);
-    // Steady cross-sectional illumination with subtle highlight near continuous LED rails (zero longitudinal ripple)
-    const shade = 0.56 + 0.52 * nearRail;
+    const distFromRail = Math.abs(Math.abs(x) - TUNNEL_RAIL_OFFSET);
+    const nearRail = Math.exp(-0.28 * distFromRail * distFromRail);
+    const floorAo = 0.74 + 0.26 * THREE.MathUtils.smoothstep(y, 0.2, 2.4);
+    const recessAo = distFromRail < 0.28 ? 0.52 : 1.0;
+    // Calibrated interior concrete shade staying cleanly inside vaultConcreteY [0.035, 0.105]
+    const shade = (0.30 + 0.34 * nearRail) * floorAo * recessAo;
     innerProfile.push([x, y, shade]);
   }
   const outerProfile: [number, number][] = [];
@@ -423,6 +599,7 @@ export function buildContinuousConcreteTunnel(
     const targetStep = isDaylightTunnel ? 3.2 : 4.5;
     const ringCount = Math.max(10, Math.ceil(zone.length / targetStep));
     const stepM = zone.length / ringCount;
+    let nextFanS = 32;
 
     for (let r = 0; r <= ringCount; r++) {
       const localS = r * stepM;
@@ -431,9 +608,10 @@ export function buildContinuousConcreteTunnel(
       const base = positions.length / 3;
       const portalDist = Math.min(localS, zone.length - localS);
       const daylightWash = isDaylightTunnel ? 1 - quinticSmoothstep(0, 15, portalDist) : 0;
-      const washR = 1 + 0.42 * daylightWash;
-      const washG = 1 + 0.39 * daylightWash;
-      const washB = 1 + 0.33 * daylightWash;
+      // Subtle warm daylight mouth bounce without washing out interior below exterior sunlight
+      const washR = 1 + 0.22 * daylightWash;
+      const washG = 1 + 0.20 * daylightWash;
+      const washB = 1 + 0.16 * daylightWash;
 
       for (let j = 0; j < innerProfile.length; j++) {
         const [x, y, shade] = innerProfile[j];
@@ -441,7 +619,7 @@ export function buildContinuousConcreteTunnel(
         positions.push(pos.x, pos.y, pos.z);
         const vGrime = 0.06 + 0.86 * (1 - Math.max(0, Math.min(1, y / height)));
         uvs.push(localS / 18, vGrime);
-        colors.push(shade * 0.92 * washR, shade * 0.94 * washG, shade * 0.97 * washB);
+        colors.push(shade * 0.90 * washR, shade * 0.92 * washG, shade * 0.95 * washB);
         if (r > 0 && j > 0) {
           const k = base + j;
           indices.push(k - 1, k, k - ringStride - 1, k - ringStride - 1, k, k - ringStride);
@@ -452,7 +630,7 @@ export function buildContinuousConcreteTunnel(
         pos.copy(frame.pos).addScaledVector(right, x).addScaledVector(up, y);
         positions.push(pos.x, pos.y, pos.z);
         uvs.push(j / outerProfile.length, localS / 12);
-        colors.push(0.26, 0.28, 0.31);
+        colors.push(0.24, 0.26, 0.29);
         if (r > 0 && j > 0) {
           const k = base + innerProfile.length + j;
           indices.push(k - 1, k - ringStride - 1, k, k, k - ringStride - 1, k - ringStride);
@@ -472,10 +650,11 @@ export function buildContinuousConcreteTunnel(
         }
       }
 
-      // Jet ventilation fans spaced cleanly ~54m apart (outside 2.5-15Hz flicker band)
-      if (localS > 20 && zone.length - localS > 20 && r % 12 === 6) {
+      // Jet ventilation fans spaced by physical arc distance >= 64m (2.17 Hz @ 500 km/h, strictly below 2.5 Hz)
+      if (localS >= nextFanS && zone.length - localS > 28) {
         const basis = new THREE.Matrix4().makeBasis(right, up, tangent.clone().negate());
         fans.push(basis.setPosition(pos.copy(frame.pos).addScaledVector(up, height - 0.92)));
+        nextFanS = localS + 68;
       }
     }
   }
@@ -498,6 +677,8 @@ export function buildContinuousConcreteTunnel(
   vault.name = 'concrete_vault';
   group.add(vault);
   resources.push(vaultGeo, vaultMat);
+
+  buildTunnelPortals(spline, group, resources, false);
 
   buildContinuousTunnelLighting(spline, group, resources, {
     includeHousing: true,

@@ -63,18 +63,21 @@ try {
   const tunFrame = subSpline.getFrameAtDistance(tunMidT * subSpline.totalLength);
   controller.updateCar(u, camera, tunFrame.pos, tunMidT, true, true);
   assert.ok(u.uCarTunnelRailL.value.w > 0.9, 'Tunnel rail weight must be active inside tunnel');
+  assert.ok(u.uCarTunnelRailR.value.w < 0.35, 'Outdoor PBR visibility must be occluded inside tunnel');
   assert.equal(u.uCarLampL.value.w, 0, 'Streetlights must be suppressed inside tunnel');
   const expectedH = computeTunnelRailHeight(subSpline.halfWidth);
   const expectedRailL = tunFrame.pos.clone().addScaledVector(tunFrame.up, expectedH).addScaledVector(tunFrame.right, -5.5);
   worldL.set(u.uCarTunnelRailL.value.x, u.uCarTunnelRailL.value.y, u.uCarTunnelRailL.value.z).applyMatrix4(invView);
   assert.ok(worldL.distanceTo(expectedRailL) < 0.02, 'Tunnel rail view-space anchor must match exact arch equation');
 
-  // 3. Distant AI fadeout & disabled showroom clear
+  // 3. Distant AI fadeout & disabled showroom clear (restores outdoorVis = 1.0)
   const farPos = camera.position.clone().add(new THREE.Vector3(0, 0, -140));
   controller.updateCar(u, camera, farPos, tunMidT, false, true);
   assert.equal(u.uCarTunnelRailL.value.w, 0, 'Distant AI >115m should cull real-time vehicle lighting');
+  assert.equal(u.uCarTunnelRailR.value.w, 1, 'Culled/outdoor car must restore outdoorVis = 1.0');
   controller.updateCar(u, camera, tunFrame.pos, tunMidT, true, false);
   assert.equal(u.uCarTunnelRailL.value.w, 0, 'Disabled/showroom state must zero vehicle lighting uniforms');
+  assert.equal(u.uCarTunnelRailR.value.w, 1, 'Disabled/showroom state must keep outdoorVis = 1.0');
 
   // 4. Paint & glass shader injection preserves AA, opacity & distinct program cache keys
   const car = new CarModel(CAR_SPECS[0], undefined, undefined, true);

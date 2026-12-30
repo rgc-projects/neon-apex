@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   buildContinuousTunnelLighting,
+  buildTunnelPortals,
   getTunnelAmberStripColor,
   getTunnelZonesInMeters,
   TUNNEL_RAIL_OFFSET,
@@ -106,8 +107,8 @@ export function buildUrbanTunnel(
     const distFromRail = Math.abs(Math.abs(x) - TUNNEL_RAIL_OFFSET);
     // Soft continuous indirect bounce around the twin linear LED rails; recessed dark backing right behind rail
     const light = Math.exp(-0.24 * distFromRail * distFromRail);
-    const housingRecess = distFromRail < 0.32 ? 0.42 : 1.0;
-    section.push([x, Math.sin(a) * height, (0.58 + light * 1.15) * housingRecess]);
+    const housingRecess = distFromRail < 0.30 ? 0.38 : 1.0;
+    section.push([x, Math.sin(a) * height, (0.36 + light * 0.72) * housingRecess]);
   }
   for (const [x, y, shade] of side.reverse()) section.push([-x, y, shade]);
   const inner = section.length;
@@ -132,6 +133,7 @@ export function buildUrbanTunnel(
   for (const zone of zones) {
     const ringCount = Math.max(8, Math.ceil(zone.length / 4.5));
     const stepM = zone.length / ringCount;
+    let nextFanS = 32;
     for (let row = 0; row <= ringCount; row++) {
       const localS = row * stepM;
       const frame = spline.getFrameAtDistance(zone.start + localS);
@@ -149,8 +151,8 @@ export function buildUrbanTunnel(
           colors.push(amber.r, amber.g, amber.b);
         } else {
           // Steady longitudinal illumination (zero atLens pulsing)
-          const l = shade * 0.88;
-          colors.push(l * 0.85, l * 0.92, l);
+          const l = shade * 0.82;
+          colors.push(l * 0.84, l * 0.91, l);
         }
         const k = base + j;
         if (j === 0 || j === inner) continue;
@@ -163,10 +165,11 @@ export function buildUrbanTunnel(
           indices.push(a - 1, base + outer[k], a);
         }
       }
-      // Space jet fans ~54m apart so they stay safely outside the 2.5-15 Hz band even at 500 km/h
-      if (localS > 22 && zone.length - localS > 22 && row % 12 === 6) {
+      // Space jet fans >= 64m apart so they stay strictly below 2.5 Hz even at 500 km/h
+      if (localS >= nextFanS && zone.length - localS > 28) {
         const basis = new THREE.Matrix4().makeBasis(right, up, tangent.clone().negate());
         fans.push(basis.setPosition(pos.copy(frame.pos).addScaledVector(up, height - 0.87)));
+        nextFanS = localS + 68;
       }
     }
   }
@@ -181,9 +184,11 @@ export function buildUrbanTunnel(
   group.add(shell);
   resources.push(shell.geometry, shell.material);
 
-  // Twin continuous recessed linear LED rails (1 opaque batch, zero additive halo overdraw)
+  buildTunnelPortals(spline, group, resources, true);
+
+  // Twin continuous recessed linear LED rails + dark trough housings (zero additive halo overdraw)
   buildContinuousTunnelLighting(spline, group, resources, {
-    includeHousing: false,
+    includeHousing: true,
     railOffset: TUNNEL_RAIL_OFFSET,
     lensY,
     namePrefix: 'tunnel',

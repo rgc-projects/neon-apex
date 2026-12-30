@@ -14,7 +14,7 @@ const patternIds: Record<LiveryPatternId, number> = {
 // Surface effect, metalness, roughness, environment, coat weight, coat roughness.
 const finishes: Record<PaintFinish, readonly [number, number, number, number, number, number]> = {
   stock: [0, .84, .15, 1.85, 1, .04],
-  metallic: [0, .96, .11, 2.15, 1, .03],
+  metallic: [0, .96, .13, 2.15, 1, .045],
   satin: [0, .62, .34, 1.25, .35, .28],
   matte: [0, .28, .64, .72, 0, .65],
   iridescent: [1, .9, .12, 2.25, 1, .03],
@@ -93,10 +93,10 @@ if (apexFinish == 1) {
   vec2 flake = sheet*190.;
   float seed = hashPaint(floor(flake));
   float sparkle = smoothstep(.84,1.,seed)*pow(max(0.,cos(seed*170.+lengthView*14.)),12.);
-  sparkle *= 1.-smoothstep(.008,.028,aa);
+  sparkle *= 1.-smoothstep(.003,.010,aa);
   base *= .76 + .36*grazing;
-  totalEmissiveRadiance += (base+.35)*sparkle*1.85;
-  roughnessFactor -= sparkle*.09;
+  totalEmissiveRadiance += (base+.35)*sparkle*.95;
+  roughnessFactor -= sparkle*.06;
 } else if (apexFinish == 5) {
   float grain = hashPaint(floor(vec2(sheet.x*590.,z*3.0)));
   float sheen = exp(-15.*lengthView*lengthView);

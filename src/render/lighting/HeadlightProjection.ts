@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { TrackConfig } from '../../types';
-import { PHOTOMETRY_GLSL } from './PhotometryShader';
+import { PHOTOMETRY_GLSL, quinticSmoothstep } from './PhotometryShader';
 import { INTERACTION_PHOTOMETRY } from './PhotometrySpec';
 
 export interface HeadlightUniformBlock {
@@ -39,23 +39,47 @@ export function getTrackTrafficSide(cfg: TrackConfig): -1 | 1 {
 }
 
 const _worldPos = new THREE.Vector3();
+const _pivotFwd = new THREE.Vector3();
+const _f0 = new THREE.Vector3();
 const _worldFwd = new THREE.Vector3();
 const _worldRight = new THREE.Vector3();
 const _worldUp = new THREE.Vector3();
+const _roadUp = new THREE.Vector3();
 const _viewRot = new THREE.Matrix3();
 const _tmpCol = new THREE.Color();
 
+let smoothedAimPitch = 0;
+let smoothedAirAtten = 1;
+
+export function resetHeadlightSmoothing(): void {
+  smoothedAimPitch = 0;
+  smoothedAirAtten = 1;
+}
+
 export function resetSharedHeadlightUniforms(): void {
   SHARED_HEADLIGHT_UNIFORMS.uHeadlightFactor.value = 0;
+  resetHeadlightSmoothing();
+}
+
+/** Pure airborne ground-projection attenuation curve (0.15m..1.80m clearance -> 1..0.015). */
+export function evaluateAirborneHeadlightAttenuation(heightAboveRoadM: number, isAirborne: boolean): number {
+  if (!isAirborne) return 1;
+  const hc = Math.max(0, heightAboveRoadM);
+  const ah = 1 - quinticSmoothstep(0.15, 1.80, hc);
+  return 0.015 + 0.985 * ah;
 }
 
 /**
- * Update shared analytical dual-headlight uniforms in view space once per frame
- * using the player's actual `driftYawPivot` world transform and active cosmetic tint.
+ * Update shared analytical dual-headlight uniforms in view space once per frame:
+ * - Optical center anchored to `chassis` world matrix (follows suspension/dive accurately).
+ * - Horizontal aim projected from `driftYawPivot` onto banked road plane with clamped pitch stabilization.
+ * - Smooth airborne height attenuation (35ms attack / 120ms recovery) prevents detached ground cones on jumps.
  */
 export function updateSharedHeadlightUniforms(params: {
   camera: THREE.Camera;
+  chassis: THREE.Object3D;
   driftYawPivot: THREE.Object3D;
+  roadUp: THREE.Vector3;
   headlightFactor: number;
   headlightTintHex: number;
   halfLampSpacingM: number;
@@ -64,22 +88,54 @@ export function updateSharedHeadlightUniforms(params: {
   trafficSide: -1 | 1;
   routeTotalLengthM: number;
   routeS: number;
+  heightAboveRoadM?: number;
+  isAirborne?: boolean;
+  dt?: number;
+  resetSmoothing?: boolean;
 }): void {
-  const factor = Math.max(0, Math.min(1, Number.isFinite(params.headlightFactor) ? params.headlightFactor : 0));
+  if (params.resetSmoothing) {
+    resetHeadlightSmoothing();
+  }
+  const dt = Math.max(0, Math.min(0.1, params.dt ?? 0.016));
+  const airTarget = evaluateAirborneHeadlightAttenuation(
+    params.heightAboveRoadM ?? 0,
+    Boolean(params.isAirborne)
+  );
+  const airTau = airTarget < smoothedAirAtten ? 0.035 : 0.12;
+  smoothedAirAtten += (airTarget - smoothedAirAtten) * (1 - Math.exp(-dt / airTau));
+
+  const baseFactor = Math.max(0, Math.min(1, Number.isFinite(params.headlightFactor) ? params.headlightFactor : 0));
+  const factor = baseFactor * smoothedAirAtten;
   SHARED_HEADLIGHT_UNIFORMS.uHeadlightFactor.value = factor;
   if (factor <= 0.002) return;
 
   params.driftYawPivot.updateWorldMatrix(true, false);
-  const mw = params.driftYawPivot.matrixWorld;
-  // Extract world basis from driftYawPivot (+X right, +Y up, -Z forward)
-  _worldRight.set(mw.elements[0], mw.elements[1], mw.elements[2]).normalize();
-  _worldUp.set(mw.elements[4], mw.elements[5], mw.elements[6]).normalize();
-  _worldFwd.set(-mw.elements[8], -mw.elements[9], -mw.elements[10]).normalize();
+  params.chassis.updateWorldMatrix(true, false);
+  const pmw = params.driftYawPivot.matrixWorld;
 
-  // Headlamp optical center sits at nose front and ~0.68m above road deck
-  _worldPos.set(mw.elements[12], mw.elements[13], mw.elements[14])
-    .addScaledVector(_worldFwd, params.noseForwardZ)
-    .addScaledVector(_worldUp, params.mountHeightY);
+  // Optical lens center from chassis world transform (local -Z is nose, +Y is up)
+  _worldPos.set(0, params.mountHeightY, -params.noseForwardZ).applyMatrix4(params.chassis.matrixWorld);
+
+  // Project driftYawPivot forward vector onto banked road plane to prevent airborne pitch from pointing at the ground
+  _pivotFwd.set(-pmw.elements[8], -pmw.elements[9], -pmw.elements[10]).normalize();
+  _roadUp.copy(params.roadUp).normalize();
+  const upDot = THREE.MathUtils.clamp(_pivotFwd.dot(_roadUp), -0.95, 0.95);
+  _f0.copy(_pivotFwd).addScaledVector(_roadUp, -upDot);
+  if (_f0.lengthSq() < 1e-6) {
+    _f0.set(-pmw.elements[8], -pmw.elements[9], -pmw.elements[10]).normalize();
+  } else {
+    _f0.normalize();
+  }
+
+  const maxPitch = params.isAirborne ? 0.012 : 0.025;
+  const rawPitch = THREE.MathUtils.clamp(Math.asin(upDot), -maxPitch, maxPitch);
+  smoothedAimPitch += (rawPitch - smoothedAimPitch) * (1 - Math.exp(-12 * dt));
+
+  const cosP = Math.cos(smoothedAimPitch);
+  const sinP = Math.sin(smoothedAimPitch);
+  _worldRight.crossVectors(_f0, _roadUp).normalize();
+  _worldFwd.copy(_f0).multiplyScalar(cosP).addScaledVector(_roadUp, sinP).normalize();
+  _worldUp.crossVectors(_worldRight, _worldFwd).normalize();
 
   const viewMat = params.camera.matrixWorldInverse;
   _viewRot.setFromMatrix4(viewMat);
@@ -100,8 +156,8 @@ export function updateSharedHeadlightUniforms(params: {
 }
 
 /**
- * Pure CPU reference implementation of the ECE R112-inspired asymmetric dual-beam
- * low-beam pattern for deterministic unit tests and calibration checks.
+ * Pure CPU reference implementation of the wide dual-lobe ECE R112-inspired
+ * asymmetric low-beam pattern (with upper cutoff AND lower vertical cutoff).
  */
 export function evaluateHeadlightBeamCPU(params: {
   xMeters: number;
@@ -128,11 +184,15 @@ export function evaluateHeadlightBeamCPU(params: {
     const invZ = 1 / Math.max(zMeters, 0.5);
     const x = dx * invZ;
     const y = yMeters * invZ;
-    const cutoff = -0.01 + Math.min(0.024, Math.max(trafficSide * x, 0) * 0.268);
-    const vertical = 1 - THREE.MathUtils.smoothstep(y, cutoff - 0.004, cutoff + 0.004);
-    const horizontal = Math.exp(-((x / 0.25) * (x / 0.25)));
+    const cutoff = -0.012 + Math.min(0.022, Math.max(trafficSide * x, 0) * 0.268);
+    const upper = 1 - THREE.MathUtils.smoothstep(y, cutoff - 0.006, cutoff + 0.006);
+    const lower = THREE.MathUtils.smoothstep(y, -0.32, -0.12);
+    const vertical = upper * lower;
+    const horizontal =
+      0.72 * Math.exp(-((x / 0.40) * (x / 0.40))) +
+      0.28 * Math.exp(-((x / 0.68) * (x / 0.68)));
     const range =
-      THREE.MathUtils.smoothstep(zMeters, 1.0, 5.0) *
+      THREE.MathUtils.smoothstep(zMeters, 0.5, 3.5) *
       (1 - THREE.MathUtils.smoothstep(zMeters, fadeStartM, maxRangeM));
     total += (vertical * horizontal * range) / (1 + 0.00065 * zMeters * zMeters);
   }
@@ -190,7 +250,7 @@ float evalDualHeadlightBeam(
   if (z <= 0.4 || z >= maxRangeM) return 0.0;
 
   float invZ = 1.0 / max(z, 0.5);
-  float range = smoothstep(1.0, 5.0, z) * (1.0 - smoothstep(fadeStartM, maxRangeM, z));
+  float range = smoothstep(0.5, 3.5, z) * (1.0 - smoothstep(fadeStartM, maxRangeM, z));
   float atten = range / (1.0 + 0.00065 * z * z);
 
   float sumBeam = 0.0;
@@ -201,10 +261,13 @@ float evalDualHeadlightBeam(
     vec3 d = P - lampOrigin;
     float x = dot(d, R) * invZ;
     float y = dot(d, U) * invZ;
-    // ECE R112-inspired 1% downward aim with raised asymmetric shoulder
-    float cutoff = -0.010 + min(0.024, max(trafficSide * x, 0.0) * 0.268);
-    float vertical = 1.0 - smoothstep(cutoff - 0.004, cutoff + 0.004, y);
-    float horizontal = exp(-(x / 0.25) * (x / 0.25));
+    // Wide dual-lobe ECE R112 low-beam with upper horizontal cutoff AND lower vertical cutoff
+    // (rejects geometrically implausible steep downward projection beneath airborne cars)
+    float cutoff = -0.012 + min(0.022, max(trafficSide * x, 0.0) * 0.268);
+    float upper = 1.0 - smoothstep(cutoff - 0.006, cutoff + 0.006, y);
+    float lower = smoothstep(-0.32, -0.12, y);
+    float vertical = upper * lower;
+    float horizontal = 0.72 * exp(-(x / 0.40) * (x / 0.40)) + 0.28 * exp(-(x / 0.68) * (x / 0.68));
     float b = vertical * horizontal * atten;
     sumBeam += b;
     sumL += normalize(lampOrigin - P) * max(b, 0.0001);

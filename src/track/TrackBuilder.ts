@@ -10,6 +10,8 @@ import {
   createStreetLightMistConeMaterial,
 } from '../render/lighting/StreetLightHaloMaterial';
 import { createRetroStudGeometry, createRetroStudMaterial } from '../render/lighting/HeadlightProjection';
+import { resolveLightingRegime } from '../render/lighting/PhotometryResolver';
+import { TUNNEL_PHOTOMETRY } from '../render/lighting/PhotometrySpec';
 import { createRoadSurfaceMaterial, createShoulderMaterial } from '../render/road/RoadSurfaceMaterial';
 import { buildRoadsideRibbon, addRailPosts, applyRoadsideSpill, applyRoadsideLighting } from '../render/road/RoadsideGeometry';
 import { getHardwareCapabilities } from '../settings/SettingsManager';
@@ -529,7 +531,16 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     railSpill = new Uint8Array(rail.geometry.getAttribute('position').count);
     for (let i = 0; i <= N; i++) railSpill.fill(lamps.spill[i], i * rail.stride, (i + 1) * rail.stride);
   }
-  applyRoadsideLighting(rail.geometry, steelMat, railSpill, lamps.style, !entry);
+  let railTunnel: Uint8Array | null = null;
+  const railTunnelOcc = lamps.tunnel ? TUNNEL_PHOTOMETRY.outdoorOcclusionByRegime[resolveLightingRegime(cfg.theme)] : 0;
+  if (lamps.tunnel) {
+    railTunnel = new Uint8Array(rail.geometry.getAttribute('position').count);
+    for (let i = 0; i <= N; i++) {
+      const pByte = Math.round(255 * Math.max(0, Math.min(1, lamps.tunnel[i * 4 + 1])));
+      railTunnel.fill(pByte, i * rail.stride, (i + 1) * rail.stride);
+    }
+  }
+  applyRoadsideLighting(rail.geometry, steelMat, railSpill, lamps.style, !entry, railTunnel, railTunnelOcc);
   attachChunkedLayer(rail.geometry, steelMat, rail.indicesPerSeg, 'track_steel');
   yield;
   const postMat = new THREE.MeshStandardMaterial({ color: 0x939faa, roughness: 0.46, metalness: 0.64 });

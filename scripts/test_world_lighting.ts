@@ -23,11 +23,11 @@ const direction = new THREE.Vector3();
 const tiers = [['ultra', 1536, 84], ['high', 1024, 68], ['custom', 1024, 68], ['medium', 1024, 56]] as const;
 
 const values = {
-  manx: [2.15, 0.62, 0.26, 1.03, 0.46],
-  nujiang: [2.25, 0.58, 0.26, 1.04, 0.40],
-  canyon: [2.18, 0.56, 0.24, 1.04, 0.40],
-  dune: [2.04, 0.52, 0.22, 1.03, 0.40],
-  sakura: [2.22, 0.62, 0.28, 1.05, 0.45],
+  manx: [3.45, 1.02, 0.32, 1.16, 0.68],
+  nujiang: [3.65, 0.92, 0.32, 1.16, 0.62],
+  canyon: [3.55, 0.90, 0.30, 1.15, 0.60],
+  dune: [3.50, 0.88, 0.28, 1.14, 0.58],
+  sakura: [3.40, 0.96, 0.34, 1.15, 0.62],
 };
 for (const theme of Object.keys(values) as (keyof typeof values)[]) {
   const profile = getTrackLighting(theme);
@@ -64,8 +64,11 @@ for (const theme of Object.keys(values) as (keyof typeof values)[]) {
     assert.deepEqual([camera.left, camera.right, camera.bottom, camera.top, camera.near, camera.far],
       [-coverage / 2, coverage / 2, -coverage / 2, coverage / 2, 5, 280]);
     const texel = coverage / size;
-    assert.ok(shadow.normalBias >= texel * 2.2 && shadow.normalBias <= texel * 2.3 + 1e-6,
-      `normalBias ${shadow.normalBias} must cover PCFSoftShadowMap 2.12-texel kernel for texel=${texel}`);
+    const expectedBiases = computeShadowBiases(coverage, size, 5, 280, profile.sunDir.y);
+    assert.ok(Math.abs(shadow.normalBias - expectedBiases.normalBias) < 1e-6,
+      `normalBias ${shadow.normalBias} must match elevation-compensated bias ${expectedBiases.normalBias}`);
+    assert.ok(shadow.normalBias >= texel * 2.24 && shadow.normalBias <= texel * 2.85 + 1e-6,
+      `normalBias ${shadow.normalBias} out of elevation-compensated bounds for texel=${texel}`);
     assert.ok(shadow.bias < 0 && shadow.bias >= -0.0004);
 
     // At 360 km/h even a distant fixed world point must move by whole shadow texels.
@@ -119,10 +122,10 @@ for (const theme of ['akina', 'mountain', 'bridge', 'island', 'city', 'tunnel'] 
   // Showcase mode tightens frustum for closeup hood/turntable shadows, then restores cleanly on race update.
   shadows.updateShowcase(new THREE.Vector3(10, 0, -20));
   assert.equal(sun.shadow.camera.right - sun.shadow.camera.left, 30);
-  assert.ok(sun.shadow.normalBias >= (30 / 1024) * 2.2 && sun.shadow.normalBias < 0.08);
+  assert.ok(sun.shadow.normalBias >= (30 / 1024) * 2.2 && sun.shadow.normalBias < 0.095);
   shadows.update(new THREE.Vector3(10, 0, -20), forward);
   assert.equal(sun.shadow.camera.right - sun.shadow.camera.left, 64);
-  assert.ok(sun.shadow.normalBias >= (64 / 1024) * 2.2);
+  assert.ok(sun.shadow.normalBias >= (64 / 1024) * 2.5);
 }
 
 for (const id of ['neo-tokyo', 'monaco-harbor', 'sub-zero']) {

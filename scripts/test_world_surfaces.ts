@@ -147,19 +147,19 @@ function auditStreetLights(spline: TrackSpline) {
       }
     }
     // Force overlap at the midpoint (13 * 1.45 m < 24 m) and place a
-    // portal between rows, within range of the first lamp.
+    // portal clear of station 18's 18m exclusion zone so both midpoint zeroing and portal masking are exercised.
     const base = TRACK_CONFIGS.find(cfg => cfg.theme === 'city')!;
     const scale = 1500 * 1.45 / new TrackSpline(base).totalLength;
     const compact = new TrackSpline({
       ...base,
       id: 'compact-legacy-test',
       points: base.points.map(p => ({ ...p, x: p.x * scale, y: p.y * scale, z: p.z * scale })),
-      tunnelZones: [{ tStart: 21.5 / 1500, tEnd: 27.5 / 1500 }],
+      tunnelZones: [{ tStart: 62.5 / 1500, tEnd: 72.5 / 1500 }],
     });
     auditStreetLights(compact);
     const { spill } = buildStreetLightLayout(compact);
-    assert.ok(spill![18] > 0 && spill![20] > 0 && spill![30] > 0);
-    for (const i of [21, 22, 27, 28, 31, 32]) assert.equal(spill![i], 0);
+    assert.ok(spill![18] > 0 && spill![20] > 0 && spill![44] > 0);
+    for (const i of [31, 32, 63, 67, 72]) assert.equal(spill![i], 0);
   } finally {
     if (original) Object.defineProperty(globalThis, 'document', original);
     else Reflect.deleteProperty(globalThis, 'document');
@@ -1017,7 +1017,7 @@ for (const theme of ['akina', 'mountain', 'bridge', 'island'] as const) {
       }
       assert.ok(culled);
       const mat = terrain.material as TriplanarTerrainMaterial;
-      assert.equal(mat.textures.length, 4);
+      assert.equal(mat.textures.length, 2);
       const full = mat.customProgramCacheKey();
       mat.setFullQuality(false);
       assert.notEqual(mat.customProgramCacheKey(), full);

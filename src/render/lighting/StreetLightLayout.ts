@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import type { TrackSpline } from '../../track/TrackSpline';
 import type { TrackConfig, TrackTheme } from '../../types';
-import { buildTunnelRoadAttribute, getTunnelZonesInMeters, TUNNEL_RAIL_OFFSET } from './TunnelLighting';
+import { buildTunnelRoadAttribute, evaluateTunnelEnvelopeAtDistance, getTunnelZonesInMeters, TUNNEL_RAIL_OFFSET } from './TunnelLighting';
+import { resolveLightingRegime } from './PhotometryResolver';
+import { TUNNEL_PHOTOMETRY } from './PhotometrySpec';
 import { isDaytimeTrack } from './WorldLighting';
 
 export function getStreetLightStyle(theme: TrackTheme) {
@@ -95,12 +97,23 @@ export function buildStreetLightLayout(spline: TrackSpline, entryMobile = false)
   const endIdx = dense ? n - 6 : n - 18;
   const step = totalLength / n;
   const nominalPitchM = lampInterval * step;
+  const zones = getTunnelZonesInMeters(spline);
+  const regime = resolveLightingRegime(cfg.theme);
+  const portalExclusionM = TUNNEL_PHOTOMETRY.portal.streetlightExclusionM;
 
   const stations: StreetLightStation[] = [];
   for (let i = startIdx; i < endIdx; i += lampInterval) {
     const t = i / n;
+    const s = i * step;
     const f = samples[i];
     if (spline.isInTunnel(t) || f.up.y < 0.78) continue;
+    // Exclude poles within 18m of any tunnel portal (including wrapped loop seams) so fixtures never clip collars.
+    const nearPortal = zones.some(
+      (z) =>
+        Math.abs(signedLoopDelta(s, z.start, totalLength)) < portalExclusionM ||
+        Math.abs(signedLoopDelta(s, z.end, totalLength)) < portalExclusionM
+    );
+    if (nearPortal) continue;
     const routeT = cfg.isReverseVariant ? 1 - t : t;
     if (cfg.theme === 'manx') {
       const inTown = routeT < 0.052 || (routeT > 0.328 && routeT < 0.402) ||
@@ -142,7 +155,6 @@ export function buildStreetLightLayout(spline: TrackSpline, entryMobile = false)
   }
 
   if (road && spill) {
-    const zones = getTunnelZonesInMeters(spline);
     for (let k = 0; k < stations.length; k++) {
       const a = stations[k], b = stations[(k + 1) % stations.length];
       const end = b.sample + (b.sample <= a.sample ? n : 0);
@@ -151,6 +163,9 @@ export function buildStreetLightLayout(spline: TrackSpline, entryMobile = false)
         const i = j % n;
         const station = j <= mid ? a : b;
         const ds = (j <= mid ? j - a.sample : j - end) * step;
+        const sRow = i * step;
+        const tunPresence = zones.length > 0 ? evaluateTunnelEnvelopeAtDistance(sRow, zones, regime).presence : 0;
+        const openVis = 1 - tunPresence;
         // Mask both ends of any triangle crossing a switch or portal. Keep
         // the actual head coordinates even at zero weight for adjacent faces.
         const inTunnelRow = cfg.tunnelZones.some(z => (i + 1) / n >= z.tStart && (i - 1) / n <= z.tEnd);
@@ -168,7 +183,6 @@ export function buildStreetLightLayout(spline: TrackSpline, entryMobile = false)
           // eliminates 3.0-3.25 Hz periodic dark seams while respecting tunnel portals.
           let env = 0;
           if (!inTunnelRow) {
-            const sRow = i * step;
             const prevIdx = (k - 1 + stations.length) % stations.length;
             const nextIdx = (k + 1) % stations.length;
             const next2Idx = (k + 2) % stations.length;
@@ -188,9 +202,9 @@ export function buildStreetLightLayout(spline: TrackSpline, entryMobile = false)
             env = Math.min(1.12, env / 1.25307);
           }
           overlap[i * 2] = overlap[i * 2 + 1] = env;
-          spill[i] = Math.round(255 * Math.min(1, env * 0.92));
+          spill[i] = Math.round(255 * Math.min(1, env * 0.92 * openVis));
         } else {
-          spill[i] = Math.round(255 * mask * Math.exp(-ds * ds / 144));
+          spill[i] = Math.round(255 * mask * Math.exp(-ds * ds / 144) * openVis);
         }
       }
     }

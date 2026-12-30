@@ -25,7 +25,13 @@ const SHOWCASE_FAR = 220;
  * scaling normalBias to 2.25 * texelSize prevents self-shadowing acne on curved car hoods
  * across all quality tiers and grazing sun elevations without detaching grounded shadows.
  */
-export function computeShadowBiases(coverage: number, mapSize: number, near: number, far: number): {
+export function computeShadowBiases(
+  coverage: number,
+  mapSize: number,
+  near: number,
+  far: number,
+  directionY = 1
+): {
   texelSize: number;
   bias: number;
   normalBias: number;
@@ -33,10 +39,12 @@ export function computeShadowBiases(coverage: number, mapSize: number, near: num
   const safeSize = Math.max(256, mapSize);
   const texelSize = coverage / safeSize;
   const depthSpan = Math.max(1, far - near);
+  // Bounded slope compensation for grazing dusk/night sun elevations (e.g. ~22 deg -> +0.51 texel).
+  const grazing = 1 - THREE.MathUtils.smoothstep(Math.abs(directionY), 0.32, 0.62);
   return {
     texelSize,
-    bias: -Math.min(0.0004, (texelSize * 0.25) / depthSpan),
-    normalBias: Math.max(0.02, texelSize * 2.25),
+    bias: -Math.min(0.0004, (texelSize * (0.25 + 0.20 * grazing)) / depthSpan),
+    normalBias: Math.max(0.02, texelSize * (2.25 + 0.55 * grazing)),
   };
 }
 
@@ -60,6 +68,12 @@ export class SunShadowController {
     this.direction.copy(direction).normalize();
     this.lightToWorld.lookAt(this.direction, this.ls.set(0, 0, 0), this.sun.shadow.camera.up);
     this.worldToLight.copy(this.lightToWorld).transpose();
+    if (this.coverage > 0 && this.sun.castShadow) {
+      const cam = this.sun.shadow.camera;
+      const biases = computeShadowBiases(this.coverage, this.mapSize, cam.near, cam.far, this.direction.y);
+      this.sun.shadow.bias = biases.bias;
+      this.sun.shadow.normalBias = biases.normalBias;
+    }
   }
 
   configure(preset: QualityPreset, entryMobile: boolean, daytime = true): void {
@@ -81,7 +95,7 @@ export class SunShadowController {
 
   private applyFrustum(coverage: number, near: number, far: number): void {
     const shadow = this.sun.shadow;
-    const biases = computeShadowBiases(coverage, this.mapSize, near, far);
+    const biases = computeShadowBiases(coverage, this.mapSize, near, far, this.direction.y);
     this.coverage = coverage;
     this.texelSize = biases.texelSize;
     shadow.bias = biases.bias;

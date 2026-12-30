@@ -87,6 +87,7 @@ import { getTrackLighting, isDaytimeTrack, WorldLighting } from '../render/light
 import { computeUserExposure, resolveBloomSettings } from '../render/lighting/PhotometryResolver';
 import {
   getTrackTrafficSide,
+  resetHeadlightSmoothing,
   resetSharedHeadlightUniforms,
   updateSharedHeadlightUniforms,
 } from '../render/lighting/HeadlightProjection';
@@ -1279,6 +1280,13 @@ export class GameEngine {
             const nextModel = new CarModel(nextSpec, undefined, undefined, true);
             nextModel.applyVisualLoadout(loadout, pack);
             nextModel.setLowQualityMode(settingsManager.settings.graphics.qualityPreset === 'low');
+            nextModel.setAnalyticalHeadlightsActive(!getHardwareCapabilities().entryMobile);
+            nextModel.setHeadlightBeamFactor(
+              isDaytimeTrack(this.spline.config.theme)
+                ? this.vehicleLighting.evaluateCachedTunnelHeadlightFactor(racer.frame.t)
+                : 1
+            );
+            resetHeadlightSmoothing();
             this.scene.add(nextModel.root);
 
             // Keep the physics instance, including private brake, yaw, ramp and boost integrators.
@@ -1802,9 +1810,12 @@ export class GameEngine {
       }
       if (this.playerRacer) {
         const pm = this.playerRacer.model;
+        const rampH = this.spline.getRampSurface(this.playerRacer.s, this.playerRacer.d).height;
         updateSharedHeadlightUniforms({
           camera,
+          chassis: pm.chassis,
           driftYawPivot: pm.driftYawPivot,
+          roadUp: this.playerRacer.frame.up,
           headlightFactor: pm.getHeadlightBeamFactor(),
           headlightTintHex: pm.getHeadlightTintHex(),
           halfLampSpacingM: pm.getHeadlightMountHalfWidth(),
@@ -1813,6 +1824,9 @@ export class GameEngine {
           trafficSide: getTrackTrafficSide(this.spline.config),
           routeTotalLengthM: this.spline.totalLength,
           routeS: this.playerRacer.frame.t * this.spline.totalLength,
+          heightAboveRoadM: Math.max(0, this.playerRacer.h - rampH),
+          isAirborne: this.playerRacer.isAirborne,
+          dt: 1 / 60,
         });
       } else {
         resetSharedHeadlightUniforms();
@@ -1823,6 +1837,7 @@ export class GameEngine {
           ? this.selectedRoute.startT * this.spline.totalLength + 16
           : 16;
       const tNorm = ((startOffset / Math.max(1, this.spline.totalLength)) % 1 + 1) % 1;
+      const startFrame = this.spline.getFrameAtDistance(startOffset);
       this.vehicleLighting.updateCar(
         this.showcaseCar.vehicleLighting,
         camera,
@@ -1833,7 +1848,9 @@ export class GameEngine {
       );
       updateSharedHeadlightUniforms({
         camera,
+        chassis: this.showcaseCar.chassis,
         driftYawPivot: this.showcaseCar.driftYawPivot,
+        roadUp: startFrame.up,
         headlightFactor: this.showcaseCar.getHeadlightBeamFactor(),
         headlightTintHex: this.showcaseCar.getHeadlightTintHex(),
         halfLampSpacingM: this.showcaseCar.getHeadlightMountHalfWidth(),
@@ -1842,6 +1859,9 @@ export class GameEngine {
         trafficSide: getTrackTrafficSide(this.spline.config),
         routeTotalLengthM: this.spline.totalLength,
         routeS: tNorm * this.spline.totalLength,
+        heightAboveRoadM: 0,
+        isAirborne: false,
+        dt: 1 / 60,
       });
     } else {
       resetSharedHeadlightUniforms();
@@ -2169,12 +2189,12 @@ export class GameEngine {
     const activeGraphics = this.benchmarkGraphics ?? (import.meta.env.DEV ? this.previewGraphics : undefined) ?? settingsManager.settings.graphics;
     const entryMobile = getHardwareCapabilities().entryMobile;
     const shadowsEnabled = this.benchmark?.options.shadows ?? (!entryMobile && activeGraphics.qualityPreset !== 'low');
+    this.sunShadows.setDirection(lighting.sunDir);
     this.sunShadows.configure(
       shadowsEnabled && activeGraphics.qualityPreset === 'low' ? 'medium' : activeGraphics.qualityPreset,
       !shadowsEnabled,
       isDaytimeTrack(cfg.theme)
     );
-    this.sunShadows.setDirection(lighting.sunDir);
     this.syncBloom(activeGraphics);
     this.baseExposure = lighting.exposure;
     this.syncExposure();
@@ -2896,6 +2916,7 @@ export class GameEngine {
     this.cameraController.resetSnap();
     if (this.playerRacer) {
       const day = isDaytimeTrack(this.spline.config.theme);
+      resetHeadlightSmoothing();
       this.playerRacer.model.setAnalyticalHeadlightsActive(!getHardwareCapabilities().entryMobile);
       this.playerRacer.model.setHeadlightBeamFactor(
         day ? this.vehicleLighting.evaluateCachedTunnelHeadlightFactor(this.playerRacer.frame.t) : 1
