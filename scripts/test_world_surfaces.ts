@@ -740,6 +740,68 @@ function auditDaytime(spline: TrackSpline, world: THREE.Group, mounts: Mount[]) 
   assert.deepEqual(errors, { floating: 0, buried: 0, road: 0, submerged: 0 });
 }
 
+// Stage C: collect each building's full height across all facade shapes, including twin shafts.
+function auditIslandHarbor(spline: TrackSpline, world: THREE.Group) {
+  const meshes: THREE.InstancedMesh[] = [];
+  world.traverse(o => {
+    if (o instanceof THREE.InstancedMesh && o.name.startsWith('harbor_')) meshes.push(o);
+  });
+  assert.equal(meshes.length, 8);
+  assert.equal(new Set(meshes.map(mesh => mesh.material)).size, 4);
+  const plots: { x: number; z: number; radius: number; base: number; seed: number }[] = [];
+  const tops = new Map<number, number>();
+  const matrix = new THREE.Matrix4(), size = new THREE.Vector3();
+  for (const mesh of meshes) {
+    const data = mesh.geometry.getAttribute('aBldgSeed');
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      size.setFromMatrixScale(matrix);
+      if (mesh.name === 'harbor_roofs') {
+        // Normal roof equipment fits within 5 m. Antenna masts are 21 m tall.
+        assert.ok(size.y <= 5, `island roof ${i} has a mast`);
+      }
+      if (!data) continue;
+      const seed = data.getY(i), y = matrix.elements[13];
+      tops.set(seed, Math.max(tops.get(seed) ?? -Infinity, y + size.y / 2));
+      if (data.getW(i) !== CityRole.Podium) continue;
+      plots.push({ x: matrix.elements[12], z: matrix.elements[14], radius: 0.53 * Math.hypot(size.x, size.z),
+        base: y - size.y / 2, seed });
+    }
+  }
+  assert.equal(plots.length, 145);
+  assert.equal(tops.size, plots.length);
+  const zones = [0, 0, 0, 0, 0];
+  const ranges = [[15, 25], [20, 32], [18, 30], [48, 68], [26, 42]];
+  for (const [i, { x, z, radius, base, seed }] of plots.entries()) {
+    const zone = x < 270 ? 0 : z < -205 ? 1 : z >= 220 ? 2
+      : Math.hypot((x - 540) / 105, (z - 95) / 90) <= 1 ? 3 : 4;
+    zones[zone]++;
+    const [min, max] = ranges[zone], h = tops.get(seed)! - base;
+    assert.ok(h >= min && h <= max, `island plot ${i} height ${h} outside ${min}-${max} m`);
+    const distance = Math.abs(z + 0.244 * x) / Math.hypot(1, 0.244);
+    assert.ok(distance >= 26 + radius, `island plot ${i} blocks the volcano corridor`);
+    for (let j = 0; j < i; j++) {
+      const other = plots[j];
+      assert.ok(Math.hypot(x - other.x, z - other.z) >= radius + other.radius,
+        `island plots ${i} and ${j} overlap`);
+    }
+  }
+  assert.deepEqual(zones, [33, 31, 33, 8, 40]);
+
+  const peak = new THREE.Vector3(1316.41, 324.94, -320.50);
+  for (const t of [0, 0.928, 0.945]) {
+    const eye = spline.getFrameAtDistance(forwardT(spline, t) * spline.totalLength).pos.clone();
+    eye.y += 2;
+    const ray = new THREE.Raycaster(eye, peak.clone().sub(eye).normalize(), 0, eye.distanceTo(peak));
+    const [hit] = ray.intersectObjects(meshes, false);
+    assert.ok(!hit, `island volcano blocked at t=${t} by ${hit?.object.name} instance ${hit?.instanceId}`);
+  }
+  return meshes.map(mesh => ({
+    name: mesh.name, matrices: mesh.instanceMatrix.array.slice(),
+    seeds: mesh.geometry.getAttribute('aBldgSeed')?.array.slice(),
+  }));
+}
+
 // Audit the generated transforms separately from the placement sampler.
 function auditTwilight(spline: TrackSpline, world: THREE.Group, mounts: Mount[], ocean: THREE.Mesh) {
   const { theme } = spline.config;
@@ -977,6 +1039,7 @@ function auditTwilight(spline: TrackSpline, world: THREE.Group, mounts: Mount[],
 }
 
 for (const theme of ['akina', 'mountain', 'bridge', 'island'] as const) {
+  let forwardHarbor: ReturnType<typeof auditIslandHarbor> | undefined;
   const cfg = TRACK_CONFIGS.find(c => c.theme === theme)!;
   for (const direction of ['forward', 'reverse'] as const) {
     const spline = new TrackSpline(createTrackVariant(cfg, direction));
@@ -998,6 +1061,11 @@ for (const theme of ['akina', 'mountain', 'bridge', 'island'] as const) {
       : buildGrandIslandWorld(...args, []);
     while (!steps.next().done) assert.equal(mounts.length, 0, 'yield before acquiring shared kits');
     auditTwilight(spline, world, mounts, ocean);
+    if (theme === 'island') {
+      const harbor = auditIslandHarbor(spline, world);
+      if (direction === 'forward') forwardHarbor = harbor;
+      else assert.deepEqual(harbor, forwardHarbor, 'island harbor matrices or seeds changed in reverse');
+    }
     const terrain = world.getObjectByName(theme + '_terrain') as THREE.Mesh | undefined;
     if (terrain) {
       const geometry = terrain.geometry as THREE.PlaneGeometry;

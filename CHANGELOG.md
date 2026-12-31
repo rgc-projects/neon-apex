@@ -7,6 +7,10 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ## [Unreleased — v2.5.8 Staging] — 2026-12-31
 
+- **v3.6.0-C Wave 1 Stage C（极境环岛大满贯 `apex-island` 五区低缓海岛度假港与 52m 火山主视廊 · Gemini × GPT `gpt-6.3-astra` · `src/track/BayLandmarks.ts`, `scripts/test_world_surfaces.ts`）**：
+  - 将环岛 145 栋原本最高达 `315.14 m`（71 栋带天线）抢压火山的随机高楼重组为五区海岛度假港（西岸滨海公寓 33 栋 `15–25m` / 北岸度假酒店 31 栋 `20–32m` / 南岸游艇港 33 栋 `18–30m` / 中央度假酒店主楼 8 栋 `48–68m` / 内陆度假街区 40 栋 `26–42m`，全部 `antenna: false`，最高 `62.14 m`，三角面净降 `-13.08%`，0 新增 DrawCall）；
+  - 沿起终点 `(0,0) → 火山峰顶 (1316.41,-320.50)` 建立 `52 m` 净宽火山主视廊，确定性迁移 15 处地块并保持 7,249 次原始 RNG 消耗顺序（后续森林/岩石零漂移，`hyperion-bay` 110 栋矩阵与种子 100% 零改动）；
+  - 新增五区分布、火山视廊净距与 `t=0/0.928/0.945` 火山视线零遮挡回归断言；全量 33/33 单测、三端 `check:strip`（`38.09 MiB`）、Chrome 70 审计与 4 机位 `1600×900` 实机抓拍 0 报错通过。
 - **v3.6.0-B Wave 1 Stage B + B.2（海湾跨海大桥 3 组团阶梯滨海 CBD 天际线、连续海堤与全 14 图距离牌/箭头牌避让及立柱接地 · Gemini × GPT `gpt-6.3-astra` 联合审定实施 · `src/track/BayLandmarks.ts`, `src/track/TrackBuilder.ts`, `scripts/test_world_surfaces.ts`, `scripts/test_streetlight_flicker.ts`）**：
   - **跨海大桥 110 栋港湾建筑重组为 3 组团阶梯滨海 CBD + 彻底敞开左前落日海景**：清空西北侧（`x < -120 && z < 180`）所有孤立高楼，将 110 栋建筑重组为东北主金融中心半岛（52 栋含 2 座超高层地标，西北前缘 8 栋渐进西延改善北端入弯直道右前方引导）、东南滨海商业/游艇湾（36 栋，南湾 14 栋向北推近 140m 增强离岸直道中景尺度）与西南远景低密港口区（22 栋）；并确保海岛（`island`）正反向 `145/145` 栋建筑坐标与 RNG 序列 `100%` 零回归；
   - **连续填海混凝土海堤与暖金滨海灯带（`bay_seawall` + `bay_seawall_lights`，仅 2 静态合批 DrawCall）**：将 110 栋独立黑底座融为 4 块连续滨海填海护岸（平台顶面 `+6.81m` 与 `+7.00m` 独立码头留足 19cm 深度缓冲，滨海暖金灯带高 `1.35m`），同步为 `bridge` 的 `harbor_quays` 接入 `'bridge'` 黄昏光度限制；

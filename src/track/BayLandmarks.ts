@@ -352,26 +352,65 @@ export function harbor(spline: TrackSpline, group: THREE.Group, resources: World
   const m = new THREE.Matrix4();
 
   if (land) {
-    // Island resort harbor layout (preserved intact for Stage C)
-    for (let k = 0; k < 4500 && towers.length < target; k++) {
-      // Consume HEAD's angle and radius draws to preserve all 145 island towers and the subsequent forest RNG.
+    // Finish the original rejection sampling before moving any parcel. The forest shares this RNG.
+    const layout: { x: number; y: number; z: number; w: number; d: number; radius: number; u: number }[] = [];
+    const occupied = sites.slice();
+    const flat = (x: number, y: number, z: number, w: number, d: number) => {
+      if (y <= waterY + 1) return false;
+      for (const a of [-0.5, 0, 0.5]) for (const b of [-0.5, 0, 0.5]) {
+        if (Math.abs(height(x + w * a, z + d * b) - y) > 0.01) return false;
+      }
+      return true;
+    };
+    for (let k = 0; k < 4500 && layout.length < target; k++) {
+      // Preserve the legacy angle and radius draws, even for rejected candidates.
       void rand(); void rand();
       const x = 147 + rand() * 592;
       const z = -390 + rand() * 830;
       const w = 21 + rand() * 24;
       const d = w * (0.7 + rand() * 0.5), r = 0.53 * Math.hypot(w, d);
       if (!setback(x, z, r + 14) ||
-        sites.some(o => (o.x - x) ** 2 + (o.z - z) ** 2 < (r + o.radius) ** 2)) continue;
+        occupied.some(o => (o.x - x) ** 2 + (o.z - z) ** 2 < (r + o.radius) ** 2)) continue;
       const y = height(x, z);
-      let flat = y > waterY + 1;
-      for (const u of [-0.5, 0, 0.5]) for (const v of [-0.5, 0, 0.5]) {
-        if (Math.abs(height(x + w * u, z + d * v) - y) > 0.01) flat = false;
-      }
-      if (!flat) continue;
-      sites.push({ x, z, radius: r });
-      const h = 54 + rand() * (x < 245 ? 100 : 210);
+      if (!flat(x, y, z, w, d)) continue;
+      const plot = { x, y, z, w, d, radius: r, u: rand() };
+      occupied.push(plot);
+      layout.push(plot);
+    }
+
+    // Accepted indices, in order from the original layout. Keep a 52 m view to the volcano.
+    const moves: Partial<Record<number, [number, number]>> = {
+      16: [299, -30], 25: [675, -214], 30: [155, -86], 33: [395, -54], 42: [595, -102],
+      44: [251, -6], 61: [475, -62], 84: [179, 2], 85: [427, -150], 87: [739, -70],
+      103: [507, -166], 104: [579, -190], 106: [211, -6], 123: [243, -102], 140: [691, -278],
+    };
+    const sightDistance = (x: number, z: number) => Math.abs(z + 0.244 * x) / Math.hypot(1, 0.244);
+    const adjusted = layout.map((plot, i) => {
+      const destination = moves[i];
+      if (!destination || sightDistance(plot.x, plot.z) >= 26 + plot.radius) return plot;
+      const [x, z] = destination, w = 22, d = 18;
+      return { x, y: height(x, z), z, w, d, radius: 0.53 * Math.hypot(w, d), u: plot.u };
+    });
+    // Validate all destinations together, including the outer quay and a metre between circles.
+    // Publish only one complete layout so a failed move cannot leave a stale reservation.
+    const safe = adjusted.every((plot, i) => {
+      const { x, y, z, w, d, radius: r } = plot;
+      if (sightDistance(x, z) < 26 + r) return false;
+      if (plot === layout[i]) return true;
+      const overlaps = (o: typeof sites[number]) =>
+        o !== plot && (o.x - x) ** 2 + (o.z - z) ** 2 < (r + o.radius + 1) ** 2;
+      return setback(x, z, r + 14) && flat(x, y, z, w, d) && flat(x, y, z, w * scale, d * scale) &&
+        !sites.some(overlaps) && !adjusted.some(overlaps);
+    });
+    for (const { x, y, z, w, d, radius, u } of safe ? adjusted : layout) {
+      const h = x < 270 ? 15 + 10 * u                       // West coast apartments
+        : z < -205 ? 20 + 12 * u                           // North shore hotels
+        : z >= 220 ? 18 + 12 * u                           // South marina
+        : Math.hypot((x - 540) / 105, (z - 95) / 90) <= 1
+          ? 48 + 20 * u : 26 + 16 * u;                     // Central hotels / inland resort
+      sites.push({ x, z, radius });
       quays.setMatrixAt(towers.length, m.makeScale(w * scale, 1, d * scale).setPosition(x, y + 0.5, z));
-      towers.push({ x, y: y + 1, z, width: w, depth: d, height: 1.21 * h - 1, antenna: h > 155 });
+      towers.push({ x, y: y + 1, z, width: w, depth: d, height: h, antenna: false });
     }
   } else {
     // Bridge Stage B: 3 stepped waterfront CBD clusters + continuous reclaimed seawall,
