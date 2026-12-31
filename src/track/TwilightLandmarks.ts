@@ -157,8 +157,9 @@ export function summit(group: THREE.Group, resources: WorldResources, land: Twil
   mount(pavilion, house);
   mount(group, pavilion);
 
-  // Two staggered rows on either side of the Ikaho straight. All nine
-  // foundation probes must agree before admitting an inn to the batch.
+  // Three stepped hot-spring quarters along the Ikaho terrace (West Entry 14-21m,
+  // Central Onsen Core 20-32m, East Village 13-23m) with organic facade stagger.
+  // All nine foundation probes must agree before admitting an inn to the batch.
   const tiles = hipRoof();
   resources.push(tiles);
   const walls = new THREE.InstancedMesh(cube, timber, 160);
@@ -168,11 +169,22 @@ export function summit(group: THREE.Group, resources: WorldResources, land: Twil
   walls.name = 'ikaho_inns';
   const m = new THREE.Matrix4(), v = new THREE.Vector3();
   let count = 0;
-  for (let k = 0; k < 200 && count < 160; k++) {
-    const x = 1140 + (k % 50) * 32 + rand() * 3;
-    const z = 2446 + (k % 4 < 2 ? 1 : -1) * (k < 100 ? 45 : 85) + rand() * 4;
-    const w = 13 + rand() * 6, d = 10 + rand() * 5, h = 19 + rand() * 7;
-    const yaw = rand() * 0.12 - 0.06, y = land.height(x, z);
+  for (let k = 0; k < 240 && count < 160; k++) {
+    const col = k % 50;
+    const sideSign = k % 4 < 2 ? 1 : -1;
+    const baseDepth = k < 100 ? 46 : 84;
+    const staggerX = ((Math.floor(k / 4) % 2) * 5 - 2.5) + rand() * 4;
+    const staggerZ = ((k % 3) - 1) * 5.5 + (rand() - 0.5) * 6;
+    const x = 1140 + col * 32 + staggerX;
+    const z = 2446 + sideSign * (baseDepth + staggerZ);
+    const core = x >= 1550 && x < 2180;
+    const west = x < 1550;
+    const w = (core ? 14.5 : 12.5) + rand() * 5.5;
+    const d = (core ? 11 : 9.5) + rand() * 4.5;
+    const hRoll = rand();
+    const h = core ? 20 + hRoll * 12 : west ? 14 + hRoll * 7 : 13 + hRoll * 10;
+    const yaw = (rand() - 0.5) * 0.22;
+    const y = land.height(x, z);
     const radius = Math.hypot(w, d) * 0.63;
     if (!land.clear(x, z, radius)) continue;
     m.makeRotationY(yaw).setPosition(x, y, z);
@@ -186,9 +198,10 @@ export function summit(group: THREE.Group, resources: WorldResources, land: Twil
     const transform = (a: number, b: number, c: number, dy: number) =>
       m.makeRotationY(yaw).scale(v.set(a, b, c)).setPosition(x, y + dy, z);
     walls.setMatrixAt(count, transform(w, h, d, h * 0.5));
-    roofs.setMatrixAt(count, transform(w * 1.23, 4, d * 1.23, h));
+    roofs.setMatrixAt(count, transform(w * 1.23, core ? 4.4 : 3.6, d * 1.23, h));
+    const winH = Math.min(2.6, h * 0.14);
     for (let row = 0; row < 3; row++) {
-      windows.setMatrixAt(3 * count + row, transform(w + 0.1, 2.6, d + 0.1, h * (0.24 + row * 0.31)));
+      windows.setMatrixAt(3 * count + row, transform(w + 0.1, winH, d + 0.1, h * (0.22 + row * 0.29)));
     }
     for (let i = 0; i < 6; i++) {
       const dx = (i / 5 - 0.5) * w;

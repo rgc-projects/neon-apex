@@ -7,6 +7,10 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ## [Unreleased — v2.5.8 Staging] — 2026-12-31
 
+- **v3.6.0-F Wave 2 Batch 4（苍松暗夜盘山道 `akina-touge` 鸟居/开谷林窗 + 极夜苍穹 `super-akina` 伊香保 160 栋温泉三区重构与榛名湖跨湖视窗 · Gemini × GPT 联合方案 · `src/track/TwilightLandmarks.ts`, `src/render/assets/ConiferBuilder.ts`, `scripts/test_world_surfaces.ts`）**：
+  - **极夜苍穹伊香保温泉街（160 栋全量保留、0 新增 DrawCall）**：打破 4 条规则平行横排与单一 `19–26m` 高度，重构为西侧入口（`14–21m`）、温泉核心（`20–32m`）与东侧山村（`13–23m`）三大阶梯街区并增加有机错位与朝向变化（全部满足 9 点贴地 `< 0.005m`、核心区均高显著高于西/东区 `≥ 5.5m`）；
+  - **双山道杉林视窗重构（严格隔离 `mountain / akina`，`island` 660 棵与 `fjord` 1150 棵字节级冻结）**：为 4 座 / 9 座鸟居前方 `52–64m` 清出近路取景窗，为 `akina-touge` 建立 `0.30–0.38` 密林道与 `0.70–0.80` 背光弯开谷视窗，为 `super-akina` 打通榛名湖临湖跨湖视窗与 `0.42–0.48` 背光弯天际线留白；
+  - **全量门禁全绿**：33/33 单测（正反向 `akina / mountain / bridge / island` `floating/buried/road/submerged = 0`）、三端 `check:strip`（`38.10 MiB`）、Chrome 70 审计与实机 `1600×900` 核验 0 报错通过。
 - **v3.6.0-E Wave 2 Batch 3（星穹过山车 `apex-coaster` 码头防重叠与回环/摩天轮留白 + 极光星湾 `aurora-fjord` 岩石九点接地修复与八村主次分级 · Gemini × GPT `gpt-6.3-astra` · `src/track/SpectacleScenery.ts`, `scripts/test_world_surfaces.ts`）**：
   - **星穹过山车（244 地块全量保留、0 新增 DrawCall）**：修复跨组团 `(-188,-1140) / (-130,-1164)` 码头 3.56m 水平重叠（宽度 `38m → 35m` 留出 `1.30m` 间隔）；压低 360° 大回环与摩天轮后景建筑至 `≤ 54.98m` 凸显主地标星空剪影，保留螺旋主塔避让区与北岸 3 座远景锚点高塔；
   - **极光星湾（44 栋渔村 / 1150 杉树 / 72 山石 / 125 近景石全量保留、0 新增 DrawCall）**：将岩石生成统一升级为最终渲染地形 9 点最低接地（正反向 `174 / 176` 处岩石底面离地探针全部归零、0 超深埋地、0 浸没）；抬升主港与西岸核心渔村木屋至 `9–11m` 拉开八村主次；

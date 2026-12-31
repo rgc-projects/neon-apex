@@ -90,11 +90,60 @@ export function plantCedars(spline: TrackSpline, group: THREE.Group, resources: 
   kits.registerFoliage(mat, depth);
   resources.push(geo, map, mat, depth);
   const island = spline.config.theme === 'island';
+  const mountain = spline.config.theme === 'mountain';
+  const akina = spline.config.theme === 'akina';
+  const mountainTorii = [0.06, 0.34, 0.68, 0.90];
+  const akinaTorii = [0.072, 0.155, 0.248, 0.352, 0.472, 0.682, 0.778, 0.875, 0.986];
+  const toriiList = mountain ? mountainTorii : akina ? akinaTorii : null;
+  const trackLen = spline.totalLength;
   const trees: THREE.Matrix4[] = [];
-  for (let k = 0; k < count * 40 && trees.length < count; k++) {
+  for (let k = 0; k < count * 50 && trees.length < count; k++) {
     const t = island ? 0.23 + rand() * 0.29 : rand();
     const f = spline.samples[Math.floor(forwardT(spline, t) * spline.sampleCount) % spline.sampleCount];
-    const d = (spline.halfWidth + 10 + rand() ** 1.85 * 163) * (rand() < 0.5 ? -1 : 1);
+    let d = (spline.halfWidth + 10 + rand() ** 1.85 * 163) * (rand() < 0.5 ? -1 : 1);
+    if (mountain || akina) {
+      // 1. Torii approach sight-windows: keep 6..64m ahead of each torii free of near-road blocking crowns
+      if (toriiList) {
+        const clearAhead = mountain ? 64 : 52;
+        const clearLat = spline.halfWidth + (mountain ? 28 : 24);
+        let inToriiWindow = false;
+        for (const tt of toriiList) {
+          const ahead = ((tt - t + 1) % 1) * trackLen;
+          if (ahead > 6 && ahead < clearAhead) { inToriiWindow = true; break; }
+        }
+        if (inToriiWindow && Math.abs(d) < clearLat) {
+          d = Math.sign(d) * (clearLat + 4 + rand() * 88);
+        }
+      }
+      // 2. Mountain pass: dense pine corridor at 0.30..0.38 vs open valley window on outer bend at 0.70..0.80
+      if (mountain) {
+        if (t >= 0.30 && t <= 0.38 && Math.abs(d) > spline.halfWidth + 72) {
+          d = Math.sign(d) * (spline.halfWidth + 11 + rand() * 54);
+        } else if (t >= 0.70 && t <= 0.80) {
+          const outerSign = f.curvature >= 0 ? -1 : 1;
+          if (Math.sign(d) === outerSign && Math.abs(d) < spline.halfWidth + 46) {
+            d = -outerSign * (spline.halfWidth + 14 + rand() * 78);
+          }
+        }
+      }
+      // 3. Super Akina: open Lake Haruna cross-lake vista window + backlit hairpin outer skyline clearance
+      if (akina) {
+        if (t >= 0.42 && t <= 0.48) {
+          const outerSign = f.curvature >= 0 ? -1 : 1;
+          if (Math.sign(d) === outerSign && Math.abs(d) < spline.halfWidth + 42) {
+            d = -outerSign * (spline.halfWidth + 16 + rand() * 92);
+          }
+        }
+        const candX = f.pos.x + f.flatRight.x * d;
+        const candZ = f.pos.z + f.flatRight.z * d;
+        const lakeDx = 640 - f.pos.x, lakeDz = -960 - f.pos.z;
+        const lakeDist = Math.hypot(candX - 640, candZ + 960);
+        if (lakeDist < 575 && ((candX - f.pos.x) * lakeDx + (candZ - f.pos.z) * lakeDz) > 0 &&
+            Math.abs(d) < spline.halfWidth + 52) {
+          d = -d;
+        }
+      }
+    }
     const x = f.pos.x + f.flatRight.x * d, z = f.pos.z + f.flatRight.z * d;
     const h = 16 + rand() * 17, w = h * (0.77 + rand() * 0.3);
     const ground = land.sample(x, z);

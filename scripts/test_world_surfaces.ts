@@ -1395,6 +1395,21 @@ function auditTwilight(spline: TrackSpline, world: THREE.Group, mounts: Mount[],
   }
   if (theme === 'akina') {
     assert.equal(counts.ikaho_inns, 160);
+    const inns = world.getObjectByName('ikaho_inns') as THREE.InstancedMesh;
+    let westSum = 0, westN = 0, coreSum = 0, coreN = 0, eastSum = 0, eastN = 0;
+    for (let i = 0; i < inns.count; i++) {
+      inns.getMatrixAt(i, m);
+      p.setFromMatrixPosition(m);
+      size.setFromMatrixScale(m);
+      assert.ok(size.y >= 13 && size.y <= 32.1, `ikaho inn height ${size.y.toFixed(2)}m out of [13, 32]m`);
+      if (p.x < 1550) { westSum += size.y; westN++; }
+      else if (p.x < 2180) { coreSum += size.y; coreN++; }
+      else { eastSum += size.y; eastN++; }
+    }
+    assert.ok(westN > 20 && coreN > 40 && eastN > 20, `ikaho 3-quarter counts too small: ${westN}/${coreN}/${eastN}`);
+    const coreAvg = coreSum / coreN, westAvg = westSum / westN, eastAvg = eastSum / eastN;
+    assert.ok(coreAvg - westAvg >= 5.5 && coreAvg - eastAvg >= 5.5,
+      `ikaho core average (${coreAvg.toFixed(2)}m) must stand clearly above west (${westAvg.toFixed(2)}m) and east (${eastAvg.toFixed(2)}m)`);
     assert.equal(counts.tower_leg, 4);
     assert.equal(counts.summit_tower, 1);
     assert.equal(counts.tea_pavilion, 1);
