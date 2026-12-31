@@ -20,6 +20,8 @@ import { buildScenery, buildSuperAkinaWorld, buildRealisticMountainPass, buildRe
 import { createManxTerrainModel, forwardT } from '../src/track/PilotRoadside';
 import { createViaductSupports, GROUND_Y } from '../src/track/ViaductSupports';
 import { finishBuild } from '../src/track/BuildSteps';
+import { buildAuroraFjordWorld, buildCoasterHarbor } from '../src/track/SpectacleScenery';
+import type { WorldResources } from '../src/track/DaytimeTerrain';
 
 // Exercise the real instanced lenses and pooled geometry. Only Canvas2D
 // rasterization for the unrelated signs and track textures is stubbed.
@@ -142,9 +144,15 @@ function auditStreetLights(spline: TrackSpline) {
     } });
     for (const cfg of TRACK_CONFIGS) {
       let forward: ReturnType<typeof auditUrban> | undefined;
+      let harbor: ReturnType<typeof auditCoaster> | undefined;
       for (const direction of ['forward', 'reverse'] as const) {
         const spline = new TrackSpline(createTrackVariant(cfg, direction));
         auditStreetLights(spline);
+        if (cfg.theme === 'coaster') {
+          const layout = auditCoaster(spline);
+          if (direction === 'forward') harbor = layout;
+          else assert.deepEqual(layout, harbor, 'coaster reversed waterfront');
+        }
         if (cfg.theme === 'city' || cfg.theme === 'tunnel') {
           const layout = auditUrban(spline);
           if (direction === 'forward') forward = layout;
@@ -911,6 +919,276 @@ function auditIslandHarbor(spline: TrackSpline, world: THREE.Group) {
   }));
 }
 
+// Minimum distance to the continuous road, independent of the builders' spatial index.
+function intersectsRoad(spline: TrackSpline, pos: THREE.Vector3, radius: number, shoulder = 3.6) {
+  const limit = (spline.halfWidth + shoulder + radius) ** 2;
+  for (let i = 0; i < spline.sampleCount; i++) {
+    const a = spline.samples[i].pos, b = spline.samples[(i + 1) % spline.sampleCount].pos;
+    const x = pos.x - a.x, z = pos.z - a.z;
+    if (x * x + z * z > limit * 2) continue;
+    const dx = b.x - a.x, dz = b.z - a.z, lengthSq = dx * dx + dz * dz;
+    const t = lengthSq ? THREE.MathUtils.clamp((x * dx + z * dz) / lengthSq, 0, 1) : 0;
+    if ((x - t * dx) ** 2 + (z - t * dz) ** 2 < limit) return true;
+  }
+  return false;
+}
+
+// Stage E: use the actual quay and facade transforms, including shafts in non-box batches.
+function auditWaterfront(spline: TrackSpline, world: THREE.Group, entryMobile: boolean) {
+  const { theme } = spline.config, fjord = theme === 'fjord';
+  const batches = world.children.filter((o): o is THREE.InstancedMesh =>
+    o instanceof THREE.InstancedMesh && o.name.startsWith(theme + '_'));
+  assert.equal(batches.length, fjord ? 4 : 8);
+  const quays = batches.find(o => o.name === theme + '_quays')!;
+  assert.ok(quays.material instanceof CityGroundMaterial);
+  assert.equal(quays.count, fjord ? 44 : 244);
+  const matrix = new THREE.Matrix4(), center = new THREE.Vector3(), size = new THREE.Vector3();
+  const cube = new THREE.Box3(new THREE.Vector3(-0.5, -0.5, -0.5), new THREE.Vector3(0.5, 0.5, 0.5));
+  const plots = Array.from({ length: quays.count }, (_, i) => {
+    quays.getMatrixAt(i, matrix);
+    center.setFromMatrixPosition(matrix);
+    size.setFromMatrixScale(matrix);
+    assert.ok(Math.abs(size.y - (fjord ? 0.55 : 4.5)) < 0.001);
+    assert.ok(!intersectsRoad(spline, center, Math.hypot(size.x, size.z) / 2), theme + ' quay on road ' + i);
+    return { x: center.x, z: center.z, deck: cube.clone().applyMatrix4(matrix), height: 0, peak: 0 };
+  });
+  for (const [i, { deck }] of plots.entries()) {
+    for (let j = 0; j < i; j++) {
+      const other = plots[j].deck;
+      assert.ok(deck.min.x >= other.max.x || other.min.x >= deck.max.x ||
+        deck.min.z >= other.max.z || other.min.z >= deck.max.z, theme + ' quay overlap ' + i + ',' + j);
+    }
+  }
+  let podiums = 0;
+  for (const mesh of batches) {
+    if (mesh === quays) continue;
+    assert.equal(mesh.userData.cityProfile, fjord ? 'aurora-village' : 'coaster-harbor');
+    const data = mesh.geometry.getAttribute('aBldgSeed');
+    if (data) {
+      assert.ok(mesh.material instanceof CurtainWallMaterial);
+      assert.equal(!!mesh.material.defines.CITY_ENTRY, entryMobile);
+    }
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      const box = cube.clone().applyMatrix4(matrix);
+      // Containment in a road-clear, disjoint deck also covers offset twins, roofs and lights.
+      const plot = plots.find(({ deck }) => box.min.x >= deck.min.x && box.max.x <= deck.max.x &&
+        box.min.z >= deck.min.z && box.max.z <= deck.max.z);
+      assert.ok(plot && box.min.y >= plot.deck.max.y - 0.002, mesh.name + ' off quay ' + i);
+      plot.peak = Math.max(plot.peak, box.max.y - plot.deck.max.y);
+      if (!data) continue;
+      if (data.getW(i) === CityRole.Podium) {
+        assert.equal(plot, plots[podiums++]);
+        assert.equal(matrix.elements[12], plot.x);
+        assert.equal(matrix.elements[14], plot.z);
+        assert.ok(Math.abs(box.min.y - plot.deck.max.y) < 0.002);
+        const scale = fjord ? 1.42 : 1.62;
+        plot.deck.getSize(size);
+        assert.ok(Math.abs(size.x - matrix.elements[0] * scale) < 0.001);
+        assert.ok(Math.abs(size.z - matrix.elements[10] * scale) < 0.001);
+      }
+      plot.height = Math.max(plot.height, box.max.y - plot.deck.max.y);
+    }
+  }
+  assert.equal(podiums, plots.length);
+  const layout = batches.map(mesh => ({
+    name: mesh.name, matrices: mesh.instanceMatrix.array, seeds: mesh.geometry.getAttribute('aBldgSeed')?.array,
+  }));
+  return { plots, layout };
+}
+
+function auditCoaster(spline: TrackSpline) {
+  const world = buildScenery(spline);
+  const { plots, layout } = auditWaterfront(spline, world.group, false);
+  const water = GROUND_Y.coaster;
+  let loop = 0, anchors = 0, maxLoop = 0;
+  for (const { x, z, deck, height, peak } of plots) {
+    assert.ok(deck.min.y < water && deck.max.y === water + 4);
+    assert.ok(Math.hypot(x + 225, z + 560) >= 185 && Math.hypot(x - 695, z + 805) >= 240);
+    const seam = (x === -188 && z === -1140) || (x === -130 && z === -1164);
+    assert.ok(Math.abs(deck.max.x - deck.min.x - (seam ? 56.7 : 61.56)) < 0.001);
+    assert.ok(Math.abs(deck.max.z - deck.min.z - 61.56) < 0.001);
+    if (Math.abs(x) <= 260) {
+      loop++;
+      maxLoop = Math.max(maxLoop, peak);
+      assert.ok(height >= 23 && peak <= 55, 'loop backdrop including roof ' + peak);
+    } else if (x < 0 && z < -360) {
+      assert.ok(height >= 23 && height <= 55, 'wheel backdrop ' + height);
+    } else if (height >= 180) {
+      assert.ok(z === -1350 && height <= 230, 'tower outside far north shore');
+      anchors++;
+    } else if (x > 260 && z < -400) {
+      assert.ok(height >= 90 && height <= 165, 'helix backdrop ' + height);
+    }
+  }
+  assert.ok(loop > 0 && anchors > 0 && anchors <= 3);
+  const left = plots.find(p => p.x === -188 && p.z === -1140)!;
+  const right = plots.find(p => p.x === -130 && p.z === -1164)!;
+  const gap = right.deck.min.x - left.deck.max.x;
+  assert.ok(Math.abs(gap - 1.3) < 0.001);
+
+  const wheel = world.group.getObjectByName('coaster_ferris')!;
+  assert.deepEqual(wheel.position.toArray(), [-225, water, -560]);
+  const spire = world.group.children.find(o => o.position.x === 695 && o.position.z === -805)!;
+  for (const landmark of [wheel, spire]) {
+    const bounds = new THREE.Box3().setFromObject(landmark);
+    const size = bounds.getSize(new THREE.Vector3());
+    assert.ok(!intersectsRoad(spline, bounds.getCenter(new THREE.Vector3()), Math.hypot(size.x, size.z) / 2));
+  }
+
+  // Vertical columns must stop below every deck, including the lower helix approach.
+  const columns = world.group.children.find(o => o instanceof THREE.InstancedMesh &&
+    o.geometry instanceof THREE.CylinderGeometry && o.geometry.parameters.radiusBottom === 2.2);
+  assert.ok(columns instanceof THREE.InstancedMesh && columns.count > 0);
+  columns.geometry.computeBoundingBox();
+  const matrix = new THREE.Matrix4();
+  const tubes = Array.from({ length: columns.count }, (_, i) => {
+    columns.getMatrixAt(i, matrix);
+    return columns.geometry.boundingBox!.clone().applyMatrix4(matrix);
+  });
+  const edge = spline.samples.map(f => {
+    const bottom = f.pos.clone().addScaledVector(f.up, -3.3);
+    return [bottom.clone().addScaledVector(f.right, -spline.halfWidth), bottom.addScaledVector(f.right, spline.halfWidth)];
+  });
+  for (const [i, [a, b]] of edge.entries()) {
+    const [c, d] = edge[(i + 1) % edge.length];
+    const section = new THREE.Box3().setFromPoints([a, b, c, d]);
+    for (const tube of tubes) {
+      if (!tube.intersectsBox(section)) continue;
+      assert.ok(!tube.intersectsTriangle(new THREE.Triangle(a, b, c)) &&
+        !tube.intersectsTriangle(new THREE.Triangle(b, d, c)), 'column enters deck at sample ' + i);
+    }
+  }
+  const entry = new THREE.Group(), resources: WorldResources = [];
+  buildCoasterHarbor(spline, entry, resources, createSeededRandom(spline.config.id.length * 9137 + 109), water, true);
+  assert.deepEqual(auditWaterfront(spline, entry, true).layout, layout, 'coaster entryMobile changed layout');
+  entry.traverse(o => { if (o instanceof THREE.InstancedMesh) o.dispose(); });
+  resources.forEach(r => r.dispose());
+  world.dispose();
+  console.log('[Stage E] coaster', spline.config.isReverseVariant ? 'reverse' : 'forward',
+    plots.length, 'quays, 0 overlaps, seam', gap.toFixed(2), 'm, loop roof max', maxLoop.toFixed(2), 'm,',
+    anchors, 'north towers,', tubes.length, 'columns, 0 road intersections');
+  return layout;
+}
+
+function auditFjord(spline: TrackSpline, entryMobile: boolean) {
+  const water = GROUND_Y.fjord, reverse = !!spline.config.isReverseVariant;
+  const world = new THREE.Group(), resources: WorldResources = [];
+  const lod = new SceneryLOD(entryMobile ? 'low' : 'ultra');
+  const kits = new EnvironmentKitLoader(world, lod, () => true, true, true);
+  const mounts: Mount[] = [];
+  kits.mount = async (name, matrices, _aerial, tier) => { mounts.push({ name, matrices, tier }); };
+  const rand = createSeededRandom(spline.config.id.length * 9137 + 109);
+  finishBuild(buildAuroraFjordWorld(spline, world, resources, rand, water, [], lod, kits, !entryMobile, entryMobile));
+  const { plots, layout } = auditWaterfront(spline, world, entryMobile);
+  const terrain = world.getObjectByName('fjord_terrain') as THREE.Mesh<THREE.PlaneGeometry>;
+  const { widthSegments, heightSegments } = terrain.geometry.parameters;
+  assert.deepEqual([widthSegments, heightSegments, terrain.geometry.index!.count], [260, 260, 260 * 260 * 6]);
+  assert.ok(terrain.material instanceof TriplanarTerrainMaterial);
+  const surface = raycastSurface([terrain]);
+  auditDeck(spline, (x, z) => {
+    const y = surface(x, z);
+    assert.ok(Number.isFinite(y), 'missing fjord terrain below deck');
+    return y;
+  });
+
+  const villages = [
+    [-766, -962], [-422, -1120], [218, -858], [674, -656],
+    [860, 120], [274, 696], [-544, 780], [-984, -308],
+  ];
+  const houses = villages.map(() => 0), tall = villages.map(() => 0);
+  const point = new THREE.Vector3(), size = new THREE.Vector3(), matrix = new THREE.Matrix4();
+  for (const { x, z, deck, height } of plots) {
+    const village = villages.findIndex(([vx, vz]) =>
+      [-45, -15, 15, 45].includes(x - vx) && [-26, 7, 36].includes(z - vz));
+    assert.ok(village >= 0 && Math.abs(deck.min.y - (water + 4)) < 0.002, 'fjord house outside dry village');
+    houses[village]++;
+    if (height >= 9 && height <= 11) tall[village]++;
+    else assert.ok(height >= 6.2 && height <= 8, 'unexpected house height ' + height);
+    for (const u of [deck.min.x, x, deck.max.x]) for (const v of [deck.min.z, z, deck.max.z]) {
+      assert.ok(Math.abs(surface(u, v) - deck.min.y) < 0.002, 'fjord quay off terrace');
+    }
+  }
+  assert.deepEqual(houses, [6, 4, 4, 8, 3, 6, 5, 8]);
+  assert.deepEqual(tall, [0, 0, 0, 2, 0, 0, 0, 2]);
+
+  const beacon = world.getObjectByName('fjord_lighthouse')!;
+  assert.deepEqual(beacon.position.toArray(), [-120, 241, -240]);
+  assert.ok(!intersectsRoad(spline, beacon.position, 12));
+  const tower = beacon.children[0] as THREE.Mesh<THREE.CylinderGeometry>;
+  tower.updateWorldMatrix(true, false);
+  const base = new THREE.Box3().setFromObject(tower);
+  for (const x of [base.min.x, beacon.position.x, base.max.x]) {
+    for (const z of [base.min.z, beacon.position.z, base.max.z]) {
+      assert.ok(Math.abs(base.min.y - surface(x, z)) < 0.002, 'lighthouse off summit');
+    }
+  }
+
+  let cedars = 0, cedarBatches = 0;
+  world.traverse(o => {
+    if (!(o instanceof THREE.InstancedMesh) || !o.name.startsWith('sugi_')) return;
+    cedarBatches++;
+    for (let i = 0; i < o.count; i++) {
+      o.getMatrixAt(i, matrix);
+      point.setFromMatrixPosition(matrix);
+      size.setFromMatrixScale(matrix);
+      assert.ok(point.y > water && Math.abs(point.y - surface(point.x, point.z)) < 0.002, 'cedar off ground');
+      assert.ok(!intersectsRoad(spline, point, size.x * 0.34), 'cedar on road');
+      cedars++;
+    }
+  });
+  assert.equal(cedars, 1150);
+  assert.ok(cedarBatches <= (reverse ? 152 : 148), 'extra cedar batches');
+
+  assert.deepEqual(mounts.map(m => [m.name, m.tier, m.matrices.length]),
+    [['mountainside', 'mid', 72], ['boulder_01', 'near', 125]]);
+  let probes = 0, maxBurial = 0;
+  for (const { name, tier, matrices } of mounts) {
+    // EnvironmentKitLoader partitions each scan part by these XZ cells.
+    const cells = new Set<string>(), step = tier === 'mid' ? 215 : 95;
+    for (const [i, m] of matrices.entries()) {
+      point.setFromMatrixPosition(m);
+      size.setFromMatrixScale(m);
+      cells.add(Math.floor(point.x / step) + ',' + Math.floor(point.z / step));
+      assert.ok(!intersectsRoad(spline, point, Math.hypot(size.x, size.z) / 2), name + ' on road');
+      const baseY = point.y, centerY = surface(point.x, point.z);
+      let minY = Infinity;
+      for (const u of [-0.5, 0, 0.5]) for (const v of [-0.5, 0, 0.5]) {
+        point.set(u, 0, v).applyMatrix4(m);
+        const y = surface(point.x, point.z), depth = y - point.y;
+        assert.ok(point.y > water && y > water + 0.5, name + ' submerged ' + i);
+        assert.ok(Math.abs(y - centerY) <= size.y * 0.12 + 0.002, name + ' steep footprint ' + i);
+        assert.ok(depth >= -0.002 && depth <= size.y * 0.38 + 0.002, name + ' invalid burial ' + i + ': ' + depth);
+        minY = Math.min(minY, y);
+        maxBurial = Math.max(maxBurial, depth / size.y);
+        probes++;
+      }
+      assert.ok(Math.abs(baseY - (minY - size.y * 0.05)) < 0.002, name + ' wrong embed depth ' + i);
+    }
+    assert.ok(cells.size <= (tier === 'mid' ? 35 : reverse ? 60 : 63), 'extra ' + name + ' batches');
+  }
+  assert.equal(probes, 1773);
+  world.traverse(o => { if (o instanceof THREE.InstancedMesh) o.dispose(); });
+  kits.dispose();
+  resources.forEach(r => r.dispose());
+  if (!entryMobile) console.log('[Stage E] fjord', reverse ? 'reverse' : 'forward', plots.length,
+    'houses,', cedars, 'cedars, 72 + 125 rocks,', probes, 'probes, max burial', (100 * maxBurial).toFixed(2) + '%',
+    '0 floating, 0 overburied, 0 submerged, 0 road intersections');
+  return layout;
+}
+
+{
+  const cfg = TRACK_CONFIGS.find(c => c.theme === 'fjord')!;
+  let forward: ReturnType<typeof auditFjord> | undefined;
+  for (const direction of ['forward', 'reverse'] as const) {
+    const spline = new TrackSpline(createTrackVariant(cfg, direction));
+    const layout = auditFjord(spline, false);
+    assert.deepEqual(auditFjord(spline, true), layout, 'fjord entryMobile changed layout ' + direction);
+    if (direction === 'forward') forward = layout;
+    else assert.deepEqual(layout, forward, 'fjord reversed village layout');
+  }
+}
+
 // Audit the generated transforms separately from the placement sampler.
 function auditTwilight(spline: TrackSpline, world: THREE.Group, mounts: Mount[], ocean: THREE.Mesh) {
   const { theme } = spline.config;
@@ -941,17 +1219,8 @@ function auditTwilight(spline: TrackSpline, world: THREE.Group, mounts: Mount[],
   const errors = { floating: 0, buried: 0, road: 0, submerged: 0 };
   const count = (name: string) => { counts[name] = (counts[name] || 0) + 1; };
   const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Vector3(), size = new THREE.Vector3();
-  // Minimum distance to the continuous road, independent of the builders' spatial index.
   function checkRoad(pos: THREE.Vector3, radius: number, shoulder = 3.6) {
-    const limit = (spline.halfWidth + shoulder + radius) ** 2;
-    for (let i = 0; i < spline.sampleCount; i++) {
-      const a = spline.samples[i].pos, b = spline.samples[(i + 1) % spline.sampleCount].pos;
-      const x = pos.x - a.x, z = pos.z - a.z;
-      if (x * x + z * z > limit * 2) continue;
-      const dx = b.x - a.x, dz = b.z - a.z;
-      const t = THREE.MathUtils.clamp((x * dx + z * dz) / (dx * dx + dz * dz), 0, 1);
-      if ((x - t * dx) ** 2 + (z - t * dz) ** 2 < limit) { errors.road++; break; }
-    }
+    if (intersectsRoad(spline, pos, radius, shoulder)) errors.road++;
   }
   function ground(pos: THREE.Vector3, depth: number, radius = 0) {
     const y = surface(pos.x, pos.z);

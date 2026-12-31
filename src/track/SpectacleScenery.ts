@@ -61,12 +61,29 @@ export function buildCoasterHarbor(spline: TrackSpline, group: THREE.Group, reso
   ]) {
     for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
       const x = x0 + i * 62, z = z0 + j * 62;
-      if (!clear(x, z, 70) || Math.hypot(x + 225, z + 560) < 185 ||
-          Math.hypot(x - HELIX_X, z - HELIX_Z) < 240) continue;
+      const wheelDistance = Math.hypot(x + 225, z + 560);
+      if (!clear(x, z, 70) || wheelDistance < 185 || Math.hypot(x - HELIX_X, z - HELIX_Z) < 240) continue;
       const promenade = i === 0 || j === 0 || i === nx - 1 || j === nz - 1;
       if (!promenade && rand() < 0.39) continue;
-      const h = promenade ? 23 + rand() * 55 : 75 + rand() ** 1.7 * 155;
-      sites.push({ x, y: water + 4, z, width: 38, depth: 38, height: h });
+      // Keep one height draw per accepted lot so the gaps between blocks never move.
+      const roll = rand();
+      let height: number;
+      if (Math.abs(x) <= 260) {
+        // Both approaches to the loop. Leave up to 5 m for rooftop equipment.
+        height = 23 + roll * 27;
+      } else if (x < 0 && z < -360) {
+        // Low western shore behind the wheel, stepping up away from the rim.
+        height = 23 + roll * 18 + smoothstep(185, 630, wheelDistance) * 14;
+      } else if (z === -1350 && (x === 366 || x === 614 || x === 862)) {
+        height = 180 + roll * 50;
+      } else if (x > 260 && z < -400) {
+        height = 90 + roll ** 1.7 * 75;
+      } else {
+        height = promenade ? 23 + roll * 55 : 75 + roll ** 1.7 * 75;
+      }
+      // These two districts meet at 58 m rather than the usual 62 m pitch.
+      const seam = (x === -188 && z === -1140) || (x === -130 && z === -1164);
+      sites.push({ x, y: water + 4, z, width: seam ? 35 : 38, depth: 38, height });
     }
   }
   waterfront('coaster', group, resources, sites, atmosphere('coaster'), entryMobile);
@@ -161,6 +178,7 @@ export function* buildAuroraFjordWorld(spline: TrackSpline, group: THREE.Group, 
   reserved.push({ ...headland, radius: 12 });
   const sites: CitySite[] = [];
   for (const [vx, vz] of villages) {
+    const mainPort = (vx === 674 && vz === -656) || (vx === -984 && vz === -308);
     for (const dx of [-45, -15, 15, 45]) for (const dz of [-26, 7, 36]) {
       const x = vx + dx, z = vz + dz;
       if (rand() < 0.27 || !clear(x, z, 14)) continue;
@@ -171,7 +189,9 @@ export function* buildAuroraFjordWorld(spline: TrackSpline, group: THREE.Group, 
         if (Math.abs(sample(x + width * u, z + depth * v)!.y - base) > 0.001) flat = false;
       }
       if (!flat) continue;
-      sites.push({ x, y: base + 0.55, z, width, depth, height: 6.2 + rand() * 1.8 });
+      const central = mainPort && Math.abs(dx) === 15 && dz === 7;
+      const height = central ? 9 + rand() * 2 : 6.2 + rand() * 1.8;
+      sites.push({ x, y: base + 0.55, z, width, depth, height });
       reserved.push({ x, z, radius: 14 });
     }
   }
@@ -192,15 +212,29 @@ export function* buildAuroraFjordWorld(spline: TrackSpline, group: THREE.Group, 
       if (!clear(x, z, radius)) continue;
       const y = sample(x, z)!.y, angle = rand() * Math.PI * 2;
       const c = Math.cos(angle), s = Math.sin(angle);
-      const h = w * (small ? 0.68 : 0.88);
-      let supported = true;
-      for (const a of [-w / 2, 0, w / 2]) for (const b of [-depth / 2, 0, depth / 2]) {
-        const hit = sample(x + a * c + b * s, z - a * s + b * c)!;
-        if (hit.y <= water + 0.5 || Math.abs(hit.y - y) > h * 0.12) supported = false;
+      // If embedding a supported shoreline rock would wet its base, try a smaller
+      // scan on the same parcel. Keep the original setback and random sequence so
+      // later rocks and cedars stay in their existing spatial batches.
+      for (let tenths = 10; tenths >= 5; tenths--) {
+        const scale = tenths / 10;
+        const width = w * scale, length = depth * scale, height = width * (small ? 0.68 : 0.88);
+        let minFootHeight = Infinity, maxFootHeight = -Infinity;
+        for (const a of [-width / 2, 0, width / 2]) for (const b of [-length / 2, 0, length / 2]) {
+          const foot = sample(x + a * c + b * s, z - a * s + b * c)!.y;
+          minFootHeight = Math.min(minFootHeight, foot);
+          maxFootHeight = Math.max(maxFootHeight, foot);
+        }
+        if (minFootHeight <= water + 0.5 || Math.max(y - minFootHeight, maxFootHeight - y) > height * 0.12) {
+          if (scale === 1) break;
+          continue;
+        }
+        const baseY = minFootHeight - height * 0.05;
+        if (baseY <= water) continue;
+        matrices.push(new THREE.Matrix4().makeRotationY(angle)
+          .scale(new THREE.Vector3(width, height, length)).setPosition(x, baseY, z));
+        reserved.push({ x, z, radius });
+        break;
       }
-      if (!supported) continue;
-      matrices.push(new THREE.Matrix4().makeRotationY(angle).scale(new THREE.Vector3(w, h, depth)).setPosition(x, y, z));
-      reserved.push({ x, z, radius });
     }
     kits.mount(name, matrices, aerial, small ? 'near' : 'mid', 0x91abbd, undefined, { reduceRock: true });
   }

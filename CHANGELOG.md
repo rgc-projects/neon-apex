@@ -7,6 +7,10 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ## [Unreleased — v2.5.8 Staging] — 2026-12-31
 
+- **v3.6.0-E Wave 2 Batch 3（星穹过山车 `apex-coaster` 码头防重叠与回环/摩天轮留白 + 极光星湾 `aurora-fjord` 岩石九点接地修复与八村主次分级 · Gemini × GPT `gpt-6.3-astra` · `src/track/SpectacleScenery.ts`, `scripts/test_world_surfaces.ts`）**：
+  - **星穹过山车（244 地块全量保留、0 新增 DrawCall）**：修复跨组团 `(-188,-1140) / (-130,-1164)` 码头 3.56m 水平重叠（宽度 `38m → 35m` 留出 `1.30m` 间隔）；压低 360° 大回环与摩天轮后景建筑至 `≤ 54.98m` 凸显主地标星空剪影，保留螺旋主塔避让区与北岸 3 座远景锚点高塔；
+  - **极光星湾（44 栋渔村 / 1150 杉树 / 72 山石 / 125 近景石全量保留、0 新增 DrawCall）**：将岩石生成统一升级为最终渲染地形 9 点最低接地（正反向 `174 / 176` 处岩石底面离地探针全部归零、0 超深埋地、0 浸没）；抬升主港与西岸核心渔村木屋至 `9–11m` 拉开八村主次；
+  - **补齐双图自动化审计与全门禁通过**：在 `test_world_surfaces.ts` 新增 `auditCoaster` 与 `auditFjord` 正反向完整校验；全量 33/33 单测、三端 `check:strip`（`38.10 MiB`）、Chrome 70 审计与双图 `1600×900` 实机抓拍 0 报错通过。
 - **v3.6.0-D Wave 2 Batch 2（翡翠海港 `monaco-harbor` 地中海阶梯山城与地下高速隧道 `sub-zero` 室外工业分区/洞口缓坡 · Gemini × GPT `gpt-6.3-astra` · `src/track/UrbanScenery.ts`, `scripts/test_world_surfaces.ts`）**：
   - **翡翠海港街道赛（430 栋全量保留、0 新增 DrawCall）**：重构 4 级地中海山城天际线梯度（滨海第一排及 `t=0.56` 出洞见海视廊均高由 `43.69m → 22.72m`、二排酒店街 `32.64m`、山坡中段 `41.73m`、高台脊线 `55.36m`，高差 `32.71m`），严格保留全部台地、突出码头与正反向一致；
   - **地下高速隧道（338 处全量保留、0 新增 DrawCall）**：建立三大室外工业区节奏（深井工业盆地近路 `57.89m` / 外侧设备塔 `116.24m`、能源厂区主体 `82.90m` / 地标塔 `132.04m`、起终点通廊 `61.73m`）及 3 处隧道出口 160m 渐升缓坡，隧道内部与风机零改动；
