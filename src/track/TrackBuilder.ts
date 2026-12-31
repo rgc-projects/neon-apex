@@ -600,12 +600,10 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
       : cfg.theme === 'city' || cfg.theme === 'tunnel'
         ? 0.55
         : cfg.theme === 'akina' || cfg.theme === 'mountain'
-          ? 0.46
+          ? 0.51
           : cfg.theme === 'fjord'
-            ? 0.44
-            : cfg.theme === 'bridge' || cfg.theme === 'island'
-              ? 0.40
-              : 0.38;
+            ? 0.49
+            : 0.48;
   const realisticBoost = cfg.theme !== 'coaster' && cfg.theme !== 'city' && cfg.theme !== 'tunnel';
   const boostMat = new THREE.MeshBasicMaterial({
     map: boostTexture,
@@ -622,10 +620,10 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
         '#include <map_fragment>',
         `#include <map_fragment>
         float boostLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-        diffuseColor.rgb = mix(vec3(boostLuma), diffuseColor.rgb, 0.52);`
+        diffuseColor.rgb = mix(vec3(boostLuma), diffuseColor.rgb, 0.70);`
       );
     };
-    boostMat.customProgramCacheKey = () => 'boost_realistic_v1';
+    boostMat.customProgramCacheKey = () => 'boost_realistic_v2';
   }
   disposables.push(boostMat);
 
@@ -1368,12 +1366,14 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   }
 
   // 7. Reflective Yellow/Black Steel Corner Chevron Posts + 150m / 100m / 50m Braking/Drift Distance Boards!
+  const tougeSign = cfg.theme === 'akina' || cfg.theme === 'mountain';
+  const duskSign = cfg.theme === 'bridge' || cfg.theme === 'island';
   const chevronTex = createChevronBannerTexture();
   const chevronMat = new THREE.MeshStandardMaterial({
     map: chevronTex,
     emissive: 0xfacc15,
     emissiveMap: chevronTex,
-    emissiveIntensity: 0.22,
+    emissiveIntensity: tougeSign ? 0.28 : duskSign ? 0.25 : 0.22,
     roughness: 0.3,
     metalness: 0.25,
     side: THREE.DoubleSide,
@@ -1445,7 +1445,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
       map: dtTex,
       emissive: 0xffffff,
       emissiveMap: dtTex,
-      emissiveIntensity: isDaytimeTrack(cfg.theme) ? 0.0 : 0.06,
+      emissiveIntensity: isDaytimeTrack(cfg.theme) ? 0.0 : tougeSign ? 0.12 : duskSign ? 0.09 : 0.06,
       roughness: 0.68,
     });
     distMats[m] = dtMat;

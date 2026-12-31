@@ -406,7 +406,7 @@ export function createRoadSurfaceMaterial(
   if (mountain) {
     material.color.setRGB(0.22, 0.24, 0.28);
     scanMedianY = 0.0217;
-    targetRoadY = photometry.isDaytime ? 0.0195 : 0.0225;
+    targetRoadY = photometry.isDaytime ? 0.0200 : 0.0225;
   } else if (photometry.isDaytime) {
     material.color.setRGB(0.46, 0.49, 0.54);
     scanMedianY = 0.0057;
@@ -423,6 +423,19 @@ export function createRoadSurfaceMaterial(
 
   material.normalScale.setScalar(cyber ? 0.40 : wet ? 0.64 : dusk ? 0.45 : 0.56);
   material.roughness = touge ? 0.64 : wet ? 0.70 : mountain ? 0.86 : dusk ? 0.76 : 0.71;
+  // Tiered highway marking widths, paint coverage & glass-bead retroreflective floor (daylight = no floor)
+  const yellowW = cyber ? '0.100' : touge ? '0.096' : dusk ? '0.094' : '0.090';
+  const edgeW = cyber ? '0.145' : touge ? '0.135' : dusk ? '0.130' : '0.120';
+  const dashW = cyber ? '0.108' : touge ? '0.105' : dusk ? '0.102' : '0.098';
+  const whiteMix = cyber ? '0.94' : touge ? '0.90' : dusk ? '0.88' : '0.85';
+  const yellowMix = cyber ? '0.98' : touge ? '0.96' : dusk ? '0.95' : '0.94';
+  const paintFloorExpr = cyber
+    ? 'white * vec3(0.30, 0.34, 0.42) + yellow * vec3(0.42, 0.255, 0.012)'
+    : touge
+      ? 'white * vec3(0.110, 0.125, 0.155) + yellow * vec3(0.175, 0.105, 0.005)'
+      : dusk
+        ? 'white * vec3(0.075, 0.080, 0.090) + yellow * vec3(0.115, 0.070, 0.004)'
+        : '';
   material.onBeforeCompile = shader => {
     shader.uniforms.uRoad = { value: new THREE.Vector3(cfg.roadWidth * 0.5, wet || touge ? 1 : 0, mountain ? 1 : 0) };
     shader.uniforms.uScanMedianY = { value: scanMedianY };
@@ -448,10 +461,10 @@ float stripe(float distanceM, float halfWidth, float aa) {
 vec2 roadM = vMapUv * 6.0;
 float lateral = abs(roadM.x);
 float aa = max(0.002, 0.55 * fwidth(roadM.x));
-float yellow = stripe(lateral - 0.16, ${cyber ? '0.100' : '0.084'}, aa);
+float yellow = stripe(lateral - 0.16, ${yellowW}, aa);
 float edge = uRoad.x - 1.15;
 float dash = stripe(mod(roadM.y, 9.0) - 4.5, 1.85, max(0.01, 0.5 * fwidth(roadM.y)));
-float white = max(stripe(lateral - edge, ${cyber ? '0.145' : '0.115'}, aa), dash * stripe(lateral - edge * 0.5, ${cyber ? '0.108' : '0.095'}, aa));
+float white = max(stripe(lateral - edge, ${edgeW}, aa), dash * stripe(lateral - edge * 0.5, ${dashW}, aa));
 float paint = max(white, yellow);
 // Subtle realistic rubbered-in lane wear adds tonal depth across carriageways without striping
 float laneCenter = abs(lateral - edge * 0.5);
@@ -459,8 +472,8 @@ float wear = exp(-pow2(laneCenter / max(1.6, edge * 0.24)));
 diffuseColor.rgb *= mix(1.0, 0.87, wear * (1.0 - paint));
 float dust = smoothstep(edge - 1.0, edge + 1.2, lateral) * uRoad.z;
 diffuseColor.rgb *= mix(vec3(1.0), vec3(1.55, 1.22, 0.96), dust);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.69, 0.73, 0.77), white * ${cyber ? '0.94' : '0.85'});
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.55, 0.025), yellow * ${cyber ? '0.98' : '0.94'});`)
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.69, 0.73, 0.77), white * ${whiteMix});
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.55, 0.025), yellow * ${yellowMix});`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 float grain = texelRoughness.g - 0.8;
 ${urbanSatin ? `float satinR = clamp(0.61 + 0.11 * grain, 0.52, 0.69);
@@ -470,14 +483,14 @@ float wetR = uRoad.z > 0.5 ? clamp(roughness + grain * 0.1, 0.58, 0.65)
 roughnessFactor = mix(mix(dryR, clamp(dryR, 0.76, 0.88), uRoad.z), wetR, uRoad.y);
 roughnessFactor = mix(roughnessFactor, 0.72, paint);`}`);
     installOrderedRoadLighting(shader, cfg, photometry, activeLamps, denseLamps, hasTunnel, !entry, cyber, hasRailNeon);
-    if (cyber) {
+    if (paintFloorExpr) {
       shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
-vec3 paintFloor = white * vec3(0.30, 0.34, 0.42) + yellow * vec3(0.42, 0.255, 0.012);
+vec3 paintFloor = ${paintFloorExpr};
 outgoingLight = max(outgoingLight, paintFloor);
 #include <opaque_fragment>`);
     }
   };
   material.customProgramCacheKey = () =>
-    'metric_road_v11_' + photometry.regime + (activeLamps ? '_lamps' : '') + (denseLamps ? '_dense' : '') + (urbanSatin ? '_neo' : '') + (hasTunnel ? '_tunnel' : '') + (!entry ? '_hl' : '') + (cyber ? '_cyber' : '') + (hasRailNeon ? '_railrefl' : '');
+    'metric_road_v12_' + photometry.regime + (activeLamps ? '_lamps' : '') + (denseLamps ? '_dense' : '') + (urbanSatin ? '_neo' : '') + (hasTunnel ? '_tunnel' : '') + (!entry ? '_hl' : '') + (cyber ? '_cyber' : '') + (hasRailNeon ? '_railrefl' : '');
   return material;
 }

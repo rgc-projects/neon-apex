@@ -1,7 +1,7 @@
 # NEON APEX — 项目交接手册与阶段工作总结（Project Handoff & Summary）
 
 > **更新日期**：2026-12-30
-> **当前分支与状态**：`main`（`v2.5.8-staging`：v3.0–v3.4 物理防频闪/4 段急弯/深炭灰无泛白柏油/月云星空/全图场景收官 + **v3.5 全局 `LookDevOutputPass` 零开销电影级调色、赛博半湿黑曜石护栏倒影与丰盈霓虹光晕**）
+> **当前分支与状态**：`main`（`v2.5.8-staging`：v3.0–v3.4 物理防频闪/4 段急弯/深炭灰无泛白柏油/月云星空/全图场景收官 + **v3.5/v3.5.1 全局 `LookDevOutputPass` 电影级调色、赛博半湿黑曜石护栏倒影、丰盈霓虹光晕与全 14 图分级写实引导精修**）
 > **当前发布基线版本**：`v2.5.7`（Android `versionCode = 28` / Windows `2.5.7.0`；`v2.5.8-staging` 待正式发版时统一升版本号）。
 
 ---
@@ -20,7 +20,7 @@
 | **存档与离线合规** | 当前 Android / Windows 发布包为**纯单机离线构建**（`cloud: 'local'`，无 TapSDK / TapADN / OkHttp 联网依赖，无自有域名外链），完整保留本地双槽原子存档 + `NAP2` 离线存档码 + `.neonapex` 文件导出/导入（未来若办理工信部 APP 备案，可从 Git 历史一键恢复 TapSDK 云存档） |
 | **玩法与资产规模** | **14 条原创主题赛道 / 36 条可玩路线**（14 标准 + 10 逆向 + 11 单人分段计时 + 1 驾照考证）、**5 台离线 Draco `.glb` 超跑**、**深度改装车间 2.0（真实 3D 离屏棚拍配件缩略图 + 5 阶机械图标 + 10 款实时配色拉花卡 + 9 款动态材质球 + 每车 6 槽实车 3D 涂装方案与赛前一键换装）**、**专属车行 + 动态改装分级车库 + 18 项成就 + 6 级 Rank/PI + 4 档 PI 匹配 AI**、**20:9 全面屏触屏 HUD 布局与编辑器**、**100% 离线字体与资产** |
 | **三端裁剪与兼容门禁** | `npm run check:strip` 全绿（独立端 `512 MB` 预算，当前 `dist ≈ 38.87 MiB`，含 8 首主题 BGM + 全 14 图 Poly Haven CC0 写实 HDRI/PBR/Draco 外景 + 2K 16 房间室内图集与商业灯牌图集，`0 src/dev` 泄漏）+ `node scripts/check_webview_compat.mjs` `0` 问题（Chrome 70 / ES2018 兼容） |
-| **本轮交接状态** | 已完成 **NEON APEX v3.5 全局电影级调色 × 赛博半湿黑曜石霓虹倒影 × 丰盈光晕终极升级**（承接 v3.4.5 GPT `gpt-6.3-astra` 三轮交互终审 **🟢 PASS 均分 `8.53/10`**）：① 新增零额外 RT/Pass 的 [LookDevOutputPass.ts](file:///e:/AI/google/neon-apex/src/render/post/LookDevOutputPass.ts) 原地替换 `OutputPass`，将端点锁定 S 曲线反差、白漆免疫智能自然饱和度（`whiteGuard`）与暗部纯净冷色融合进 ACES 输出同一次 Pass（展厅严格中性，4 大光影体系按赛道自动切换，全 14 图同步深邃通透鲜亮）；② 彻底清理赛博平直段路灯灰白漫反射（`coaster` 漫反射归零，`city / tunnel` 降为 `0.18` + `1.38` 镜面，`akina` 保留 2400K 暖池），并为 `coaster / city / tunnel` 抬升霓虹专属 Bloom 半径与强度（阈值不变零波及白车与柏油）；③ 路面升级 `metric_road_v11`，为 `coaster / city / tunnel` 增加基于 2K 真实法线与粗糙度破碎的解析式半湿黑曜石左右护栏霓虹倒影（自动适配逆向翻转）；`1600×900 Ultra` 官方压测稳锁 **S 级 · 全 3 赛段满帧 165.0 FPS（1% Low 161.2 / 0.1% Low 160.6 / Avg GPU 2.80 ms `-24.6%` / 0 卡顿）**，33/33 单测、三端剥离与 Chrome 70 兼容审计全绿，`cars.ts / CarPhysics.ts` 零改动 |
+| **本轮交接状态** | 已完成 **NEON APEX v3.5.1 全局电影级调色 × 赛博半湿黑曜石霓虹倒影 × 全 14 图写实赛道可读性收官**（Gemini × GPT `gpt-6.3-astra` 联合审计，承接 v3.4.5 三轮终审 **🟢 PASS 均分 `8.53/10`**）：① 零额外 RT/Pass 的 [LookDevOutputPass.ts](file:///e:/AI/google/neon-apex/src/render/post/LookDevOutputPass.ts) 原地替换 `OutputPass`，将端点锁定 S 曲线反差、白漆免疫智能自然饱和度（`whiteGuard`）与暗部纯净冷色融合进 ACES 输出同一次 Pass（展厅严格中性，4 大光影体系自动分级）；② 清理赛博平直段路灯灰白漫反射并抬升 `coaster / city / tunnel` 霓虹专属 Bloom 半径与强度（阈值不变零波及白车/柏油），在路面 `metric_road_v12` 落地解析式半湿黑曜石左右护栏霓虹倒影；③ v3.5.1 精准修复非赛博赛道过度压暗的功能引导——为黄昏 2 图与月夜山道 2 图补齐写实玻璃微珠逆反射标线托底与分级线宽（晴昼微加粗且对齐山地 `targetRoadY 0.0200`、赛博完全冻结），恢复 10 张非赛博图加速带饱和度（`0.52→0.70`）与透明度（`0.48–0.51`），并微抬黄昏/月夜弯道箭头与制动距离牌自发光；`1600×900 Ultra` 官方压测稳锁 **S 级 · 164.9 FPS（`neo-tokyo` 165.0 / `isle-of-man` 165.0 / `nujiang-72` 164.8 / DrawCall `371 +0.0` / `0` 卡顿）**，33/33 单测、三端剥离与 Chrome 70 兼容审计全绿，`cars.ts / CarPhysics.ts` 零改动 |
 
 ---
 
