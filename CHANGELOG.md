@@ -7,6 +7,11 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ## [Unreleased — v2.5.8 Staging] — 2026-12-31
 
+- **v3.6.0-B Wave 1 Stage B + B.2（海湾跨海大桥 3 组团阶梯滨海 CBD 天际线、连续海堤与全 14 图距离牌/箭头牌避让及立柱接地 · Gemini × GPT `gpt-6.3-astra` 联合审定实施 · `src/track/BayLandmarks.ts`, `src/track/TrackBuilder.ts`, `scripts/test_world_surfaces.ts`, `scripts/test_streetlight_flicker.ts`）**：
+  - **跨海大桥 110 栋港湾建筑重组为 3 组团阶梯滨海 CBD + 彻底敞开左前落日海景**：清空西北侧（`x < -120 && z < 180`）所有孤立高楼，将 110 栋建筑重组为东北主金融中心半岛（52 栋含 2 座超高层地标，西北前缘 8 栋渐进西延改善北端入弯直道右前方引导）、东南滨海商业/游艇湾（36 栋，南湾 14 栋向北推近 140m 增强离岸直道中景尺度）与西南远景低密港口区（22 栋）；并确保海岛（`island`）正反向 `145/145` 栋建筑坐标与 RNG 序列 `100%` 零回归；
+  - **连续填海混凝土海堤与暖金滨海灯带（`bay_seawall` + `bay_seawall_lights`，仅 2 静态合批 DrawCall）**：将 110 栋独立黑底座融为 4 块连续滨海填海护岸（平台顶面 `+6.81m` 与 `+7.00m` 独立码头留足 19cm 深度缓冲，滨海暖金灯带高 `1.35m`），同步为 `bridge` 的 `harbor_quays` 接入 `'bridge'` 黄昏光度限制；
+  - **全 14 赛道距离牌优先避让与立柱实插路肩**：`TrackBuilder.ts` 改为 `150m/100m/50m` 距离牌优先、同侧弯道箭头牌自动避让 `≥ 11m`（彻底消除 `hyperion-bay` 北端 `100m` 被箭头牌挡成 `00m`），补齐跨海大桥等赛道 `distance_board_posts` 立柱并按路肩坡度下移至 `foot - 1.23m`（实插倾斜路肩 `1.69–3.46cm`，消除 `15cm` 悬空）；新增全 14 图零牌面遮挡与立柱射线落地回归测试；
+  - **全量门禁全绿**：33/33 单测（正反向 `bridge` `floating/buried/road/submerged = 0`）、三端 `check:strip`（`38.09 MiB / 512 MB`）、Chrome 70 WebView 审计 0 问题与 6 机位 `1600×900` 实机核验 0 报错，`cars.ts / CarPhysics.ts` 零改动。
 - **v3.6.0-A Wave 1 Stage A + P0（黄金黄昏天空重制、跨海大桥丑岩泥包清除与 32m 宽桥路灯横向能量守恒重分配 · Gemini × GPT `gpt-6.3-astra` 联合审定 8.8/10 · `public/world/env/sunset-bay.hdr`, `sunset-bay-sky.webp`, `src/track/TwilightScenery.ts`, `TwilightTerrain.ts`, `src/render/lighting/WorldLighting.ts`, `src/render/world/WaterMaterial.ts`, `src/render/road/RoadSurfaceMaterial.ts`, `src/config/tracks.ts`, `scripts/test_world_surfaces.ts`, `scripts/test_streetlight_flicker.ts`）**：
   - **彻底消除黄昏地图“末日深紫红风暴”氛围**：离线重制 `sunset-bay.hdr`（359 KB RLE，瘦身 831 KB）与 `sunset-bay-sky.webp`（25 KB），采用钴蓝暮穹 + 珊瑚橘金云层 + 琥珀日落地平线，并将太阳峰值精准对齐至主桥左前方 `28°`（`-117.95°` / `px=176`，与 `WorldLighting.ts` `sunDir` 水平误差仅 `0.0008°`，0 处死白过曝）；同步更新 `WaterMaterial.ts`（`water_v3` 暖金破碎日落光带）与 `TwilightTerrain.ts` 清澈海湾薄雾（`#4c6889`）；
   - **清空跨海大桥左/右侧 24 处海上丑岩与泥包**：从 `buildRealisticSuspensionBridge` 移除 16 处 `mountainside`、8 处 `boulder_01` 与 24 处 `bay_shelves` 泥包，保留 `island` 火山地貌 100% 不变（正反向悬浮/埋入/穿路/非预期浸没全为 `0`）；

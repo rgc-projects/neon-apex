@@ -1406,6 +1406,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     return true;
   };
 
+  // First detect corner entry indices so 150m / 100m / 50m braking distance boards get placement priority.
   for (let i = 0; i < N; i += 6) {
     const f = spline.samples[i];
     if (f.up.y < 0.74) {
@@ -1418,61 +1419,16 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
         inCornerZone = true;
         cornerEntryIndices.push({ idx: i, turnSign: Math.sign(f.curvature) });
       }
-      let placedFrame = f;
-      let clear = isClearOfStreetlightPoles(f.s, 3.6, 3.6);
-      if (!clear) {
-        for (const shift of [4.2, -4.2]) {
-          const cand = spline.getFrameAtDistance(f.s + shift);
-          if (cand.up.y >= 0.74 && Math.abs(cand.curvature) > 0.0045 && isClearOfStreetlightPoles(cand.s, 3.6, 3.6)) {
-            placedFrame = cand;
-            clear = true;
-            break;
-          }
-        }
-      }
-      if (!clear) continue;
-      const outSign = placedFrame.curvature > 0 ? -1 : 1;
-      const pos = placedFrame.pos
-        .clone()
-        .addScaledVector(placedFrame.right, outSign * (halfW + 0.90))
-        .addScaledVector(placedFrame.up, 2.05);
-      const polePos = placedFrame.pos
-        .clone()
-        .addScaledVector(placedFrame.right, outSign * (halfW + 0.97))
-        .addScaledVector(placedFrame.up, rural ? 1.12 : urban ? 1.18 : 1.20);
-      const normalIn = placedFrame.right.clone().multiplyScalar(-outSign);
-      const planeX = placedFrame.tangent.clone().multiplyScalar(outSign > 0 ? 1 : -1);
-      basisMat.makeBasis(planeX, placedFrame.up, normalIn);
-      const boardQ = new THREE.Quaternion().setFromRotationMatrix(basisMat);
-      chevronBoards.push({ pos, quat: boardQ, polePos });
     } else if (absK < 0.0045) {
       inCornerZone = false;
     }
   }
 
-  if (chevronBoards.length > 0) {
-    const chevronInst = new THREE.InstancedMesh(chevronGeo, chevronMat, chevronBoards.length);
-    chevronInst.name = 'corner_chevrons';
-    const stakeInst = new THREE.InstancedMesh(stakeGeo, lampPoleMat, chevronBoards.length);
-    chevronBoards.forEach((b, idx) => {
-      dummy.position.copy(b.pos);
-      dummy.quaternion.copy(b.quat);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      chevronInst.setMatrixAt(idx, dummy.matrix);
-
-      dummy.position.copy(b.polePos);
-      if (!rural && !urban) dummy.quaternion.identity();
-      dummy.updateMatrix();
-      stakeInst.setMatrixAt(idx, dummy.matrix);
-    });
-    group.add(chevronInst, stakeInst);
-  }
-
-  // Place crisp 150m / 100m / 50m Braking/Drift Distance Markers (InstancedMesh: only 3 draw calls even on 30km!)
+  // Place crisp 150m / 100m / 50m Braking/Drift Distance Markers FIRST (InstancedMesh: only 3 draw calls even on 30km!)
   const distPosts: THREE.Matrix4[] = [];
   const distMats: Record<number, THREE.MeshStandardMaterial> = {};
   const distMatrices: Record<number, THREE.Matrix4[]> = { 150: [], 100: [], 50: [] };
+  const placedDistBoards: { s: number; outSign: number }[] = [];
   for (const m of [150, 100, 50]) {
     const dtTex = createDistanceBoardTexture(m);
     const dtMat = new THREE.MeshStandardMaterial({
@@ -1511,6 +1467,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
         }
         if (!shifted) continue;
       }
+      placedDistBoards.push({ s: f.s, outSign });
       dummy.position
         .copy(f.pos)
         .addScaledVector(f.right, outSign * (halfW + (enclosed ? 0.65 : rural ? 1.05 : 1.5)))
@@ -1524,14 +1481,19 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
         // Match the two slopes of RoadsideGeometry's concrete verge.
         const foot = enclosed ? -0.035 * 0.65 / 0.9 : -0.035 - 0.515 * 0.6 / 2.7;
         dummy.position.addScaledVector(f.up, rural ? -1 : foot - 0.9);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        distPosts.push(dummy.matrix.clone());
+      } else {
+        // Sink the post 3 cm into the outer verge to cover interpolation across banked triangles.
+        const foot = -0.035 - 0.515 * (1.5 - 0.9) / 2.7;
+        dummy.position.addScaledVector(f.up, foot - 1.2 - 0.03);
       }
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      distPosts.push(dummy.matrix.clone());
     }
   }
   if (distPosts.length) {
     const posts = new THREE.InstancedMesh(stakeGeo, lampPoleMat, distPosts.length);
+    posts.name = 'distance_board_posts';
     distPosts.forEach((m, i) => posts.setMatrixAt(i, m));
     group.add(posts);
   }
@@ -1542,6 +1504,87 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     inst.name = `distance_board_${m}`;
     mats.forEach((mat, idx) => inst.setMatrixAt(idx, mat));
     group.add(inst);
+  }
+
+  // Place corner chevrons AFTER distance boards, yielding longitudinally (>= 11m) so chevrons never occlude 150/100/50m digits.
+  const placedChevronS: { s: number; outSign: number }[] = [];
+  const isClearOfDistBoards = (boardS: number, outSign: number) => {
+    for (const db of placedDistBoards) {
+      if (db.outSign !== outSign) continue;
+      if (Math.abs(signedLoopDeltaM(boardS, db.s)) < 11.0) return false;
+    }
+    return true;
+  };
+  const isClearOfOtherChevrons = (boardS: number, outSign: number) => {
+    for (const ch of placedChevronS) {
+      if (ch.outSign !== outSign) continue;
+      if (Math.abs(signedLoopDeltaM(boardS, ch.s)) < 4.0) return false;
+    }
+    return true;
+  };
+
+  for (let i = 0; i < N; i += 6) {
+    const f = spline.samples[i];
+    if (f.up.y < 0.74) continue;
+    if (Math.abs(f.curvature) <= 0.006) continue;
+    const outSign = f.curvature > 0 ? -1 : 1;
+    let placedFrame = f;
+    let clear =
+      isClearOfStreetlightPoles(f.s, 3.6, 3.6) &&
+      isClearOfDistBoards(f.s, outSign) &&
+      isClearOfOtherChevrons(f.s, outSign);
+    if (!clear) {
+      for (const shift of [4.2, -4.2, 8.4, -8.4, 12.6, -12.6]) {
+        const cand = spline.getFrameAtDistance(f.s + shift);
+        const candOut = cand.curvature > 0 ? -1 : 1;
+        if (
+          cand.up.y >= 0.74 &&
+          Math.abs(cand.curvature) > 0.0045 &&
+          candOut === outSign &&
+          isClearOfStreetlightPoles(cand.s, 3.6, 3.6) &&
+          isClearOfDistBoards(cand.s, outSign) &&
+          isClearOfOtherChevrons(cand.s, outSign)
+        ) {
+          placedFrame = cand;
+          clear = true;
+          break;
+        }
+      }
+    }
+    if (!clear) continue;
+    placedChevronS.push({ s: placedFrame.s, outSign });
+    const pos = placedFrame.pos
+      .clone()
+      .addScaledVector(placedFrame.right, outSign * (halfW + 0.90))
+      .addScaledVector(placedFrame.up, 2.05);
+    const polePos = placedFrame.pos
+      .clone()
+      .addScaledVector(placedFrame.right, outSign * (halfW + 0.97))
+      .addScaledVector(placedFrame.up, rural ? 1.12 : urban ? 1.18 : 1.20);
+    const normalIn = placedFrame.right.clone().multiplyScalar(-outSign);
+    const planeX = placedFrame.tangent.clone().multiplyScalar(outSign > 0 ? 1 : -1);
+    basisMat.makeBasis(planeX, placedFrame.up, normalIn);
+    const boardQ = new THREE.Quaternion().setFromRotationMatrix(basisMat);
+    chevronBoards.push({ pos, quat: boardQ, polePos });
+  }
+
+  if (chevronBoards.length > 0) {
+    const chevronInst = new THREE.InstancedMesh(chevronGeo, chevronMat, chevronBoards.length);
+    chevronInst.name = 'corner_chevrons';
+    const stakeInst = new THREE.InstancedMesh(stakeGeo, lampPoleMat, chevronBoards.length);
+    chevronBoards.forEach((b, idx) => {
+      dummy.position.copy(b.pos);
+      dummy.quaternion.copy(b.quat);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      chevronInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.copy(b.polePos);
+      if (!rural && !urban) dummy.quaternion.identity();
+      dummy.updateMatrix();
+      stakeInst.setMatrixAt(idx, dummy.matrix);
+    });
+    group.add(chevronInst, stakeInst);
   }
 
   yield;

@@ -1,7 +1,10 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createPbrConcreteTexture } from '../utils/textures';
 import { CityGroundMaterial } from '../render/city/CityGroundMaterial';
 import { buildCitySkyline, type CitySite } from '../render/city/CitySkyline';
+import { scaleColorToLuminance } from '../render/lighting/PhotometryShader';
+import { applyAerialPerspective, type AerialPerspectiveConfig } from '../render/world/AerialPerspective';
 import { getHardwareCapabilities } from '../settings/SettingsManager';
 import type { WorldResources } from './DaytimeTerrain';
 import { forwardT } from './PilotRoadside';
@@ -91,37 +94,411 @@ export function bridgeTowers(spline: TrackSpline, group: THREE.Group, resources:
   }
 }
 
+interface BridgeDistrictSpec {
+  id: number;
+  quota: number;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  coreX: number;
+  coreZ: number;
+  rx: number;
+  rz: number;
+  stepX: number;
+  stepZ: number;
+  baseW: [number, number];
+  heightRange: [number, number];
+  landmarks: number;
+  landmarkH: [number, number];
+  /** Bay-facing edge used to taper front-row towers lower for a stepped waterfront skyline. */
+  frontAxis: 'minX' | 'minZ' | 'maxX';
+}
+
+const BRIDGE_DISTRICTS: readonly BridgeDistrictSpec[] = [
+  // 1. Northeast / Right-Front Main Financial CBD Peninsula (52 towers, 2 supertall landmarks framed in bridge right-third)
+  {
+    id: 0,
+    quota: 52,
+    minX: 780,
+    maxX: 1580,
+    minZ: -1620,
+    maxZ: -580,
+    coreX: 1160,
+    coreZ: -1160,
+    rx: 390,
+    rz: 480,
+    stepX: 96,
+    stepZ: 96,
+    baseW: [38, 72],
+    heightRange: [44, 218],
+    landmarks: 2,
+    landmarkH: [262, 290],
+    frontAxis: 'minX',
+  },
+  // 2A. East Bayfront Commercial District (22 towers, 1 secondary landmark)
+  {
+    id: 1,
+    quota: 22,
+    minX: 1360,
+    maxX: 1880,
+    minZ: -160,
+    maxZ: 640,
+    coreX: 1600,
+    coreZ: 220,
+    rx: 280,
+    rz: 380,
+    stepX: 98,
+    stepZ: 98,
+    baseW: [36, 64],
+    heightRange: [42, 168],
+    landmarks: 1,
+    landmarkH: [204, 224],
+    frontAxis: 'minX',
+  },
+  // 2B. South Bayfront Marina Terrace (14 towers, mid-rise waterfront crescent)
+  {
+    id: 2,
+    quota: 14,
+    minX: 540,
+    maxX: 1320,
+    minZ: 880,
+    maxZ: 1260,
+    coreX: 940,
+    coreZ: 1060,
+    rx: 360,
+    rz: 200,
+    stepX: 98,
+    stepZ: 96,
+    baseW: [36, 60],
+    heightRange: [38, 138],
+    landmarks: 0,
+    landmarkH: [0, 0],
+    frontAxis: 'minZ',
+  },
+  // 3. Far Southwest Low-Density Harbor Wharf (22 towers, leaves NW left-front sunset vista 100% open!)
+  {
+    id: 3,
+    quota: 22,
+    minX: -1240,
+    maxX: -560,
+    minZ: 240,
+    maxZ: 1020,
+    coreX: -880,
+    coreZ: 620,
+    rx: 340,
+    rz: 380,
+    stepX: 102,
+    stepZ: 102,
+    baseW: [34, 56],
+    heightRange: [30, 96],
+    landmarks: 0,
+    landmarkH: [0, 0],
+    frontAxis: 'maxX',
+  },
+];
+
+function pushColoredBox(
+  list: THREE.BufferGeometry[],
+  w: number,
+  h: number,
+  d: number,
+  x: number,
+  y: number,
+  z: number,
+  color: THREE.Color
+): void {
+  const raw = new THREE.BoxGeometry(w, h, d);
+  raw.translate(x, y, z);
+  const geo = raw.index ? raw.toNonIndexed() : raw;
+  if (geo !== raw) raw.dispose();
+  const n = geo.getAttribute('position').count;
+  const col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    col[i * 3] = color.r;
+    col[i * 3 + 1] = color.g;
+    col[i * 3 + 2] = color.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  list.push(geo);
+}
+
+/**
+ * Unify each waterfront CBD cluster's individual building quays into a continuous reclaimed
+ * coastal seawall & illuminated waterfront promenade (only 2 static merged draw calls total).
+ */
+function buildBaySeawalls(
+  bounds: ReadonlyMap<number, { minX: number; maxX: number; minZ: number; maxZ: number }>,
+  waterY: number,
+  aerial: AerialPerspectiveConfig,
+  group: THREE.Group,
+  resources: WorldResources
+): void {
+  const solidParts: THREE.BufferGeometry[] = [];
+  const lightParts: THREE.BufferGeometry[] = [];
+
+  const wallCol = new THREE.Color(0x3a4658);
+  const terraceCol = new THREE.Color(0x465366);
+  const copingCol = new THREE.Color(0x748296);
+  const parapetCol = new THREE.Color(0x2b3544);
+  const warmPromenade = scaleColorToLuminance(0xffc980, 0.85);
+
+  // Lower the slab with the apron so the apron stays visible at +6.81 m, 19 cm below the quays.
+  const deckTop = waterY + 6.78;
+  const wallBot = waterY - 12.0;
+  const slabH = deckTop - wallBot;
+  const slabY = wallBot + slabH * 0.5;
+  const margin = 16;
+
+  for (const [id, b] of bounds.entries()) {
+    const minX = b.minX - margin;
+    const maxX = b.maxX + margin;
+    const minZ = b.minZ - margin;
+    const maxZ = b.maxZ + margin;
+    const w = maxX - minX;
+    const d = maxZ - minZ;
+    const cx = (minX + maxX) * 0.5;
+    const cz = (minZ + maxZ) * 0.5;
+
+    // 1. Main reclaimed coastal seawall mass descending below waterline
+    pushColoredBox(solidParts, w, slabH, d, cx, slabY, cz, wallCol);
+    // Subtle inner terrace apron for visual depth at sea level
+    pushColoredBox(solidParts, Math.max(8, w - 7), 0.34, Math.max(8, d - 7), cx, deckTop - 0.14, cz, terraceCol);
+
+    // 2. Chamfered concrete seawall coping rim + harbor parapet around all 4 waterfront edges
+    const rimW = 3.2;
+    const copingY = deckTop + 0.18;
+    const railY = deckTop + 1.05;
+    // West / East edges
+    for (const sx of [-1, 1]) {
+      const ex = sx < 0 ? minX + rimW * 0.5 : maxX - rimW * 0.5;
+      pushColoredBox(solidParts, rimW, 0.44, d + 0.4, ex, copingY, cz, copingCol);
+      pushColoredBox(solidParts, 0.65, 1.05, d, sx < 0 ? minX + 0.55 : maxX - 0.55, railY, cz, parapetCol);
+    }
+    // North / South edges
+    for (const sz of [-1, 1]) {
+      const ez = sz < 0 ? minZ + rimW * 0.5 : maxZ - rimW * 0.5;
+      pushColoredBox(solidParts, w + 0.4, 0.44, rimW, cx, copingY, ez, copingCol);
+      pushColoredBox(solidParts, w, 1.05, 0.65, cx, railY, sz < 0 ? minZ + 0.55 : maxZ - 0.55, parapetCol);
+    }
+
+    // 3. Steady warm golden waterfront promenade lamps along the bay-facing coastline(s)
+    const addPromenadeLine = (x0: number, z0: number, x1: number, z1: number) => {
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      const count = Math.max(4, Math.floor(len / 36));
+      for (let k = 0; k < count; k++) {
+        const u = (k + 0.5) / count;
+        const lx = x0 + (x1 - x0) * u;
+        const lz = z0 + (z1 - z0) * u;
+        pushColoredBox(solidParts, 0.52, 7.2, 0.52, lx, deckTop + 3.6, lz, parapetCol);
+        pushColoredBox(lightParts, 2.8, 1.35, 2.8, lx, deckTop + 7.35, lz, warmPromenade);
+      }
+    };
+
+    if (id === 0 || id === 1) {
+      // West-facing bayfront overlooking bridge & east causeway
+      addPromenadeLine(minX + 2.4, minZ + 12, minX + 2.4, maxZ - 12);
+      if (id === 0) addPromenadeLine(minX + 12, maxZ - 2.4, maxX - 12, maxZ - 2.4);
+    } else if (id === 2) {
+      // North-facing bayfront overlooking southern 32° U-turn
+      addPromenadeLine(minX + 12, minZ + 2.4, maxX - 12, minZ + 2.4);
+    } else if (id === 3) {
+      // East-facing harbor wharf overlooking return straight
+      addPromenadeLine(maxX - 2.4, minZ + 12, maxX - 2.4, maxZ - 12);
+    }
+  }
+
+  if (solidParts.length > 0) {
+    const seawallGeo = mergeGeometries(solidParts, false);
+    for (const g of solidParts) g.dispose();
+    const seawallMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.88,
+      metalness: 0.08,
+    });
+    applyAerialPerspective(seawallMat, aerial, undefined, 'bay_seawall_v1');
+    const seawallMesh = new THREE.Mesh(seawallGeo, seawallMat);
+    seawallMesh.name = 'bay_seawall';
+    group.add(seawallMesh);
+    resources.push(seawallGeo, seawallMat);
+  }
+
+  if (lightParts.length > 0) {
+    const lightsGeo = mergeGeometries(lightParts, false);
+    for (const g of lightParts) g.dispose();
+    const lightsMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+    applyAerialPerspective(lightsMat, aerial, undefined, 'bay_seawall_lights_v1');
+    const lightsMesh = new THREE.Mesh(lightsGeo, lightsMat);
+    lightsMesh.name = 'bay_seawall_lights';
+    group.add(lightsMesh);
+    resources.push(lightsGeo, lightsMat);
+  }
+}
+
 export function harbor(spline: TrackSpline, group: THREE.Group, resources: WorldResources,
   rand: () => number, waterY: number, height: TwilightSurface['height'], land?: TwilightSurface) {
   const target = land ? 145 : 110;
   const aerial = land?.aerial ?? twilightAir(spline);
   const scale = land ? 1.05 : 1.46;
-  const quays = new THREE.InstancedMesh(new THREE.BoxGeometry(), new CityGroundMaterial(aerial, scale), target);
+  const quays = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(),
+    new CityGroundMaterial(aerial, scale, 0xffb569, land ? 'city' : 'bridge'),
+    target
+  );
   quays.name = 'harbor_quays';
   const towers: CitySite[] = [];
   const setback = roadSetback(spline);
   const sites = land?.reserved ?? [];
   const m = new THREE.Matrix4();
-  for (let k = 0; k < 4500 && towers.length < target; k++) {
-    const angle = rand() * 2 * Math.PI, radius = 960 + rand() * 740;
-    const x = land ? 147 + rand() * 592 : 350 + radius * Math.cos(angle);
-    const z = land ? -390 + rand() * 830 : -340 + radius * Math.sin(angle);
-    const w = land ? 21 + rand() * 24 : 34 + rand() * 52;
-    const d = w * (0.7 + rand() * 0.5), r = 0.53 * Math.hypot(w, d);
-    if (!setback(x, z, r + (land ? 14 : 460)) ||
-      sites.some(o => (o.x - x) ** 2 + (o.z - z) ** 2 < (r + o.radius) ** 2)) continue;
-    const y = height(x, z);
-    let flat = !land || y > waterY + 1;
-    for (const u of [-0.5, 0, 0.5]) for (const v of [-0.5, 0, 0.5]) {
-      if (Math.abs(height(x + w * u, z + d * v) - y) > 0.01) flat = false;
+
+  if (land) {
+    // Island resort harbor layout (preserved intact for Stage C)
+    for (let k = 0; k < 4500 && towers.length < target; k++) {
+      // Consume HEAD's angle and radius draws to preserve all 145 island towers and the subsequent forest RNG.
+      void rand(); void rand();
+      const x = 147 + rand() * 592;
+      const z = -390 + rand() * 830;
+      const w = 21 + rand() * 24;
+      const d = w * (0.7 + rand() * 0.5), r = 0.53 * Math.hypot(w, d);
+      if (!setback(x, z, r + 14) ||
+        sites.some(o => (o.x - x) ** 2 + (o.z - z) ** 2 < (r + o.radius) ** 2)) continue;
+      const y = height(x, z);
+      let flat = y > waterY + 1;
+      for (const u of [-0.5, 0, 0.5]) for (const v of [-0.5, 0, 0.5]) {
+        if (Math.abs(height(x + w * u, z + d * v) - y) > 0.01) flat = false;
+      }
+      if (!flat) continue;
+      sites.push({ x, z, radius: r });
+      const h = 54 + rand() * (x < 245 ? 100 : 210);
+      quays.setMatrixAt(towers.length, m.makeScale(w * scale, 1, d * scale).setPosition(x, y + 0.5, z));
+      towers.push({ x, y: y + 1, z, width: w, depth: d, height: 1.21 * h - 1, antenna: h > 155 });
     }
-    if (!flat) continue;
-    sites.push({ x, z, radius: r });
-    const h = 54 + rand() * (x < 245 && land ? 100 : 210);
-    // Keep the original caisson (-6..+7 m) or land slab (0..+1 m) and roof elevation.
-    quays.setMatrixAt(towers.length, m.makeScale(w * scale, land ? 1 : 13, d * scale).setPosition(x, y + 0.5, z));
-    const deck = land ? 1 : 7;
-    towers.push({ x, y: y + deck, z, width: w, depth: d, height: 1.21 * h - deck, antenna: h > 155 });
+  } else {
+    // Bridge Stage B: 3 stepped waterfront CBD clusters + continuous reclaimed seawall,
+    // leaving the northwest / left-front golden sunset ocean vista 100% open.
+    const districtBounds = new Map<number, { minX: number; maxX: number; minZ: number; maxZ: number }>();
+
+    type BridgeTower = {
+      districtId: number; x: number; z: number; w: number; d: number; r: number;
+      h: number; financial: boolean; antenna: boolean;
+    };
+    const layout: BridgeTower[] = [];
+    const recordTower = ({ districtId, x, z, w, d, r, h, financial, antenna }: BridgeTower) => {
+      const y = height(x, z);
+      sites.push({ x, z, radius: r });
+      const qw = w * scale;
+      const qd = d * scale;
+      quays.setMatrixAt(towers.length, m.makeScale(qw, 13, qd).setPosition(x, y + 0.5, z));
+      towers.push({
+        x, y: y + 7, z, width: w, depth: d, height: 1.21 * h - 7,
+        financial, antenna,
+      });
+      const prev = districtBounds.get(districtId);
+      const minX = x - qw * 0.5, maxX = x + qw * 0.5;
+      const minZ = z - qd * 0.5, maxZ = z + qd * 0.5;
+      if (!prev) {
+        districtBounds.set(districtId, { minX, maxX, minZ, maxZ });
+      } else {
+        prev.minX = Math.min(prev.minX, minX);
+        prev.maxX = Math.max(prev.maxX, maxX);
+        prev.minZ = Math.min(prev.minZ, minZ);
+        prev.maxZ = Math.max(prev.maxZ, maxZ);
+      }
+    };
+
+    const clearParcel = (x: number, z: number, r: number, parcels: BridgeTower[], self?: BridgeTower) =>
+      !(x < -120 && z < 180) && setback(x, z, r + 460) &&
+      !parcels.some(o => o !== self && (o.x - x) ** 2 + (o.z - z) ** 2 < (r + o.r) ** 2);
+
+    const tryPlaceCandidate = (
+      spec: BridgeDistrictSpec, x: number, z: number, isLandmark: boolean
+    ): boolean => {
+      const [wMin, wMax] = spec.baseW;
+      const w = isLandmark
+        ? wMax * (0.86 + rand() * 0.14)
+        : wMin + rand() * (wMax - wMin);
+      const d = w * (isLandmark ? (0.84 + rand() * 0.22) : (0.72 + rand() * 0.44));
+      const r = 0.53 * Math.hypot(w, d);
+      if (!clearParcel(x, z, r, layout)) return false;
+      const y = height(x, z);
+      for (const u of [-0.5, 0, 0.5]) for (const v of [-0.5, 0, 0.5]) {
+        if (Math.abs(height(x + w * u, z + d * v) - y) > 0.01) return false;
+      }
+
+      // Compute stepped skyline height envelope: lower along bayfront & outer flanks, peaking at CBD core
+      const rad = Math.hypot((x - spec.coreX) / spec.rx, (z - spec.coreZ) / spec.rz);
+      const coreFactor = Math.exp(-rad * rad * 1.15);
+      let frontFrac = 1.0;
+      if (spec.frontAxis === 'minX') {
+        frontFrac = THREE.MathUtils.smoothstep(x, spec.minX - 20, spec.minX + 260);
+      } else if (spec.frontAxis === 'minZ') {
+        frontFrac = THREE.MathUtils.smoothstep(z, spec.minZ - 20, spec.minZ + 180);
+      } else {
+        frontFrac = THREE.MathUtils.smoothstep(spec.maxX - x, -20, 240);
+      }
+      const envelope = THREE.MathUtils.clamp(coreFactor * (0.48 + 0.52 * frontFrac), 0, 1);
+
+      let h: number;
+      if (isLandmark) {
+        h = spec.landmarkH[0] + rand() * (spec.landmarkH[1] - spec.landmarkH[0]);
+      } else {
+        const [hMin, hMax] = spec.heightRange;
+        const spread = (hMax - hMin) * (0.18 + 0.82 * envelope);
+        h = hMin + spread * (0.62 + 0.38 * rand());
+      }
+      const financial = isLandmark || (spec.id === 0 && coreFactor > 0.65 && rand() < 0.45);
+      const antenna = isLandmark || (spec.id < 2 && h > 168);
+      layout.push({ districtId: spec.id, x, z, w, d, r, h, financial, antenna });
+      return true;
+    };
+
+    for (const spec of BRIDGE_DISTRICTS) {
+      let placed = 0;
+      let landmarksLeft = spec.landmarks;
+      // Structured waterfront grid candidates sorted by proximity to district core (for clean silhouette peak)
+      const candidates: { x: number; z: number; score: number }[] = [];
+      for (let gx = spec.minX; gx <= spec.maxX; gx += spec.stepX) {
+        for (let gz = spec.minZ; gz <= spec.maxZ; gz += spec.stepZ) {
+          const jx = gx + (rand() - 0.5) * 20;
+          const jz = gz + (rand() - 0.5) * 20;
+          const rad = Math.hypot((jx - spec.coreX) / spec.rx, (jz - spec.coreZ) / spec.rz);
+          // Organic elliptical peninsula footprint with gentle shoreline undulation
+          if (rad > 1.18 + (rand() - 0.5) * 0.22) continue;
+          candidates.push({ x: jx, z: jz, score: rad + rand() * 0.24 });
+        }
+      }
+      candidates.sort((a, b) => a.score - b.score);
+
+      for (const c of candidates) {
+        if (placed >= spec.quota || layout.length >= target) break;
+        const wantLandmark = landmarksLeft > 0 && c.score < 0.42;
+        if (tryPlaceCandidate(spec, c.x, c.z, wantLandmark)) {
+          placed++;
+          if (wantLandmark) landmarksLeft--;
+        }
+      }
+
+      // Deterministic local fill within the same district sector if grid spacing left any quota unfilled
+      for (let tries = 0; tries < 900 && placed < spec.quota && layout.length < target; tries++) {
+        const x = spec.minX - 60 + rand() * (spec.maxX - spec.minX + 120);
+        const z = spec.minZ - 60 + rand() * (spec.maxZ - spec.minZ + 120);
+        if (tryPlaceCandidate(spec, x, z, landmarksLeft > 0)) {
+          placed++;
+          if (landmarksLeft > 0) landmarksLeft--;
+        }
+      }
+    }
+
+    // Finish seeded placement first. Check all moves together so neighbors can vacate their old parcels.
+    const adjusted = layout.map(tower => {
+      let { x, z } = tower;
+      if (tower.districtId === 0 && x < 1000 && z < -1300) x -= Math.min(180, (-1300 - z) * 0.8);
+      if (tower.districtId === 2) z -= 140;
+      return { ...tower, x, z };
+    });
+    const safe = adjusted.every(t => clearParcel(t.x, t.z, t.r, adjusted, t));
+    for (const tower of safe ? adjusted : layout) recordTower(tower);
+    buildBaySeawalls(districtBounds, waterY, aerial, group, resources);
   }
   quays.count = towers.length;
   const skyline = buildCitySkyline({ profile: 'bay-harbor', name: 'harbor', sites: towers, aerial,

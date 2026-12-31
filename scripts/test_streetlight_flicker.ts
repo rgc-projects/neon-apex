@@ -5,6 +5,7 @@ import { CAR_SPECS } from '../src/config/cars';
 import { TrackSpline } from '../src/track/TrackSpline';
 import { createTrackVariant } from '../src/track/TrackVariant';
 import { buildTrackMesh } from '../src/track/TrackBuilder';
+import { buildRoadsideRibbon } from '../src/render/road/RoadsideGeometry';
 import { buildStreetLightLayout } from '../src/render/lighting/StreetLightLayout';
 import { CurtainWallMaterial } from '../src/render/city/CurtainWallMaterial';
 import { getTrackLighting } from '../src/render/lighting/WorldLighting';
@@ -136,6 +137,34 @@ try {
       checkClearance('distance_board_50', 2.0);
     }
 
+    // Verify 0 corner chevrons occlude any 150m / 100m / 50m braking distance board
+    const chevrons = track.group.getObjectByName('corner_chevrons') as THREE.InstancedMesh | undefined;
+    if (chevrons && chevrons.count > 0) {
+      const chPositions: THREE.Vector3[] = [];
+      const cMat = new THREE.Matrix4();
+      for (let ci = 0; ci < chevrons.count; ci++) {
+        chevrons.getMatrixAt(ci, cMat);
+        chPositions.push(new THREE.Vector3().setFromMatrixPosition(cMat));
+      }
+      for (const distName of ['distance_board_150', 'distance_board_100', 'distance_board_50']) {
+        const distInst = track.group.getObjectByName(distName) as THREE.InstancedMesh | undefined;
+        if (!distInst) continue;
+        const dPos = new THREE.Vector3();
+        for (let di = 0; di < distInst.count; di++) {
+          distInst.getMatrixAt(di, cMat);
+          dPos.setFromMatrixPosition(cMat);
+          for (const cp of chPositions) {
+            const dx = dPos.x - cp.x;
+            const dz = dPos.z - cp.z;
+            const dy = Math.abs(dPos.y - cp.y);
+            if (dy < 4.5 && dx * dx + dz * dz < 6.5 * 6.5) {
+              assert.fail(`${cfg.id} ${distName}[${di}] occluded by corner chevron (horiz=${Math.hypot(dx, dz).toFixed(2)}m < 6.5m)`);
+            }
+          }
+        }
+      }
+    }
+
     // Verify no negative-determinant instanced transform anywhere in the track group
     track.group.traverse((obj) => {
       if (obj instanceof THREE.InstancedMesh && obj.count > 0) {
@@ -148,6 +177,40 @@ try {
       }
     });
     track.dispose();
+  }
+
+  // Cast down each post's local axis onto the actual banked shoulder triangles.
+  const bay = TRACK_CONFIGS.find(c => c.id === 'hyperion-bay')!;
+  for (const direction of ['forward', 'reverse'] as const) {
+    const spline = new TrackSpline(createTrackVariant(bay, direction));
+    const track = buildTrackMesh(spline);
+    const verge = new THREE.Mesh(buildRoadsideRibbon(spline, false).geometry,
+      new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    try {
+      const posts = track.group.getObjectByName('distance_board_posts');
+      assert.ok(posts instanceof THREE.InstancedMesh && posts.count > 0, `${bay.id} ${direction} missing posts`);
+      const boards = [150, 100, 50].map(m =>
+        track.group.getObjectByName(`distance_board_${m}`) as THREE.InstancedMesh);
+      assert.equal(posts.count, boards.reduce((n, board) => n + board.count, 0));
+      posts.geometry.computeBoundingBox();
+      const ray = new THREE.Raycaster();
+      const bottom = new THREE.Vector3();
+      for (let i = 0; i < posts.count; i++) {
+        posts.getMatrixAt(i, tmpMat);
+        bottom.set(0, posts.geometry.boundingBox!.min.y, 0).applyMatrix4(tmpMat);
+        ray.ray.origin.setFromMatrixPosition(tmpMat);
+        ray.ray.direction.set(0, -1, 0).transformDirection(tmpMat);
+        const hit = ray.intersectObject(verge, false)[0];
+        const label = `${bay.id} ${direction} post[${i}]`;
+        assert.ok(hit, `${label} missed shoulder`);
+        const depth = ray.ray.origin.distanceTo(bottom) - hit.distance;
+        assert.ok(depth >= 0 && depth <= 0.06, `${label} shoulder insertion ${depth.toFixed(4)}m`);
+      }
+    } finally {
+      verge.geometry.dispose();
+      verge.material.dispose();
+      track.dispose();
+    }
   }
 
   // 3. Golden Dusk glazing define & bridge/island warm rim rebalance

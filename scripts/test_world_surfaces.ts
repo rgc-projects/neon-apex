@@ -828,7 +828,11 @@ function auditTwilight(spline: TrackSpline, world: THREE.Group, mounts: Mount[],
         footprint(m, 0.012, -0.5 - (bay ? 7 : 1) / size.y);
         footprint(base, 0.012, -0.5 + (bay ? 6 / 13 : 0));
         const quay = cube.clone().applyMatrix4(base);
-        if (bay) assert.ok(quay.min.y < floor && quay.max.y > floor);
+        if (bay) {
+          assert.ok(quay.min.y < floor && quay.max.y > floor);
+          // Stage B: Keep the northwest / left-front golden sunset ocean vista completely open on bridge.
+          assert.ok(!(p.x < -120 && p.z < 180), `bridge harbor tower (${p.x.toFixed(0)}, ${p.z.toFixed(0)}) intrudes into NW sunset vista`);
+        }
         assert.equal(p.x, base.elements[12]);
         assert.equal(p.z, base.elements[14]);
         supports.length = 0;
@@ -964,6 +968,8 @@ function auditTwilight(spline: TrackSpline, world: THREE.Group, mounts: Mount[],
     if (bay) {
       assert.equal(counts.mountainside ?? 0, 0, 'bridge open bay must not mount flat-topped mountainside slabs');
       assert.equal(counts.boulder_01 ?? 0, 0, 'bridge open bay must not mount marine boulder mounds');
+      assert.ok(world.getObjectByName('bay_seawall'), 'bridge must mount continuous reclaimed bay_seawall');
+      assert.ok(world.getObjectByName('bay_seawall_lights'), 'bridge must mount bay_seawall_lights promenade beacons');
     } else {
       assert.equal(counts.headland_lighthouse, 1);
     }
