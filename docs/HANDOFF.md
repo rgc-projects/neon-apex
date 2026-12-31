@@ -1,7 +1,7 @@
 # NEON APEX — 项目交接手册与阶段工作总结（Project Handoff & Summary）
 
 > **更新日期**：2026-12-31
-> **当前分支与状态**：`main`（`v2.5.8-staging`：v3.0–v3.5.3 物理光影收官 + **v3.6 Wave 1 全部收官（`hyperion-bay` 黄金落日天空/3 组团滨海 CBD/连续海堤/宽桥路灯 P0/全图距离牌避让接地 + `apex-island` 五区低缓海岛度假港与 52m 火山主视廊）**，正在按 5 批计划推进 Wave 2 都市/奇观/山道外景重构）
+> **当前分支与状态**：`main`（`v2.5.8-staging`：v3.0–v3.5.3 物理光影收官 + **v3.6 Wave 1 & Wave 2 Batch 2 收官（`hyperion-bay`、`apex-island`、`monaco-harbor`、`sub-zero` 共 4 图完成外景布局重构）**，正在按 5 批计划推进 Batch 3 `apex-coaster` + `aurora-fjord`）
 > **当前发布基线版本**：`v2.5.7`（Android `versionCode = 28` / Windows `2.5.7.0`；`v2.5.8-staging` 待正式发版时统一升版本号）。
 
 ---

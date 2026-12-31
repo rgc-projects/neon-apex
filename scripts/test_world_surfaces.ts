@@ -27,6 +27,12 @@ function auditStreetLights(spline: TrackSpline) {
   const { config, sampleCount: n } = spline;
   const layout = buildStreetLightLayout(spline);
   const { style, stations, spacingSamples, phaseOffset, dense } = layout;
+  if (config.id === 'sub-zero') {
+    assert.ok(dense && layout.overlap?.length === (n + 1) * 2);
+    assert.equal(spacingSamples, 15);
+    assert.equal(phaseOffset, config.isReverseVariant ? 8 : 7);
+    assert.ok(Math.abs(layout.nominalPitchM - 34) < 0.1);
+  }
   const daytime = ['manx', 'nujiang', 'canyon', 'dune', 'sakura'].includes(config.theme);
   assert.equal(style.enabled, !daytime);
   assert.ok(stations.length > 0);
@@ -337,6 +343,96 @@ function auditTokyo(spline: TrackSpline, buildings: THREE.Box3[], glassBatches: 
   }
 }
 
+// Stage D: measure architectural height from the rendered podium, excluding roof plant.
+function auditHarborHeights(heights: Map<THREE.Box3, number>, surface: (x: number, z: number) => number) {
+  const shore: number[] = [], ridge: number[] = [];
+  let corridor = 0, hotels = 0, middle = 0;
+  for (const i of [14, 15]) for (const j of [-6, 0]) {
+    assert.equal(surface(i * 66, j * 66), GROUND_Y.city + 3, 'missing pier deck');
+  }
+  for (const [base, h] of heights) {
+    const { x, z } = base.getCenter(new THREE.Vector3());
+    const i = x / 66, j = z / 66;
+    assert.ok(Number.isInteger(i) && Number.isInteger(j));
+    assert.ok(!((i === 14 || i === 15) && (j === -6 || j === 0)), 'occupied pier reserve');
+    // Expand the three basin rectangles in grid space, including both projecting piers.
+    const byWater = (r: number) => (i >= 12 - r && i <= 17 + r) ||
+      (i >= 5 - r && i <= 13 + r && j >= 2 - r) ||
+      (i >= 4 - r && i <= 8 + r && j >= -3 - r && j <= 1 + r);
+    const terrace = Math.round((base.min.y - GROUND_Y.city - 3) / 12);
+    // Forward t=0.56 is at (732, -339), facing south along the waterfront.
+    const exit = Math.abs(x - 732) <= 150 && z >= -339 && z <= -159;
+    if (exit) corridor++;
+    if (byWater(1)) shore.push(h);
+    if (exit || byWater(1)) {
+      assert.ok(h >= 17.999 && h <= 28.5, `harbor shore/exit (${x},${z}) ${h}m`);
+    } else if (terrace === 0 && byWater(2)) {
+      assert.ok(h >= 25.999 && h <= 40.001, 'hotel street');
+      hotels++;
+    } else if (terrace >= 4) {
+      assert.ok(h >= 43.999 && h <= 68.001, 'harbor ridge');
+      ridge.push(h);
+    } else {
+      assert.ok(h >= 31.999 && h <= 52.001, 'hillside district');
+      middle++;
+    }
+  }
+  assert.deepEqual([shore.length, corridor, hotels, middle, ridge.length], [56, 4, 42, 187, 142]);
+  const mean = (a: number[]) => a.reduce((sum, h) => sum + h, 0) / a.length;
+  assert.ok(mean(ridge) > mean(shore) + 25, 'ridge must rise above the waterfront');
+}
+
+function auditIndustrialHeights(spline: TrackSpline, heights: Map<THREE.Box3, number>) {
+  const exits = [0.22, 0.68, 0.985].map(t => ({ t, early: [] as number[], late: [] as number[] }));
+  let start = 0, lowBasin = 0, towers = 0, plant = 0, landmarks = 0;
+  for (const [base, h] of heights) {
+    const { x, z } = base.getCenter(new THREE.Vector3());
+    let distance = Infinity, t = 0;
+    for (const sample of spline.samples) {
+      const d = Math.hypot(sample.pos.x - x, sample.pos.z - z);
+      if (d < distance) {
+        distance = d;
+        t = forwardT(spline, sample.t);
+      }
+    }
+    let ramp = false;
+    for (const exit of exits) {
+      const run = ((t - exit.t + 1) % 1) * spline.totalLength;
+      if (distance > 210 || run > 160) continue;
+      ramp = true;
+      (run <= 80 ? exit.early : exit.late).push(h);
+      if (exit.t === 0.985) assert.ok(h >= 49.999 && h <= 80.001, 'last exit across lap seam');
+    }
+    if ((t >= 0.985 || t <= 0.015) && distance <= 168) {
+      assert.ok(h >= 49.999 && h <= 80.001, 'start corridor');
+      start++;
+    } else if (t >= 0.22 && t <= 0.46) {
+      if (distance <= 168 || ramp) {
+        assert.ok(h >= 45.999 && h <= 72.001, 'near basin');
+        lowBasin++;
+      } else {
+        assert.ok(h >= 89.999 && h <= 144.001, 'outer basin');
+        if (h >= 120) towers++;
+      }
+    } else if (t >= 0.68 && t <= 0.86) {
+      if (h > 105.001) {
+        assert.ok(!ramp && distance > 168 && h >= 114.999 && h <= 140.001, 'energy tower');
+        landmarks++;
+      } else {
+        assert.ok(h >= 59.999, 'energy plant');
+        plant++;
+      }
+    }
+  }
+  assert.ok(start > 0 && lowBasin > 0 && towers > 0);
+  assert.ok(landmarks > 0 && landmarks < plant / 5, 'sparse energy landmarks');
+  for (const { t, early, late } of exits) {
+    assert.ok(early.length && late.length, `empty exit samples at ${t}`);
+    assert.ok(Math.max(...early) < (t === 0.68 ? 86 : 65), `tall building at exit ${t}`);
+    assert.ok(Math.min(...late) > Math.max(...early), `missing uphill skyline at exit ${t}`);
+  }
+}
+
 function auditUrban(spline: TrackSpline) {
   const { config: cfg } = spline;
   const world = buildScenery(spline);
@@ -351,7 +447,8 @@ function auditUrban(spline: TrackSpline) {
     .map(s => world.group.getObjectByName('urban_glass_' + s))
     .filter((m): m is THREE.InstancedMesh => m instanceof THREE.InstancedMesh);
   const glassBatches = [glass, ...extraGlass];
-  const batch = [...glassBatches, get('urban_roofs'), get('urban_lights')];
+  const roofs = get('urban_roofs');
+  const batch = [...glassBatches, roofs, get('urban_lights')];
   const matrix = new THREE.Matrix4();
   const unit = new THREE.Box3(new THREE.Vector3(-0.5, -0.5, -0.5), new THREE.Vector3(0.5, 0.5, 0.5));
   const surface = raycastSurface(Array.from({ length: ground.count }, (_, i) => {
@@ -381,6 +478,7 @@ function auditUrban(spline: TrackSpline) {
   }
   auditDeck(spline, (x, z) => Math.max(water?.position.y ?? -Infinity, surface(x, z)));
   const buildings: THREE.Box3[] = [], parts: THREE.Box3[] = [];
+  const bodyParts = new Set<THREE.Box3>();
   const role = glass.geometry.getAttribute('aBldgSeed');
   for (const mesh of batch) {
     assert.equal(mesh.userData.cityProfile, cfg.id === 'sub-zero' ? 'sub-zero-industrial' : cfg.id);
@@ -388,6 +486,8 @@ function auditUrban(spline: TrackSpline) {
       mesh.getMatrixAt(i, matrix);
       const box = unit.clone().applyMatrix4(matrix);
       if (water) assert.ok(box.min.y > water.position.y, 'submerged building');
+      // Industrial chimneys are in the roof batch. Equipment and gallery slabs are <= 4 m.
+      if (!tokyo && (mesh === glass || (mesh === roofs && matrix.elements[5] > 4))) bodyParts.add(box);
       if (mesh === glass && role.getW(i) === CityRole.Podium) {
         buildings.push(box);
         for (const u of [-0.5, 0, 0.5]) for (const v of [-0.5, 0, 0.5]) {
@@ -401,6 +501,7 @@ function auditUrban(spline: TrackSpline) {
   assert.equal(buildings.length, tokyo ? 299 : marina ? 430 : 338);
   if (tokyo) auditTokyo(spline, buildings, glassBatches, world.group);
   // Every rendered tier, stack, roof and beacon must bear on the next lower solid.
+  const heights = new Map<THREE.Box3, number>();
   const center = new THREE.Vector3();
   const contains = (b: THREE.Box3) => center.x >= b.min.x && center.x <= b.max.x &&
     center.z >= b.min.z && center.z <= b.max.z;
@@ -409,9 +510,15 @@ function auditUrban(spline: TrackSpline) {
     const base = buildings.find(contains)!;
     assert.ok(base && box.min.x >= base.min.x - 0.001 && box.max.x <= base.max.x + 0.001 &&
       box.min.z >= base.min.z - 0.001 && box.max.z <= base.max.z + 0.001);
+    if (bodyParts.has(box)) heights.set(base, Math.max(heights.get(base) ?? 0, box.max.y - base.min.y));
     if (box === base) continue;
     assert.ok(parts.some(other => contains(other) && Math.abs(other.max.y - box.min.y) < 0.002),
       'unsupported roof, service deck or beacon');
+  }
+  if (!tokyo) {
+    assert.equal(heights.size, buildings.length);
+    if (marina) auditHarborHeights(heights, surface);
+    else auditIndustrialHeights(spline, heights);
   }
   // Sweep the road edges plus 5 m for tunnel shell, poles and signage.
   const road = new THREE.Box3();
@@ -434,6 +541,7 @@ function auditUrban(spline: TrackSpline) {
     assert.ok(p.setFromMatrixPosition(matrix).distanceTo(f.pos.clone().addScaledVector(f.up, -4.35)) < 0.001);
   }
   assert.ok(piers > 0 && caps.count === piers && columns.count === piers * 2);
+  assert.equal(piers, cfg.id === 'sub-zero' ? (cfg.isReverseVariant ? 20 : 21) : 47);
   for (let i = 0; i < columns.count; i++) {
     columns.getMatrixAt(i, matrix);
     p.set(0, -0.5, 0).applyMatrix4(matrix);
@@ -465,6 +573,7 @@ function auditUrban(spline: TrackSpline) {
     }
   }
   assert.ok(railCheckCount > 0);
+  if (cfg.id === 'sub-zero') assert.equal(railCheckCount, 84);
   const pending = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture | THREE.InstancedMesh>();
   world.group.traverse(obj => {
     assert.ok(!(obj instanceof THREE.PointLight));

@@ -7,6 +7,10 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ## [Unreleased — v2.5.8 Staging] — 2026-12-31
 
+- **v3.6.0-D Wave 2 Batch 2（翡翠海港 `monaco-harbor` 地中海阶梯山城与地下高速隧道 `sub-zero` 室外工业分区/洞口缓坡 · Gemini × GPT `gpt-6.3-astra` · `src/track/UrbanScenery.ts`, `scripts/test_world_surfaces.ts`）**：
+  - **翡翠海港街道赛（430 栋全量保留、0 新增 DrawCall）**：重构 4 级地中海山城天际线梯度（滨海第一排及 `t=0.56` 出洞见海视廊均高由 `43.69m → 22.72m`、二排酒店街 `32.64m`、山坡中段 `41.73m`、高台脊线 `55.36m`，高差 `32.71m`），严格保留全部台地、突出码头与正反向一致；
+  - **地下高速隧道（338 处全量保留、0 新增 DrawCall）**：建立三大室外工业区节奏（深井工业盆地近路 `57.89m` / 外侧设备塔 `116.24m`、能源厂区主体 `82.90m` / 地标塔 `132.04m`、起终点通廊 `61.73m`）及 3 处隧道出口 160m 渐升缓坡，隧道内部与风机零改动；
+  - **零回归与全门禁通过**：`neo-tokyo` 299 栋 / 14 批次与 `HEAD` 100% 字节级一致；新增海港滨海梯度/出口视廊与地下工业分区回归断言，全量 33/33 单测、三端 `check:strip`（`38.09 MiB`）、Chrome 70 审计与双图 `1600×900` 实机抓拍 0 报错通过。
 - **v3.6.0-C Wave 1 Stage C（极境环岛大满贯 `apex-island` 五区低缓海岛度假港与 52m 火山主视廊 · Gemini × GPT `gpt-6.3-astra` · `src/track/BayLandmarks.ts`, `scripts/test_world_surfaces.ts`）**：
   - 将环岛 145 栋原本最高达 `315.14 m`（71 栋带天线）抢压火山的随机高楼重组为五区海岛度假港（西岸滨海公寓 33 栋 `15–25m` / 北岸度假酒店 31 栋 `20–32m` / 南岸游艇港 33 栋 `18–30m` / 中央度假酒店主楼 8 栋 `48–68m` / 内陆度假街区 40 栋 `26–42m`，全部 `antenna: false`，最高 `62.14 m`，三角面净降 `-13.08%`，0 新增 DrawCall）；
   - 沿起终点 `(0,0) → 火山峰顶 (1316.41,-320.50)` 建立 `52 m` 净宽火山主视廊，确定性迁移 15 处地块并保持 7,249 次原始 RNG 消耗顺序（后续森林/岩石零漂移，`hyperion-bay` 110 栋矩阵与种子 100% 零改动）；

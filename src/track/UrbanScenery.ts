@@ -8,6 +8,7 @@ import { CityGroundMaterial } from '../render/city/CityGroundMaterial';
 import { buildWaterfront } from '../render/city/WaterfrontBuilder';
 import { getTrackLighting } from '../render/lighting/WorldLighting';
 import { createSeededRandom } from '../utils/math';
+import { forwardT } from './PilotRoadside';
 import type { TrackSpline } from './TrackSpline';
 import { GROUND_Y } from './ViaductSupports';
 
@@ -94,6 +95,70 @@ function tokyoSite(spline: TrackSpline, blocksView: ReturnType<typeof tokyoSight
   return { priority, distance, site: { x, z, y: 0, width, depth, height, yaw, financial: canyon || !!landmark } };
 }
 
+const harborBlock = 66;
+
+// The same water mask drives parcel exclusion, the two piers and the seawalls.
+function harborWater(i: number, j: number) {
+  const x = i * harborBlock, z = j * harborBlock;
+  return (x > 730 && i < 18 && j !== -6 && j !== 0) ||
+    (z > 105 && x > 295 && x < 900) || (z > -245 && z < 90 && x > 220 && x < 580);
+}
+
+function harborSkyline(spline: TrackSpline) {
+  const exit = spline.getFrameAtDistance(forwardT(spline, 0.56) * spline.totalLength);
+  const heading = exit.tangent.clone().setY(0).normalize();
+  if (spline.config.isReverseVariant) heading.negate();
+  return (i: number, j: number, terraces: number, roll: number) => {
+    // Look across both blocks, even where the neighboring hairpin is closer.
+    const dx = i * harborBlock - exit.pos.x, dz = j * harborBlock - exit.pos.z;
+    const ahead = dx * heading.x + dz * heading.z;
+    if (ahead >= 0 && ahead <= 180 && Math.abs(dx * heading.z - dz * heading.x) <= 150) {
+      return 18 + 10 * roll;
+    }
+    // Count diagonal neighbors at basin corners as part of the same shore row.
+    let row = 3;
+    for (let di = -2; di <= 2; di++) for (let dj = -2; dj <= 2; dj++) {
+      if (harborWater(i + di, j + dj)) row = Math.min(row, Math.max(Math.abs(di), Math.abs(dj)));
+    }
+    if (row <= 1) return 18 + 10 * roll;
+    if (row === 2 && terraces === 0) return 26 + 14 * roll;
+    return terraces >= 4 ? 44 + 24 * roll : 32 + 20 * roll;
+  };
+}
+
+function industrialHeight(spline: TrackSpline, x: number, z: number, roll: number) {
+  // Project the parcel center onto the road in plan view, independent of banking.
+  let distanceSq = Infinity, nearest = 0;
+  for (const { pos, t } of spline.samples) {
+    const dx = x - pos.x, dz = z - pos.z;
+    const d = dx * dx + dz * dz;
+    if (d < distanceSq) {
+      distanceSq = d;
+      nearest = t;
+    }
+  }
+  // Canonicalize the sample index before comparing zone boundaries in reverse.
+  const n = spline.sampleCount;
+  const t = (Math.round(forwardT(spline, nearest) * n) % n) / n;
+  const basin = t >= 0.22 && t <= 0.46;
+  const energy = t >= 0.68 && t <= 0.86;
+  const start = t >= 0.985 || t <= 0.015;
+  const near = distanceSq <= 168 * 168; // Two 84 m blocks, widened by half a block at exits.
+  // Wrap the last exit across the start line. Round away sub-mm differences in
+  // forward/reverse arc lengths before using distance as a continuous height input.
+  const exit = basin ? 0.22 : energy ? 0.68 : 0.985;
+  const run = Math.round(((t - exit + 1) % 1) * spline.totalLength * 1000) / 1000;
+  const ramp = run <= 160 && distanceSq <= 210 * 210;
+  const variation = ramp ? 0.8 * (run / 160) + 0.2 * roll : roll;
+  if (basin) return near || ramp ? 46 + 26 * variation : 90 + 54 * roll;
+  if (energy) {
+    if (!near && !ramp && roll > 0.93) return 115 + 25 * (roll - 0.93) / 0.07;
+    return 60 + 45 * variation;
+  }
+  if ((start && near) || ramp) return 50 + 30 * variation;
+  return 46 + 98 * roll;
+}
+
 export function buildUrbanScenery(
   spline: TrackSpline,
   group: THREE.Group,
@@ -115,7 +180,8 @@ export function buildUrbanScenery(
     farEnd: industrial ? 1250 : marina ? 1500 : 1550, maxDensity: tokyo ? 0.48 : 0.50,
   };
 
-  const block = industrial ? 84 : marina ? 66 : 72;
+  const block = industrial ? 84 : marina ? harborBlock : 72;
+  const harborHeight = marina && harborSkyline(spline);
   const scale = industrial ? 1.36 : marina ? 1.32 : 1.55;
   const geometry = new THREE.BoxGeometry();
   const material = new CityGroundMaterial(aerial, scale, industrial ? 0xff9c46 : marina ? 0xffc379 : 0xffaf71);
@@ -144,8 +210,7 @@ export function buildUrbanScenery(
       const gap = clearance(spline, x, z, block / 2);
       if (gap > 540) continue;
       // An open eastern harbor with two projecting piers and a sheltered inner basin.
-      if (marina && (gap < 6 || (x > 730 && i < 18 && j !== -6 && j !== 0) ||
-        (z > 105 && x > 295 && x < 900) || (z > -245 && z < 90 && x > 220 && x < 580))) continue;
+      if (marina && (gap < 6 || harborWater(i, j))) continue;
 
       const rand = createSeededRandom(Math.imul(i + 127, 73856093) ^ Math.imul(j + 83, 19349663));
       const terraces = marina ? Math.min(6, Math.floor(Math.max(0, -x - 10, -z - 630) / block)) : 0;
@@ -166,7 +231,7 @@ export function buildUrbanScenery(
         if (gap < 6 && clearance(spline, x, z, width / 2) < 7) continue;
         if (marina && (i === 14 || i === 15) && (j === -6 || j === 0)) continue;
         if (rand() < (industrial ? 0.23 : 0.11)) continue;
-        const height = industrial ? 46 + 98 * rand() : 22 + 46 * rand();
+        const height = harborHeight ? harborHeight(i, j, terraces, rand()) : industrialHeight(spline, x, z, rand());
         site = { x, z, y: 0, height, width, depth: width * (0.7 + 0.3 * rand()) };
         sites.push(site);
       }
@@ -237,9 +302,7 @@ export function buildUrbanScenery(
     const waterY = floor - (tokyo ? 1 : 0);
     const isWaterCell = (wx: number, wz: number, wi: number, wj: number): boolean => {
       if (tokyo) return wx >= 648 && Math.abs(wz) <= 360;
-      return (wx > 730 && wi < 18 && wj !== -6 && wj !== 0) ||
-        (wz > 105 && wx > 295 && wx < 900) ||
-        (wz > -245 && wz < 90 && wx > 220 && wx < 580);
+      return harborWater(wi, wj);
     };
     const wfEdges = extractWaterfrontEdges(parcels, block, isWaterCell);
     buildWaterfront(
