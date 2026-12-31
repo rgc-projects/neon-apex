@@ -85,9 +85,14 @@ try {
 
     const lenses = track.group.getObjectByName('streetlight_lenses') as THREE.InstancedMesh;
     const normAttr = lenses.geometry.getAttribute('normal');
+    let downwardVerts = 0;
     for (let i = 0; i < normAttr.count; i++) {
-      assert.ok(normAttr.getY(i) < -0.99, `${cfg.id} lens normal must face strictly downward (-Y)`);
+      if (normAttr.getY(i) < -0.99) downwardVerts++;
     }
+    assert.ok(downwardVerts >= 4, `${cfg.id} 3D drop-lens must include downward (-Y) emitting face`);
+    lenses.geometry.computeBoundingBox();
+    const lb = lenses.geometry.boundingBox!;
+    assert.ok(lb.min.y < -0.05 && lb.max.y <= 0.06, `${cfg.id} 3D drop-lens must tuck inside cobra hood and extend below baffles`);
     // Verify no negative-determinant instanced transform anywhere in the track group
     track.group.traverse((obj) => {
       if (obj instanceof THREE.InstancedMesh && obj.count > 0) {

@@ -7,6 +7,10 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ## [Unreleased — v2.5.8 Staging] — 2026-12-30
 
+- **v3.5.2 路灯 3D 微凸玻璃漫射罩与物理 Bloom 璀璨光点收官（`src/track/TrackBuilder.ts`）**：
+  - 将路灯内凹纯平面灯片升级为微凸灯罩 7 cm 的 3D 实体玻璃漫射罩（`BoxGeometry(1.24, 0.14, 0.42)`，零 Z-fighting、零额外 DrawCall），彻底解决远距低掠角下纯平面仅剩 1 像素导致 Bloom 抓不到光晕的问题；
+  - 按时段分级设定 3D 灯片 HDR 发光倍率（黄昏 `3.4×` / 赛博 `3.85×` / 月夜山道 `4.15×`），全程保持 **0 雾锥、0 2D 光晕卡片、0 赛博路面灰池**，让 `10–200m` 全程路灯自然由全局 `MipmapBloomPass` 晕出清澈冷白 / 2400K 暖金光点；
+  - 33/33 单测、三端剥离门禁与 Chrome 70 WebView 审计 0 问题，`cars.ts / CarPhysics.ts` 零改动。
 - **v3.5.1 全 14 图写实赛道可读性与功能引导精准回调（Gemini × GPT `gpt-6.3-astra` 联合审计 · `src/render/road/RoadSurfaceMaterial.ts`, `src/track/TrackBuilder.ts`）**：
   - **分级标线半宽与写实玻璃微珠逆反射托底（`metric_road_v12`）**：冻结 5 张赛博/峡湾赛道标杆参数，其余 9 张非赛博图按环境分级优化——晴昼 5 图微加粗（`0.090 / 0.120 / 0.098`、不开自发光，顺手将山地晴昼 `targetRoadY` 从 `0.0195` 对齐至规范下限 `0.0200`）；黄金黄昏 2 图（`bridge / island`）加粗并加克制反光漆保底（白 `0.075,0.080,0.090` / 黄 `0.115,0.070,0.004`）；月夜山道 2 图（`akina / mountain`）加粗并加中等高速反光漆保底（白 `0.110,0.125,0.155` / 黄 `0.175,0.105,0.005`），彻底解决山道暗处白线发暗蓝灰、远弯走线辨识度不足问题；
   - **恢复非赛博加速带与路侧引导牌辨识度**：将 10 张非赛博赛道加速带饱和度保留由 `0.52 → 0.70`、不透明度回调至 `0.48–0.51`（晴昼/黄昏 `0.48`、峡湾 `0.49`、月夜山道 `0.51`；赛博保持）；弯道黄黑箭头牌黄昏 `0.22 → 0.25`、月夜山道 `0.22 → 0.28`，制动距离牌黄昏 `0.06 → 0.09`、月夜山道 `0.06 → 0.12`；全线冻结 `WorldLighting / PhotometrySpec / LookDevOutputPass / 车辆与赛博参数`，0 新增 DrawCall / RT / Pass；

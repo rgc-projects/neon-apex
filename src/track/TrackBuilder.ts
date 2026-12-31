@@ -1159,10 +1159,10 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
 
   const poleGeo = new THREE.CylinderGeometry(0.16, 0.24, 11.2, 8);
   const armGeo = buildCobraArmHousingGeometry();
-  // Downward-facing recessed lens aperture (1.22 x 0.43 m), normal pointing -Y
-  const headGeo = new THREE.PlaneGeometry(1.30, 0.48);
-  headGeo.rotateX(Math.PI / 2);
-  headGeo.translate(0, 0.012, 0);
+  // 3D drop-glass diffuser lens (1.24 x 0.14 x 0.42 m) protruding 7cm below cobra baffles so racing-angle
+  // cameras & MipmapBloom catch a stable, jewel-like 3D glow at all distances with zero 2D cards or fog cones.
+  const headGeo = new THREE.BoxGeometry(1.24, 0.14, 0.42);
+  headGeo.translate(0.01, -0.025, 0);
 
   const lampPoleMat = new THREE.MeshStandardMaterial({
     color: 0x64748b,
@@ -1176,10 +1176,11 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     roughness: 0.38,
   });
   // Pure 3D HDR emissive luminaire lens (triggers natural tight MipmapBloom with zero fake 2D billboard halos or mist cones)
+  const lensHdrGain = lamps.style.dusk ? 3.4 : cyber ? 3.85 : 4.15;
   const lampLensMat = !lamps.style.enabled
     ? new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.35 })
     : new THREE.MeshBasicMaterial({
-        color: new THREE.Color(lamps.style.lensColor).multiplyScalar(2.85),
+        color: new THREE.Color(lamps.style.lensColor).multiplyScalar(lensHdrGain),
         toneMapped: false,
       });
   disposables.push(poleGeo, armGeo, headGeo, lampPoleMat, armHousingMat, lampLensMat);
