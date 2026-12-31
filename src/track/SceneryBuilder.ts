@@ -1694,26 +1694,42 @@ export function* buildRedrockCanyonWorld(spline: TrackSpline, group: THREE.Group
     if (!land.clear(x, z, r * 1.15 + 50) ||
         mesas.some(m => Math.hypot(m.x - x, m.z - z) < 1.12 * (m.r + r))) continue;
     mesas.push({ x, z, r });
-    const mesa = sandstone(land, x, z, r, 135 + rand() * 120, angle);
+    // Three-tier Monument Valley mesa hierarchy: lower near-canyon silhouettes opening vistas,
+    // stepped mid-canyon walls, and dramatic distant ridge peaks concentrated along 3 azimuth clusters.
+    const hRoll = rand();
+    const peakCluster = Math.max(
+      Math.cos(angle - 0.55),
+      Math.cos(angle - 2.65),
+      Math.cos(angle - 4.75)
+    );
+    const mesaH = dist < 960
+      ? 135 + hRoll * 40
+      : dist < 1240
+        ? 170 + hRoll * 45
+        : 215 + hRoll * (peakCluster > 0.6 ? 40 : 24);
+    const mesa = sandstone(land, x, z, r, mesaH, angle);
     mesa.name = 'canyon_mesa';
     mesa.position.set(x, land.height(x, z), z);
     group.add(mesa);
     disposables.push(mesa.geometry);
   }
 
-  // A broad, shallow crown above separately grounded eroded abutments.
+  // A broad, shallow crown above separately grounded eroded abutments with per-arch erosion phases.
   const radius = hw + 19;
-  const crown = new THREE.TorusGeometry(radius, 6.4, 16, 48, Math.PI);
-  const p = crown.getAttribute('position');
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    const n = 0.9 * Math.sin(x * 0.69 + z * 0.35) + 0.56 * Math.cos(y * 1.35 - x * 0.16);
-    p.setXYZ(i, x + n * 0.75, y * 0.56 + n, z * 1.52 + n);
-  }
-  crown.computeVertexNormals();
-  vertexTint(crown, 0xffe4d6);
-  disposables.push(crown);
-  for (const at of [0.085, 0.355, 0.725, 0.905]) {
+  const archTs = [0.085, 0.355, 0.725, 0.905];
+  for (let ai = 0; ai < archTs.length; ai++) {
+    const at = archTs[ai];
+    const crown = new THREE.TorusGeometry(radius, 6.4, 16, 48, Math.PI);
+    const p = crown.getAttribute('position');
+    const phase = ai * 1.47;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const n = 0.85 * Math.sin(x * 0.69 + z * 0.35 + phase) + 0.52 * Math.cos(y * 1.35 - x * 0.16 - phase * 0.7);
+      p.setXYZ(i, x + n * 0.72, y * 0.56 + n, z * 1.52 + n);
+    }
+    crown.computeVertexNormals();
+    vertexTint(crown, 0xffe4d6);
+    disposables.push(crown);
     const arch = landmarkFrame(spline, at);
     arch.name = 'canyon_arch';
     const span = new THREE.Mesh(crown, land.material);
@@ -1722,7 +1738,7 @@ export function* buildRedrockCanyonWorld(spline: TrackSpline, group: THREE.Group
     for (const side of [-1, 1]) {
       const foot = arch.localToWorld(new THREE.Vector3(side * radius, 0, 0));
       foot.y = land.height(foot.x, foot.z);
-      const pillar = sandstone(land, foot.x, foot.z, 13, arch.position.y + 28 - foot.y, at * 86, true);
+      const pillar = sandstone(land, foot.x, foot.z, 13, arch.position.y + 28 - foot.y, at * 86 + side * 2.1 + phase, true);
       pillar.name = 'canyon_pillar';
       pillar.position.copy(foot);
       disposables.push(pillar.geometry);
@@ -2028,24 +2044,34 @@ export function* buildSolarDuneWorld(spline: TrackSpline, group: THREE.Group, di
   }
   disposables.push(distPyrGeo, distCapGeo);
 
-  // 5. Hovering Futuristic Energy Obelisks flanking the desert speedway (InstancedMesh!)
+  // 5. Hovering Futuristic Energy Obelisks grouped around Solar Gates & Oasis approaches (InstancedMesh!)
   const obeliskPlacements: { x: number; y: number; z: number; h: number; rotY: number }[] = [];
-  for (let i = 70; i < spline.sampleCount - 70; i += 95) {
-    const s = spline.samples[i];
-    // Skip right next to the Grand Glass Pyramid footprint
-    if (Math.hypot(s.pos.x, s.pos.z + 316) < 155) continue;
-    const side = ((i / 95) | 0) % 2 === 0 ? 1 : -1;
-    const dist = hw + 28 + rand() * 14;
+  const tryObelisk = (tNorm: number, side: number, extraDist: number, hMin: number, hSpan: number) => {
+    const s = spline.getFrameAtDistance(forwardT(spline, ((tNorm % 1) + 1) % 1) * spline.totalLength);
+    if (Math.hypot(s.pos.x, s.pos.z + 316) < 155) return;
+    const dist = hw + 26 + extraDist + rand() * 12;
     const ox = s.pos.x + s.flatRight.x * side * dist;
     const oz = s.pos.z + s.flatRight.z * side * dist;
-    if (!land.clear(ox, oz, 6) || land.sample(ox, oz)!.slope > 0.26) continue;
+    if (!land.clear(ox, oz, 6) || land.sample(ox, oz)!.slope > 0.26) return;
+    if (obeliskPlacements.some(o => Math.hypot(o.x - ox, o.z - oz) < 28)) return;
     obeliskPlacements.push({
       x: ox,
       y: land.height(ox, oz),
       z: oz,
-      h: 22 + rand() * 14,
+      h: hMin + rand() * hSpan,
       rotY: rand() * Math.PI,
     });
+  };
+  // Paired ceremonial sentinel obelisks flanking the approaches to the 4 Solar Gates & Oasis
+  for (const gt of [0.22, 0.49, 0.72, 0.87]) {
+    for (const side of [-1, 1]) tryObelisk(gt - 0.024, side, 2, 26, 10);
+  }
+  // Rhythmic oasis & dune vista obelisks leaving wide open desert views around the distant pyramids
+  for (const [tNorm, side] of [
+    [0.145, 1], [0.325, -1], [0.358, 1], [0.390, -1],
+    [0.575, 1], [0.635, -1], [0.785, 1], [0.935, -1],
+  ] as const) {
+    tryObelisk(tNorm, side, 6, 20, 14);
   }
 
   if (obeliskPlacements.length > 0) {
@@ -2119,14 +2145,20 @@ export function* buildSolarDuneWorld(spline: TrackSpline, group: THREE.Group, di
   const palms: THREE.Matrix4[] = [];
   for (const site of [oasis, ...pools]) {
     const radius = 'radius' in site ? site.radius : 76;
-    const count = radius > 100 ? 54 : 20;
+    const isMainOasis = radius > 100;
+    const count = isMainOasis ? 54 : 20;
+    // Cluster palms into natural lakeside groves alternating with open sandy beach vistas
+    const groves = isMainOasis ? [0.45, 2.25, 4.15] : [0.8, 3.8];
     for (let i = 0; i < count; i++) {
-      const a = (i + rand() * 0.6) * 2 * Math.PI / count;
-      const d = radius + 10 + 18 * rand();
+      const centerAngle = groves[i % groves.length];
+      const spread = isMainOasis ? 0.92 : 1.15;
+      const a = centerAngle + (rand() - 0.5) * spread;
+      const d = radius + 9 + (rand() ** 1.35) * (isMainOasis ? 24 : 18);
       const x = site.x + d * Math.cos(a), z = site.z + d * Math.sin(a);
       const ground = land.sample(x, z)!;
-      const h = 9 + rand() * 6;
+      const h = 8.5 + rand() * 6.5;
       if (ground.y < site.y + 0.3 || ground.slope > 0.52 || !land.clear(x, z, h * 0.7)) continue;
+      if (palms.some(m => (m.elements[12] - x) ** 2 + (m.elements[14] - z) ** 2 < 7.5 ** 2)) continue;
       palms.push(new THREE.Matrix4().makeRotationY(a + rand()).scale(new THREE.Vector3(h, h, h))
         .setPosition(x, ground.y - 0.09, z));
     }
@@ -2276,6 +2308,7 @@ export function* buildSakuraCloudlineWorld(spline: TrackSpline, group: THREE.Gro
 
 
   // 7. Lightweight Drifting Sakura Petals (1 single InstancedMesh, 220 petals, zero per-frame allocs!)
+  // Concentrate 65% of drifting petals around the start torii, summit pagoda, and lakeside vista zones.
   const petalCount = 220;
   const petalGeo = new THREE.PlaneGeometry(0.46, 0.3);
   const petalMat = new THREE.MeshBasicMaterial({
@@ -2286,8 +2319,20 @@ export function* buildSakuraCloudlineWorld(spline: TrackSpline, group: THREE.Gro
   });
   const petalInst = new THREE.InstancedMesh(petalGeo, petalMat, petalCount);
   const petalSeeds = new Float32Array(petalCount * 6);
+  const sakuraZones: readonly [number, number][] = [
+    [0.0, 0.08],   // Start torii cherry avenue
+    [0.48, 0.60],  // Summit pagoda & Fuji overlook
+    [0.74, 0.88],  // Lakeside & return torii
+  ];
   for (let i = 0; i < petalCount; i++) {
-    const sample = spline.samples[Math.floor(rand() * spline.sampleCount)];
+    let tNorm: number;
+    if (i < Math.floor(petalCount * 0.65)) {
+      const [a, b] = sakuraZones[i % sakuraZones.length];
+      tNorm = forwardT(spline, a + rand() * (b - a));
+    } else {
+      tNorm = rand();
+    }
+    const sample = spline.samples[Math.floor(tNorm * spline.sampleCount) % spline.sampleCount];
     const off = i * 6;
     petalSeeds[off + 0] = sample.pos.x + (rand() - 0.5) * 44;
     petalSeeds[off + 1] = sample.pos.y + 2 + rand() * 16;
@@ -2328,10 +2373,20 @@ export function* buildSakuraCloudlineWorld(spline: TrackSpline, group: THREE.Gro
   const shrubs = scatter(spline, land, rand, 'shrub', 340, 1.6, 3.4, 8, 66);
   const rocks = scatter(spline, land, rand, 'rock', 27, 3, 10, 17, 93);
   yield;
-  for (const [index, tint] of [0xff81b3, 0xffd2df].entries()) {
-    void kits.mount('island_tree_01', trees.filter((_, i) => i % 2 === index), land.aerial, 'near', 0xffffff,
-      undefined, { leafTint: tint, barkTint: 0x83564f, translucency: 0.34, translucencyColor: 0xffcdc4 });
+  // Deep sakura pink accents concentrated near the summit pagoda & mountain torii; soft Yoshino blush along lake & passes.
+  const deepSakura: THREE.Matrix4[] = [];
+  const paleSakura: THREE.Matrix4[] = [];
+  for (let i = 0; i < trees.length; i++) {
+    const tx = trees[i].elements[12], tz = trees[i].elements[14];
+    const nearPagoda = Math.hypot(tx - 60, tz + 1205) < 320;
+    const nearLake = Math.hypot(tx - lake.x, tz - lake.z) < lake.radius + 170;
+    if (nearPagoda || (!nearLake && i % 2 === 0)) deepSakura.push(trees[i]);
+    else paleSakura.push(trees[i]);
   }
+  void kits.mount('island_tree_01', deepSakura, land.aerial, 'near', 0xffffff,
+    undefined, { leafTint: 0xff81b3, barkTint: 0x83564f, translucency: 0.34, translucencyColor: 0xffcdc4 });
+  void kits.mount('island_tree_01', paleSakura, land.aerial, 'near', 0xffffff,
+    undefined, { leafTint: 0xffd2df, barkTint: 0x83564f, translucency: 0.34, translucencyColor: 0xffcdc4 });
   void kits.mount('shrub_04', shrubs, land.aerial, 'detail', 0xffffff, undefined, { leafTint: 0x79ad51 });
   void kits.mount('boulder_01', rocks, land.aerial, 'near', 0xb2c69e);
 }

@@ -7,6 +7,11 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ## [Unreleased — v2.5.8 Staging] — 2026-12-31
 
+- **v3.6.0-G Wave 3 Batch 5（日间自然三图收官：`redrock-canyon` 三阶桌山与岩拱风蚀、`solar-dune` 仪式方尖碑与绿洲成簇棕榈、`sakura-cloudline` 地标樱花雨与双色樱林分区 · 全 14 图 v3.6 外景布局升级全部收官 · `src/track/SceneryBuilder.ts`）**：
+  - **烈日红岩峡谷（`redrock-canyon`）**：24 座红岩桌山按近（`135–175m`）/中（`170–215m`）/远三方位主峰（`215–255m`）三阶梯度重构，4 座岩拱注入差异化风蚀相位（严格保留 24m 净高与裙边 `< 0.002m` 贴地）；
+  - **未来沙海（`solar-dune`）**：将方尖碑由 95 样点机械交替重构为 4 座太阳门双侧迎宾仪式方阵 + 绿洲/沙丘视野节奏点缀，绿洲与镜面水池棕榈由均匀圆环重构为自然成簇树林与开阔沙滩交替；
+  - **樱吹雪·云海盘山道（`sakura-cloudline`）**：将 65% 飘落樱花瓣（220 片，0 新增实例）聚焦至起点鸟居、五重塔与湖岸回程鸟居三大标志性路段，410 棵樱树按深粉（寺院/鸟居周边）与浅粉吉野樱（湖岸/山道）分区点缀；
+  - **全量门禁全绿**：33/33 单元测试（全 14 图正反向零浮空/埋地/穿路/浸没）、三端 `check:strip`（`38.10 MiB / 512 MB`）、Chrome 70 WebView 审计（0 问题）与三图 6 机位 `1600×900` 实机抓拍 0 报错通过，`cars.ts / CarPhysics.ts` 零改动。
 - **v3.6.0-F Wave 2 Batch 4（苍松暗夜盘山道 `akina-touge` 鸟居/开谷林窗 + 极夜苍穹 `super-akina` 伊香保 160 栋温泉三区重构与榛名湖跨湖视窗 · Gemini × GPT 联合方案 · `src/track/TwilightLandmarks.ts`, `src/render/assets/ConiferBuilder.ts`, `scripts/test_world_surfaces.ts`）**：
   - **极夜苍穹伊香保温泉街（160 栋全量保留、0 新增 DrawCall）**：打破 4 条规则平行横排与单一 `19–26m` 高度，重构为西侧入口（`14–21m`）、温泉核心（`20–32m`）与东侧山村（`13–23m`）三大阶梯街区并增加有机错位与朝向变化（全部满足 9 点贴地 `< 0.005m`、核心区均高显著高于西/东区 `≥ 5.5m`）；
   - **双山道杉林视窗重构（严格隔离 `mountain / akina`，`island` 660 棵与 `fjord` 1150 棵字节级冻结）**：为 4 座 / 9 座鸟居前方 `52–64m` 清出近路取景窗，为 `akina-touge` 建立 `0.30–0.38` 密林道与 `0.70–0.80` 背光弯开谷视窗，为 `super-akina` 打通榛名湖临湖跨湖视窗与 `0.42–0.48` 背光弯天际线留白；

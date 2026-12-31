@@ -1,7 +1,7 @@
 # NEON APEX — 项目交接手册与阶段工作总结（Project Handoff & Summary）
 
 > **更新日期**：2026-12-31
-> **当前分支与状态**：`main`（`v2.5.8-staging`：v3.0–v3.5.3 物理光影收官 + **v3.6 Batch 1–4 全部收官（`hyperion-bay`、`apex-island`、`monaco-harbor`、`sub-zero`、`apex-coaster`、`aurora-fjord`、`akina-touge`、`super-akina` 共 8 图完成重构）**，正在收尾 Batch 5 日间自然三图）
+> **当前分支与状态**：`main`（`v2.5.8-staging`：v3.0–v3.5.3 物理光影收官 + **v3.6 全 14 条母赛道外景与空间布局重构 100% 收官（Wave 1–3 · Batch 1–5 全部落地并推送：黄金黄昏跨海大桥 + 极境环岛五区度假港 + 翡翠海港阶梯山城 + 地下高速工业分区 + 星穹过山车留白去重叠 + 极光星湾岩石九点接地 + 双秋名山林窗/温泉三区 + 樱吹雪/红岩峡谷/未来沙海精修）**）
 > **当前发布基线版本**：`v2.5.7`（Android `versionCode = 28` / Windows `2.5.7.0`；`v2.5.8-staging` 待正式发版时统一升版本号）。
 
 ---
