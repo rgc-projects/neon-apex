@@ -251,11 +251,12 @@ uniform vec2 uLampSpecLimit;
 ${denseLamps ? `
   float overlapEnv = vLampOverlap * tunnelFade;
   if (overlapEnv > 0.001) {
-    // Calibrated stationary dense overlap: crisp cool-white curb-lane streetlight wash keeping center charcoal rich.
+    // Calibrated stationary dense overlap: wide-deck bridge redistributes transverse lamp fill
+    // energy-conservingly across its 32m deck so shaded 34-deg banked turns retain center readability.
     float laneDist = max(0.0, uRoad.x - 3.2 - lateral);
     float acrossLeft = lateral + (uRoad.x - 3.2);
-    float transverse = exp(-pow2(laneDist / 5.4)) + exp(-pow2(acrossLeft / 5.4));
-    float smoothAtten = 0.30 * min(1.30, transverse);
+    float transverse = exp(-pow2(laneDist / ${cfg.theme === 'bridge' ? '8.0' : '5.4'})) + exp(-pow2(acrossLeft / ${cfg.theme === 'bridge' ? '8.0' : '5.4'}));
+    float smoothAtten = ${cfg.theme === 'bridge' ? '0.2328213' : '0.30'} * min(1.30, transverse);
     lampDiff += uLampColor * (overlapEnv * smoothAtten) * material.diffuseColor * diffGain;
   }` : ''}
   if (mask > 0.0) {
@@ -493,6 +494,6 @@ outgoingLight = max(outgoingLight, paintFloor);
     }
   };
   material.customProgramCacheKey = () =>
-    'metric_road_v12_' + photometry.regime + (activeLamps ? '_lamps' : '') + (denseLamps ? '_dense' : '') + (urbanSatin ? '_neo' : '') + (hasTunnel ? '_tunnel' : '') + (!entry ? '_hl' : '') + (cyber ? '_cyber' : '') + (hasRailNeon ? '_railrefl' : '');
+    'metric_road_v13_' + photometry.regime + (activeLamps ? '_lamps' : '') + (denseLamps ? '_dense' : '') + (denseLamps && cfg.theme === 'bridge' ? '_baywide' : '') + (urbanSatin ? '_neo' : '') + (hasTunnel ? '_tunnel' : '') + (!entry ? '_hl' : '') + (cyber ? '_cyber' : '') + (hasRailNeon ? '_railrefl' : '');
   return material;
 }

@@ -14,14 +14,14 @@ export function twilightAir(spline: TrackSpline) {
   const { sunDir } = getTrackLighting(theme);
   return {
     sunDir,
-    sunColor: bay ? 0xd97a3a : 0x4b70ab,
-    mistColor: bay ? 0x202b49 : 0x0b1428,
+    sunColor: bay ? 0xffb86c : 0x4b70ab,
+    mistColor: bay ? 0x4c6889 : 0x0b1428,
     baseHeight: theme === 'akina' ? 170 : 32,
     heightFalloff: 285,
     nearStart: bay ? 260 : 240,
     farEnd: bay ? 2350 : 1800,
-    maxDensity: 0.48,
-    sunScatterStrength: bay ? 0.25 : 0.16,
+    maxDensity: bay ? 0.42 : 0.48,
+    sunScatterStrength: bay ? 0.30 : 0.16,
   };
 }
 

@@ -5,8 +5,13 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ---
 
-## [Unreleased — v2.5.8 Staging] — 2026-12-30
+## [Unreleased — v2.5.8 Staging] — 2026-12-31
 
+- **v3.6.0-A Wave 1 Stage A + P0（黄金黄昏天空重制、跨海大桥丑岩泥包清除与 32m 宽桥路灯横向能量守恒重分配 · Gemini × GPT `gpt-6.3-astra` 联合审定 8.8/10 · `public/world/env/sunset-bay.hdr`, `sunset-bay-sky.webp`, `src/track/TwilightScenery.ts`, `TwilightTerrain.ts`, `src/render/lighting/WorldLighting.ts`, `src/render/world/WaterMaterial.ts`, `src/render/road/RoadSurfaceMaterial.ts`, `src/config/tracks.ts`, `scripts/test_world_surfaces.ts`, `scripts/test_streetlight_flicker.ts`）**：
+  - **彻底消除黄昏地图“末日深紫红风暴”氛围**：离线重制 `sunset-bay.hdr`（359 KB RLE，瘦身 831 KB）与 `sunset-bay-sky.webp`（25 KB），采用钴蓝暮穹 + 珊瑚橘金云层 + 琥珀日落地平线，并将太阳峰值精准对齐至主桥左前方 `28°`（`-117.95°` / `px=176`，与 `WorldLighting.ts` `sunDir` 水平误差仅 `0.0008°`，0 处死白过曝）；同步更新 `WaterMaterial.ts`（`water_v3` 暖金破碎日落光带）与 `TwilightTerrain.ts` 清澈海湾薄雾（`#4c6889`）；
+  - **清空跨海大桥左/右侧 24 处海上丑岩与泥包**：从 `buildRealisticSuspensionBridge` 移除 16 处 `mountainside`、8 处 `boulder_01` 与 24 处 `bay_shelves` 泥包，保留 `island` 火山地貌 100% 不变（正反向悬浮/埋入/穿路/非预期浸没全为 `0`）；
+  - **32m 宽桥路灯 P0 横向能量守恒重分配（`metric_road_v13_..._baywide`）**：针对 `hyperion-bay` 32m 宽桥面在北端 33°–34° 背光倾斜 U 弯中线偏暗的问题，仅对 `bridge` 密集路灯分支将横向高斯宽度由 `5.4m → 8.0m`、`smoothAtten 0.30 → 0.2328213`（全桥横向能量积分 `4.791375` 严格守恒，桥面中线补光提升 `16.53×`，灯下峰值降 `-22.4%` 防眩光，白车漆与其余 13 赛道零波及）；
+  - **全量门禁全绿**：33/33 单测、`tsc --noEmit`、三端 `check:strip`（`38.09 MiB / 512 MB`）与 Chrome 70 WebView 审计 0 问题，`cars.ts / CarPhysics.ts` 零改动。
 - **v3.5.3 GPT 最终联审 P1/P2 全清零加固（`src/track/TrackBuilder.ts`, `src/render/lighting/PhotometryResolver.ts`, `src/render/lighting/PhotometrySpec.ts`, `src/render/road/RoadSurfaceMaterial.ts`, `src/game/GameEngine.ts`, `scripts/test_photometry.ts`, `scripts/test_streetlight_flicker.ts`）**：
   - **14 赛道正反向路灯杆与弯道箭头 / 刹车距离牌零穿插避让**：在 `TrackBuilder.ts` 为弯道箭头牌（`>= 3.6m`）与 `150/100/50m` 制动距离牌（前向视线 `>= 7.2m`、后向 `>= 2.8m`）加入自动灯杆避让移位逻辑，彻底清零 GPT 审出的 128 处箭头牌穿杆与 `neo-tokyo` 左侧距离牌被灯杆遮挡问题，并修复 3D 灯罩左右 `2cm` 对称安装与新增 14 赛道零穿杆回归测试；
   - **渲染热路径 0 GC 分配 + 低端直渲染灯罩保色 + 展厅/大厅全中性一致性**：`PhotometryResolver.ts` 将 `LookProfile` 与展厅 `Bloom` 改为冻结只读单例（每帧 0 堆分配）；`TrackBuildResult` 新增 `setDirectRenderMode(direct)` 在低端直渲染模式下自动开启 `lampLensMat.toneMapped = true` 保留 ACES 暖金/冷白色差；`GameEngine.ts` 在 `MENU` 大厅与车库/车行独立展厅均强制中性 `LookDev` 并在独立展厅切换为中性 `resolveShowroomBloomSettings`；同时将赛博护栏倒影限幅参数 `cyberRailReflKneeY / cyberRailReflMaxY` 收归 `PhotometrySpec.ts`。

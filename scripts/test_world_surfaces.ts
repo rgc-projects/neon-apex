@@ -902,12 +902,7 @@ function auditTwilight(spline: TrackSpline, world: THREE.Group, mounts: Mount[],
     }
     if (!(o instanceof THREE.InstancedMesh)) return;
     if (name === 'bay_shelves') {
-      assert.equal(o.count, 24);
-      for (let i = 0; i < o.count; i++) {
-        o.getMatrixAt(i, m);
-        checkRoad(p.setFromMatrixPosition(m), size.setFromMatrixScale(m).x * 0.85 + 150);
-        assert.ok(p.y + 0.12 * size.y < floor && p.y + 0.58 * size.y > floor);
-      }
+      assert.fail('bridge open bay must not mount legacy lathe mud-mound bay_shelves');
     }
     if (name === 'steel_stays') {
       assert.equal(o.count, 32);
@@ -966,8 +961,12 @@ function auditTwilight(spline: TrackSpline, world: THREE.Group, mounts: Mount[],
     assert.equal(counts.pier_caisson, 4);
     assert.equal(counts.steel_stays, 64);
     assert.equal(counts.harbor_glass, bay ? 110 : 145);
-    if (bay) assert.ok(counts.mountainside && counts.boulder_01);
-    else assert.equal(counts.headland_lighthouse, 1);
+    if (bay) {
+      assert.equal(counts.mountainside ?? 0, 0, 'bridge open bay must not mount flat-topped mountainside slabs');
+      assert.equal(counts.boulder_01 ?? 0, 0, 'bridge open bay must not mount marine boulder mounds');
+    } else {
+      assert.equal(counts.headland_lighthouse, 1);
+    }
   }
 }
 
@@ -1175,7 +1174,7 @@ for (const cfg of TRACK_CONFIGS) {
     assert.equal(normal.generateMipmaps, true);
     const water = new WaterMaterial(cfg.theme, normal, sky);
     assert.ok(water.userData.preserveShader);
-    assert.equal(water.customProgramCacheKey(), 'water_v2');
+    assert.equal(water.customProgramCacheKey(), 'water_v3');
     water.update(12);
     assert.equal(water.uniforms.time.value, 12);
     water.dispose();

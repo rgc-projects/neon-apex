@@ -162,11 +162,11 @@ try {
   const bridgeLight = getTrackLighting('bridge');
   const islandLight = getTrackLighting('island');
   assert.equal(bridgeLight.sunIntensity, 1.24);
-  assert.equal(bridgeLight.hemiIntensity, 0.33);
-  assert.equal(bridgeLight.rimColor, 0xffc18a);
+  assert.equal(bridgeLight.hemiIntensity, 0.38);
+  assert.equal(bridgeLight.rimColor, 0xffcfa0);
   assert.equal(islandLight.sunIntensity, 1.23);
-  assert.equal(islandLight.hemiIntensity, 0.35);
-  assert.equal(islandLight.rimColor, 0xffbd82);
+  assert.equal(islandLight.hemiIntensity, 0.39);
+  assert.equal(islandLight.rimColor, 0xffcca0);
 
   // 4. Heavy braking surge & pinned rearBounce front edge
   const car = new CarModel(CAR_SPECS[0], undefined, undefined, true);

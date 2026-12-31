@@ -13,8 +13,8 @@ const palette: Partial<Record<TrackTheme, [number, number]>> = {
   manx: [0x0a2e45, 0x35698a],
   nujiang: [0x0c5968, 0x54b3bc],
   akina: [0x04101e, 0x1b3759],
-  island: [0x061b2d, 0x384968],
-  bridge: [0x06182b, 0x354566],
+  island: [0x0a384b, 0x4d8299],
+  bridge: [0x082d46, 0x457396],
   fjord: [0x031322, 0x153655],
   city: [0x030f21, 0x10335c],
   coaster: [0x050d20, 0x201d45],
@@ -165,9 +165,13 @@ export class WaterMaterial extends THREE.ShaderMaterial {
             water += (neon * 0.32 * lines * fresnel + vec3(0.58, 0.18, 0.49) * wheel) * detail;
           #endif
           #ifdef BAY
-            float sunset = pow(max(0.0, dot(normalize(-V.xz), normalize(sunDir.xz))), 6.0);
-            water += vec3(0.40, 0.132, 0.026) * sunset * fresnel;
-            haze *= 0.72;
+            float sunBearing = max(0.0, dot(normalize(-V.xz), normalize(sunDir.xz)));
+            float sunsetPath = pow(sunBearing, 10.0) * (0.55 + 0.45 * detail);
+            float sunsetBroad = pow(sunBearing, 3.8);
+            vec3 bayGold = vec3(0.46, 0.20, 0.042) * sunsetPath * fresnel
+              + vec3(0.20, 0.095, 0.028) * sunsetBroad * fresnel;
+            water += limitLuminance(bayGold, reflLimit.x * 0.75, reflLimit.y * 0.85);
+            haze *= 0.68;
           #endif
           gl_FragColor = vec4(mix(water, mist, haze), 1.0);
           #include <tonemapping_fragment>
@@ -177,7 +181,7 @@ export class WaterMaterial extends THREE.ShaderMaterial {
     this.userData.preserveShader = true;
   }
 
-  customProgramCacheKey(): string { return 'water_v2'; }
+  customProgramCacheKey(): string { return 'water_v3'; }
 
   setSky(sky: THREE.Texture): void {
     this.uniforms.skyMap.value = sky;

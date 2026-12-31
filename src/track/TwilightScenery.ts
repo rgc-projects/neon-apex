@@ -2,12 +2,10 @@ import * as THREE from 'three';
 import { plantCedars } from '../render/assets/ConiferBuilder';
 import type { EnvironmentKitLoader } from '../render/assets/EnvironmentKitLoader';
 import type { SceneryLOD } from '../render/world/SceneryLOD';
-import { applyAerialPerspective } from '../render/world/AerialPerspective';
-import { loadWorldTexture } from '../render/world/WorldMaterialLibrary';
 import type { WaterMaterial } from '../render/world/WaterMaterial';
 import type { TrackSpline } from './TrackSpline';
 import { scatter, WorldResources } from './DaytimeTerrain';
-import { buildTwilightTerrain, haruna, roadSetback, twilightAir, TwilightSurface } from './TwilightTerrain';
+import { buildTwilightTerrain, haruna, TwilightSurface } from './TwilightTerrain';
 import { summit, torii } from './TwilightLandmarks';
 import { bridgeTowers, harbor, lighthouse } from './BayLandmarks';
 import { createPlaneSampler } from './PilotRoadside';
@@ -74,59 +72,10 @@ export function* buildGrandIslandWorld(...args: [...WorldArgs, THREE.Object3D[]]
 }
 
 export function* buildRealisticSuspensionBridge(...args: [...WorldArgs, THREE.PlaneGeometry]) {
-  const [spline, group, resources, rand, floor, , kits, , ocean] = args;
-  const aerial = twilightAir(spline), setback = roadSetback(spline);
+  const [spline, group, resources, rand, floor, , , , ocean] = args;
   const water = createPlaneSampler(ocean);
   const waterline = (x: number, z: number) => floor + water(x, z)!.y;
   bridgeTowers(spline, group, resources, floor, waterline);
-  const sites = harbor(spline, group, resources, rand, floor, waterline);
+  harbor(spline, group, resources, rand, floor, waterline);
   yield;
-  // Marine formations extend through the waterline. Reject the whole
-  // rotated footprint against the highway and harbor before mounting.
-  const names = ['mountainside', 'boulder_01'] as const;
-  const stacks = new Map<typeof names[number], THREE.Matrix4[]>();
-  for (const name of names) {
-    const matrices: THREE.Matrix4[] = [];
-    const size = name === 'mountainside' ? 190 : 62;
-    const cap = name === 'mountainside' ? 16 : 8;
-    for (let i = 0; i < 1800 && matrices.length < cap; i++) {
-      const f = spline.samples[Math.floor(rand() * spline.sampleCount)];
-      const dist = (260 + rand() * 350) * (rand() < 0.5 ? -1 : 1);
-      const x = f.pos.x + dist * f.flatRight.x, z = f.pos.z + dist * f.flatRight.z;
-      const w = size * (0.68 + rand() * 0.52), h = w * (0.52 + rand() * 0.34);
-      const radius = w * 0.85;
-      if (!setback(x, z, radius + 156) || sites.some(o => Math.hypot(x - o.x, z - o.z) < radius + o.radius)) continue;
-      const y = waterline(x, z);
-      matrices.push(new THREE.Matrix4().makeRotationY(rand() * 6.28)
-        .scale(new THREE.Vector3(w, h, w * 0.78)).setPosition(x, y - h * 0.21, z));
-      sites.push({ x, z, radius });
-    }
-    stacks.set(name, matrices);
-  }
-  // Low wave-cut shelves tie the asymmetrical scan silhouettes into the
-  // waterline even when the distant scan buckets are outside the LOD range.
-  const shelf = new THREE.LatheGeometry([[0.76, 0.08], [0.72, 0.23], [0.51, 0.35],
-    [0.44, 0.45], [0.3, 0.54], [0, 0.58]].map(([r, y]) => new THREE.Vector2(r, y)), 24);
-  const p = shelf.getAttribute('position');
-  for (let i = 0; i < p.count; i++) {
-    const a = Math.atan2(p.getX(i), p.getZ(i));
-    const r = 1 + 0.06 * Math.sin(a * 5) + 0.037 * Math.cos(a * 9 + p.getY(i) * 8);
-    p.setXYZ(i, p.getX(i) * r, p.getY(i) + 0.115 * Math.sin(a * 7 + p.getY(i) * 12) * p.getX(i), p.getZ(i) * r);
-  }
-  shelf.computeVertexNormals();
-  const repeat = { repeatX: 9, repeatY: 2, anisotropy: 2 };
-  const map = loadWorldTexture('basalt-rock', repeat);
-  const normalMap = loadWorldTexture('basalt-rock-norm', repeat);
-  const lava = new THREE.MeshStandardMaterial({ map, normalMap, color: 0x888e9b, roughness: 0.81 });
-  applyAerialPerspective(lava, aerial);
-  resources.push(shelf, lava, map, normalMap);
-  const totalStacks = [...stacks.values()].reduce((sum, list) => sum + list.length, 0);
-  const bases = new THREE.InstancedMesh(shelf, lava, totalStacks);
-  bases.name = 'bay_shelves';
-  let index = 0;
-  for (const matrices of stacks.values()) for (const m of matrices) bases.setMatrixAt(index++, m);
-  bases.count = index;
-  group.add(bases);
-  yield;
-  for (const name of names) void kits.mount(name, stacks.get(name)!, aerial, 'mid', 0x848e99);
 }
