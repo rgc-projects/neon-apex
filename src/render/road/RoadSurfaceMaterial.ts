@@ -338,6 +338,8 @@ if (tunnelP > 0.001) {
 
   // 5b. Analytical semi-wet obsidian neon guardrail reflections on cyber night tracks (0 extra RTs/passes)
   if (hasRailNeon) {
+    const railKnee = INTERACTION_PHOTOMETRY.cyberRailReflKneeY.toFixed(3);
+    const railMax = INTERACTION_PHOTOMETRY.cyberRailReflMaxY.toFixed(3);
     shader.uniforms.uRailLeftCol = { value: new THREE.Color(cfg.railLeftColor) };
     shader.uniforms.uRailRightCol = { value: new THREE.Color(cfg.railRightColor) };
     fDecl += 'uniform vec3 uRailLeftCol;\nuniform vec3 uRailRightCol;\n';
@@ -354,7 +356,7 @@ if (tunnelP > 0.001) {
   float railMask = ${hasTunnel ? '(1.0 - tunnelP) * ' : ''}(1.0 - paint * 0.78) * microGloss;
   vec3 railCol = uRailLeftCol * edgeL + uRailRightCol * edgeR;
   vec3 railRefl = railCol * ((0.028 + 0.092 * fresnel) * railMask);
-  reflectedLight.indirectSpecular += limitLuminance(railRefl, 0.028, 0.050);
+  reflectedLight.indirectSpecular += limitLuminance(railRefl, ${railKnee}, ${railMax});
 }
 `;
   }

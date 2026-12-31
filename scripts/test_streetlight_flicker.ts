@@ -93,6 +93,49 @@ try {
     lenses.geometry.computeBoundingBox();
     const lb = lenses.geometry.boundingBox!;
     assert.ok(lb.min.y < -0.05 && lb.max.y <= 0.06, `${cfg.id} 3D drop-lens must tuck inside cobra hood and extend below baffles`);
+
+    // Direct-render toggle must preserve ACES tone-mapping on night/dusk HDR lenses
+    const lensMat = lenses.material as THREE.Material;
+    if (track.streetLightLayout.style.enabled) {
+      assert.equal(lensMat.toneMapped, false, `${cfg.id} composer lens must keep toneMapped=false for HDR bloom`);
+      track.setDirectRenderMode(true);
+      assert.equal(lensMat.toneMapped, true, `${cfg.id} direct-render lens must enable toneMapped=true`);
+      track.setDirectRenderMode(false);
+      assert.equal(lensMat.toneMapped, false, `${cfg.id} restored composer lens must keep toneMapped=false`);
+    }
+
+    // Verify 0 corner-chevron and 0 distance-board collisions with streetlight poles
+    const poles = track.group.getObjectByName('streetlight_poles') as THREE.InstancedMesh | undefined;
+    if (poles && poles.count > 0) {
+      const polePositions: THREE.Vector3[] = [];
+      const pMat = new THREE.Matrix4();
+      for (let pi = 0; pi < poles.count; pi++) {
+        poles.getMatrixAt(pi, pMat);
+        polePositions.push(new THREE.Vector3().setFromMatrixPosition(pMat));
+      }
+      const checkClearance = (meshName: string, minHorizM: number) => {
+        const inst = track.group.getObjectByName(meshName) as THREE.InstancedMesh | undefined;
+        if (!inst) return;
+        const sPos = new THREE.Vector3();
+        for (let si = 0; si < inst.count; si++) {
+          inst.getMatrixAt(si, pMat);
+          sPos.setFromMatrixPosition(pMat);
+          for (const pp of polePositions) {
+            const dx = sPos.x - pp.x;
+            const dz = sPos.z - pp.z;
+            const dy = Math.abs(sPos.y - pp.y);
+            if (dy < 6.0 && dx * dx + dz * dz < minHorizM * minHorizM) {
+              assert.fail(`${cfg.id} ${meshName}[${si}] collides with streetlight pole (horiz=${Math.hypot(dx, dz).toFixed(2)}m < ${minHorizM}m)`);
+            }
+          }
+        }
+      };
+      checkClearance('corner_chevrons', 2.0);
+      checkClearance('distance_board_150', 2.0);
+      checkClearance('distance_board_100', 2.0);
+      checkClearance('distance_board_50', 2.0);
+    }
+
     // Verify no negative-determinant instanced transform anywhere in the track group
     track.group.traverse((obj) => {
       if (obj instanceof THREE.InstancedMesh && obj.count > 0) {

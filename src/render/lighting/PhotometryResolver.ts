@@ -46,11 +46,59 @@ export interface LookProfile {
   readonly shadowTint: readonly [number, number, number];
 }
 
-const SHOWROOM_LOOK_PROFILE: LookProfile = {
+const SHOWROOM_LOOK_PROFILE: LookProfile = Object.freeze({
   contrast: 0,
   vibrance: 0,
-  shadowTint: [1, 1, 1],
-};
+  shadowTint: Object.freeze([1, 1, 1] as const),
+});
+
+const CYBER_LOOK_PROFILE: LookProfile = Object.freeze({
+  contrast: 0.13,
+  vibrance: 0.17,
+  shadowTint: Object.freeze([0.97, 0.99, 1.04] as const),
+});
+
+const DAYLIGHT_LOOK_PROFILE: LookProfile = Object.freeze({
+  contrast: 0.08,
+  vibrance: 0.14,
+  shadowTint: Object.freeze([1.0, 1.0, 1.0] as const),
+});
+
+const DUSK_LOOK_PROFILE: LookProfile = Object.freeze({
+  contrast: 0.10,
+  vibrance: 0.13,
+  shadowTint: Object.freeze([0.98, 0.97, 1.03] as const),
+});
+
+const TOUGE_LOOK_PROFILE: LookProfile = Object.freeze({
+  contrast: 0.08,
+  vibrance: 0.09,
+  shadowTint: Object.freeze([0.98, 0.99, 1.02] as const),
+});
+
+const SHOWROOM_BLOOM_OFF: ResolvedBloomSettings = Object.freeze({
+  enabled: false,
+  threshold: 1.18,
+  knee: 0.45,
+  strength: 0,
+  radius: 0.24,
+});
+
+const SHOWROOM_BLOOM_SOFT: ResolvedBloomSettings = Object.freeze({
+  enabled: true,
+  threshold: 1.22,
+  knee: 0.45,
+  strength: 0.14,
+  radius: 0.22,
+});
+
+const SHOWROOM_BLOOM_CINEMATIC: ResolvedBloomSettings = Object.freeze({
+  enabled: true,
+  threshold: 1.18,
+  knee: 0.45,
+  strength: 0.18,
+  radius: 0.24,
+});
 
 export function isCyberNightTrack(theme: TrackTheme): boolean {
   return theme === 'coaster' || theme === 'city' || theme === 'tunnel' || theme === 'fjord';
@@ -58,17 +106,16 @@ export function isCyberNightTrack(theme: TrackTheme): boolean {
 
 export function resolveLookProfile(theme: TrackTheme, isShowroom = false): LookProfile {
   if (isShowroom) return SHOWROOM_LOOK_PROFILE;
-  if (isCyberNightTrack(theme)) {
-    return { contrast: 0.13, vibrance: 0.17, shadowTint: [0.97, 0.99, 1.04] };
-  }
+  if (isCyberNightTrack(theme)) return CYBER_LOOK_PROFILE;
   const regime = resolveLightingRegime(theme);
-  if (regime === 'DAYLIGHT') {
-    return { contrast: 0.08, vibrance: 0.14, shadowTint: [1.0, 1.0, 1.0] };
-  }
-  if (regime === 'GOLDEN_DUSK') {
-    return { contrast: 0.10, vibrance: 0.13, shadowTint: [0.98, 0.97, 1.03] };
-  }
-  return { contrast: 0.08, vibrance: 0.09, shadowTint: [0.98, 0.99, 1.02] };
+  if (regime === 'DAYLIGHT') return DAYLIGHT_LOOK_PROFILE;
+  if (regime === 'GOLDEN_DUSK') return DUSK_LOOK_PROFILE;
+  return TOUGE_LOOK_PROFILE;
+}
+
+export function resolveShowroomBloomSettings(mode: BloomQualityMode = 'cinematic'): ResolvedBloomSettings {
+  if (mode === 'off') return SHOWROOM_BLOOM_OFF;
+  return mode === 'soft' ? SHOWROOM_BLOOM_SOFT : SHOWROOM_BLOOM_CINEMATIC;
 }
 
 export function resolveLightingRegime(theme: TrackTheme): LightingRegime {

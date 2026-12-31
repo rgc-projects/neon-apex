@@ -50,6 +50,7 @@ export interface TrackBuildResult {
   updateVisibility: (camera: THREE.Camera) => void;
   setCountdownState: (stage: number) => void;
   setHyperZonesVisible: (visible: boolean) => void;
+  setDirectRenderMode: (direct: boolean) => void;
   dispose: () => void;
 }
 
@@ -1186,6 +1187,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   disposables.push(poleGeo, armGeo, headGeo, lampPoleMat, armHousingMat, lampLensMat);
   const totalLamps = lamps.stations.length * 2;
   const poleInst = new THREE.InstancedMesh(poleGeo, lampPoleMat, totalLamps);
+  poleInst.name = 'streetlight_poles';
   const armInst = new THREE.InstancedMesh(armGeo, armHousingMat, totalLamps);
   const headInst = new THREE.InstancedMesh(headGeo, lampLensMat, totalLamps);
   headInst.name = 'streetlight_lenses';
@@ -1214,9 +1216,9 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
       dummy.updateMatrix();
       armInst.setMatrixAt(lIdx, dummy.matrix);
 
-      // Recessed downward-only 3D luminaire lens shares the exact lens anchor.
+      // Recessed downward-only 3D luminaire lens shares the exact lens anchor & left/right housing orientation.
       dummy.position.copy(lensAnchor);
-      dummy.quaternion.copy(q);
+      dummy.quaternion.copy(side < 0 ? qLeft : q);
       dummy.updateMatrix();
       headInst.setMatrixAt(lIdx, dummy.matrix);
       lIdx++;
@@ -1387,6 +1389,23 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   const cornerEntryIndices: { idx: number; turnSign: number }[] = [];
   let inCornerZone = false;
 
+  const trackLenM = Math.max(1, spline.totalLength);
+  const signedLoopDeltaM = (fromS: number, toS: number) => {
+    let d = (toS - fromS) % trackLenM;
+    if (d > trackLenM * 0.5) d -= trackLenM;
+    else if (d < -trackLenM * 0.5) d += trackLenM;
+    return d;
+  };
+  // Prevent any chevron or braking distance board from piercing a streetlight pole or sitting directly behind one.
+  const isClearOfStreetlightPoles = (boardS: number, frontClearM: number, rearClearM: number) => {
+    for (const st of lamps.stations) {
+      const poleMinusBoard = signedLoopDeltaM(boardS, st.s);
+      // poleMinusBoard < 0 means the streetlight pole stands in FRONT of the sign along approach sightline.
+      if (poleMinusBoard > -frontClearM && poleMinusBoard < rearClearM) return false;
+    }
+    return true;
+  };
+
   for (let i = 0; i < N; i += 6) {
     const f = spline.samples[i];
     if (f.up.y < 0.74) {
@@ -1399,18 +1418,31 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
         inCornerZone = true;
         cornerEntryIndices.push({ idx: i, turnSign: Math.sign(f.curvature) });
       }
-      const outSign = f.curvature > 0 ? -1 : 1;
-      const pos = f.pos
+      let placedFrame = f;
+      let clear = isClearOfStreetlightPoles(f.s, 3.6, 3.6);
+      if (!clear) {
+        for (const shift of [4.2, -4.2]) {
+          const cand = spline.getFrameAtDistance(f.s + shift);
+          if (cand.up.y >= 0.74 && Math.abs(cand.curvature) > 0.0045 && isClearOfStreetlightPoles(cand.s, 3.6, 3.6)) {
+            placedFrame = cand;
+            clear = true;
+            break;
+          }
+        }
+      }
+      if (!clear) continue;
+      const outSign = placedFrame.curvature > 0 ? -1 : 1;
+      const pos = placedFrame.pos
         .clone()
-        .addScaledVector(f.right, outSign * (halfW + 0.90))
-        .addScaledVector(f.up, 2.05);
-      const polePos = f.pos
+        .addScaledVector(placedFrame.right, outSign * (halfW + 0.90))
+        .addScaledVector(placedFrame.up, 2.05);
+      const polePos = placedFrame.pos
         .clone()
-        .addScaledVector(f.right, outSign * (halfW + 0.97))
-        .addScaledVector(f.up, rural ? 1.12 : urban ? 1.18 : 1.20);
-      const normalIn = f.right.clone().multiplyScalar(-outSign);
-      const planeX = f.tangent.clone().multiplyScalar(outSign > 0 ? 1 : -1);
-      basisMat.makeBasis(planeX, f.up, normalIn);
+        .addScaledVector(placedFrame.right, outSign * (halfW + 0.97))
+        .addScaledVector(placedFrame.up, rural ? 1.12 : urban ? 1.18 : 1.20);
+      const normalIn = placedFrame.right.clone().multiplyScalar(-outSign);
+      const planeX = placedFrame.tangent.clone().multiplyScalar(outSign > 0 ? 1 : -1);
+      basisMat.makeBasis(planeX, placedFrame.up, normalIn);
       const boardQ = new THREE.Quaternion().setFromRotationMatrix(basisMat);
       chevronBoards.push({ pos, quat: boardQ, polePos });
     } else if (absK < 0.0045) {
@@ -1420,6 +1452,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
 
   if (chevronBoards.length > 0) {
     const chevronInst = new THREE.InstancedMesh(chevronGeo, chevronMat, chevronBoards.length);
+    chevronInst.name = 'corner_chevrons';
     const stakeInst = new THREE.InstancedMesh(stakeGeo, lampPoleMat, chevronBoards.length);
     chevronBoards.forEach((b, idx) => {
       dummy.position.copy(b.pos);
@@ -1459,10 +1492,25 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     const entryS = spline.samples[ce.idx].s;
     const outSign = ce.turnSign > 0 ? -1 : 1; // place on outer braking side for optimal sightline!
     for (const distBack of [150, 100, 50]) {
-      const f = spline.getFrameAtDistance(entryS - distBack);
+      const targetS = entryS - distBack;
+      let f = spline.getFrameAtDistance(targetS);
       if (Math.abs(f.curvature) > 0.008) continue; // skip if inside another corner
       // Smaller boards on the tunnel maintenance ledge clear both cable trays.
-      const enclosed = urban && spline.isInTunnel(f.t);
+      let enclosed = urban && spline.isInTunnel(f.t);
+      if (!enclosed && !isClearOfStreetlightPoles(f.s, 7.2, 2.8)) {
+        let shifted = false;
+        for (const shift of [4.2, -4.2, 8.2, -8.2]) {
+          const cand = spline.getFrameAtDistance(targetS + shift);
+          const candEnc = urban && spline.isInTunnel(cand.t);
+          if (Math.abs(cand.curvature) <= 0.008 && (candEnc || isClearOfStreetlightPoles(cand.s, 7.2, 2.8))) {
+            f = cand;
+            enclosed = candEnc;
+            shifted = true;
+            break;
+          }
+        }
+        if (!shifted) continue;
+      }
       dummy.position
         .copy(f.pos)
         .addScaledVector(f.right, outSign * (halfW + (enclosed ? 0.65 : rural ? 1.05 : 1.5)))
@@ -1491,6 +1539,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     const mats = distMatrices[m];
     if (mats.length === 0) continue;
     const inst = new THREE.InstancedMesh(distBoardGeo, distMats[m], mats.length);
+    inst.name = `distance_board_${m}`;
     mats.forEach((mat, idx) => inst.setMatrixAt(idx, mat));
     group.add(inst);
   }
@@ -1705,6 +1754,13 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     setCountdownState,
     setHyperZonesVisible: (visible: boolean) => {
       hyperZoneGroup.visible = visible;
+    },
+    setDirectRenderMode: (direct: boolean) => {
+      if (!lamps.style.enabled) return;
+      if (lampLensMat.toneMapped !== direct) {
+        lampLensMat.toneMapped = direct;
+        lampLensMat.needsUpdate = true;
+      }
     },
     dispose: () => {
       visibility.dispose();

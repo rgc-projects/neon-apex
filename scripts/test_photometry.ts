@@ -6,6 +6,7 @@ import {
   resolveBloomSettings,
   resolveLightingRegime,
   resolveLookProfile,
+  resolveShowroomBloomSettings,
   resolveShowroomPhotometry,
   resolveTrackPhotometry,
 } from '../src/render/lighting/PhotometryResolver';
@@ -139,15 +140,18 @@ assert.ok(TUNNEL_PHOTOMETRY.maxMichelsonModulation < 0.0698);
 const whiteY = rec709Luminance(new THREE.Color(0xffffff).r, new THREE.Color(0xffffff).g, new THREE.Color(0xffffff).b);
 assert.ok(Math.abs(whiteY - 1.0) < 1e-5);
 
-// 8. Global LookDevOutputPass profile invariants (showroom strictly neutral, regimes bounded & distinct)
+// 8. Global LookDevOutputPass profile invariants (zero per-frame allocation, showroom neutrality & white-car guard)
 {
+  const srRef = resolveLookProfile('coaster', true);
   for (const theme of ALL_THEMES) {
     const showroom = resolveLookProfile(theme, true);
+    assert.strictEqual(showroom, srRef, `${theme} showroom profile must return shared frozen singleton (0 GC)`);
     assert.equal(showroom.contrast, 0, `${theme} showroom contrast must be neutral`);
     assert.equal(showroom.vibrance, 0, `${theme} showroom vibrance must be neutral`);
     assert.deepEqual(showroom.shadowTint, [1, 1, 1], `${theme} showroom shadowTint must be neutral`);
 
     const track = resolveLookProfile(theme, false);
+    assert.strictEqual(track, resolveLookProfile(theme, false), `${theme} track profile must not allocate per call`);
     assert.ok(track.contrast >= 0 && track.contrast <= 0.20, `${theme} look contrast out of bounds`);
     assert.ok(track.vibrance >= 0 && track.vibrance <= 0.25, `${theme} look vibrance out of bounds`);
     for (const c of track.shadowTint) {
@@ -162,6 +166,37 @@ assert.ok(Math.abs(whiteY - 1.0) < 1e-5);
     resolveBloomSettings('coaster', 'cinematic').strength > resolveBloomSettings('akina', 'cinematic').strength,
     'cyber tracks should have lusher neon bloom than moonlit touge'
   );
+  // Dedicated showroom bloom must be independent of track cyber bloom boosts
+  const srOff = resolveShowroomBloomSettings('off');
+  const srSoft = resolveShowroomBloomSettings('soft');
+  const srCin = resolveShowroomBloomSettings('cinematic');
+  assert.equal(srOff.enabled, false);
+  assert.ok(srSoft.enabled && srCin.enabled && srSoft.strength < srCin.strength);
+  assert.ok(srCin.strength < resolveBloomSettings('coaster', 'cinematic').strength);
+
+  // Numerical white-car LookDev guard check: neutral grey/white paint (sat=0) suffers zero hue tint at mid-to-high Y
+  const testLookDevWhite = (v: number, profile: ReturnType<typeof resolveLookProfile>) => {
+    const ldY = v;
+    const Y2 = Math.max(0, Math.min(1, ldY + profile.contrast * ldY * (1 - ldY) * (2 * ldY - 1)));
+    const scale = Y2 / Math.max(ldY, 1e-5);
+    let r = v * scale, g = v * scale, b = v * scale;
+    // sat = 0 => whiteGuard = 0 => vibrance gain strictly 0
+    // shadowMask = (1 - smoothstep(0.02, 0.22, Y2)) * smoothstep(0.002, 0.015, Y2)
+    const smoothstep = (e0: number, e1: number, x: number) => {
+      const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+      return t * t * (3 - 2 * t);
+    };
+    const shadowMask = (1 - smoothstep(0.02, 0.22, Y2)) * smoothstep(0.002, 0.015, Y2);
+    r *= 1 + (profile.shadowTint[0] - 1) * shadowMask;
+    g *= 1 + (profile.shadowTint[1] - 1) * shadowMask;
+    b *= 1 + (profile.shadowTint[2] - 1) * shadowMask;
+    return [r, g, b] as const;
+  };
+  for (const v of [0.35, 0.65, 0.85, 0.96]) {
+    const [r, g, b] = testLookDevWhite(v, cyberLook);
+    assert.ok(Math.abs(r - g) < 1e-6 && Math.abs(g - b) < 1e-6, `white paint at Y=${v} must stay strictly neutral`);
+    assert.ok(r <= 1.0 && r >= v - 0.04, `white paint at Y=${v} must not clip or crush`);
+  }
 }
 
 console.log('[PASS] PhotometrySpec regimes, hue-preserving limiter, bloom, showroom & exposure bounds');

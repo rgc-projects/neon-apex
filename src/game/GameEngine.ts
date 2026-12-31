@@ -84,7 +84,13 @@ import { clamp, damp, formatTime } from '../utils/math';
 import { disposeRoadTextures, releaseRoadTextureBuffers } from '../render/road/RoadSurfaceMaterial';
 import { disposeCityAtlases, releaseCityAtlasBuffers } from '../render/city/InteriorAtlas';
 import { getTrackLighting, isDaytimeTrack, WorldLighting } from '../render/lighting/WorldLighting';
-import { computeUserExposure, resolveBloomSettings, resolveLightingRegime, resolveLookProfile } from '../render/lighting/PhotometryResolver';
+import {
+  computeUserExposure,
+  resolveBloomSettings,
+  resolveLightingRegime,
+  resolveLookProfile,
+  resolveShowroomBloomSettings,
+} from '../render/lighting/PhotometryResolver';
 import {
   getTrackTrafficSide,
   resetHeadlightSmoothing,
@@ -146,6 +152,7 @@ export class GameEngine {
   private outputPass: LookDevOutputPass | null = null;
   private smaaPass: SMAAPass | null = null;
   private useDirectRender = false;
+  private lastBloomShowroom = false;
   private lastPipelineKey = '';
   private lastViewportW = 0;
   private lastViewportH = 0;
@@ -1692,19 +1699,24 @@ export class GameEngine {
       this.composer.setSize(w, h);
     }
     this.syncBloom(g);
+    this.trackBuild?.setDirectRenderMode?.(this.useDirectRender);
     this.sceneryBuild?.setQualityPreset?.(g.qualityPreset, !!this.renderTarget?.samples);
   }
 
   private syncBloom(g: GraphicsSettings): void {
     const theme = this.spline?.config.theme ?? 'city';
+    const inShowroom = this.showroomStage.getMode() !== 'track';
+    this.lastBloomShowroom = inShowroom;
     if (this.bloomPass) {
-      const bloom = resolveBloomSettings(theme, g.bloom);
+      const bloom = inShowroom
+        ? resolveShowroomBloomSettings(g.bloom)
+        : resolveBloomSettings(theme, g.bloom);
       this.bloomPass.threshold = bloom.threshold;
       this.bloomPass.knee = bloom.knee;
       this.bloomPass.strength = bloom.strength;
       this.bloomPass.radius = bloom.radius;
     }
-    this.outputPass?.setLookProfile(resolveLookProfile(theme, this.showroomStage.getMode() !== 'track'));
+    this.outputPass?.setLookProfile(resolveLookProfile(theme, this.state === 'MENU' || inShowroom));
   }
 
   private resetDrivingInputs(): void {
@@ -1887,8 +1899,12 @@ export class GameEngine {
     if (this.useDirectRender || !this.composer) {
       this.renderer.render(this.scene, this.cameraController.camera);
     } else {
+      const inShowroom = this.showroomStage.getMode() !== 'track';
+      if (inShowroom !== this.lastBloomShowroom) {
+        this.syncBloom(this.benchmarkGraphics ?? settingsManager.settings.graphics);
+      }
       this.outputPass?.setLookProfile(
-        resolveLookProfile(this.spline?.config.theme ?? 'city', this.showroomStage.getMode() !== 'track')
+        resolveLookProfile(this.spline?.config.theme ?? 'city', this.state === 'MENU' || inShowroom)
       );
       this.composer.render();
     }
@@ -2220,6 +2236,7 @@ export class GameEngine {
 
     const world = cached ?? finishBuild(build?.steps ?? this.buildWorldSteps(this.spline, route));
     this.trackBuild = world.track;
+    this.trackBuild.setDirectRenderMode(this.useDirectRender);
     this.sceneryBuild = world.scenery;
     this.destructibles = world.props;
     this.vehicleLighting.setTrack(this.spline, world.track.streetLightLayout);
