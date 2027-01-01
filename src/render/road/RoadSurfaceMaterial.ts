@@ -3,7 +3,7 @@ import { isCyberNightTrack, resolveTrackPhotometry, type ResolvedTrackPhotometry
 import { PHOTOMETRY_GLSL } from '../lighting/PhotometryShader';
 import { INTERACTION_PHOTOMETRY, TUNNEL_PHOTOMETRY } from '../lighting/PhotometrySpec';
 import { HEADLIGHT_PROJECTION_GLSL, SHARED_HEADLIGHT_UNIFORMS } from '../lighting/HeadlightProjection';
-import { TUNNEL_LENS_OFFSET, type StreetLightStyle } from '../lighting/StreetLightLayout';
+import { TUNNEL_LENS_OFFSET, isRuralLampTrack, type StreetLightStyle } from '../lighting/StreetLightLayout';
 import { isDaytimeTrack } from '../lighting/WorldLighting';
 import type { TrackConfig, TrackTheme } from '../../types';
 
@@ -214,6 +214,7 @@ reflectedLight.indirectSpecular *= outdoorVis;
 `;
 
   // 3. Exterior streetlights weighted by (1 - P)
+  const ruralLamps = !denseLamps && isRuralLampTrack(cfg);
   if (activeLamps) {
     shader.uniforms.uLampColor = { value: new THREE.Color(activeLamps.color) };
     shader.uniforms.uLampParams = { value: new THREE.Vector2(activeLamps.diffuseIntensity, activeLamps.specIntensity) };
@@ -227,17 +228,18 @@ reflectedLight.indirectSpecular *= outdoorVis;
 attribute vec4 lampRight;
 varying vec4 vLampLeft;
 varying vec4 vLampRight;
-${denseLamps ? 'attribute float lampOverlap;\nvarying float vLampOverlap;\n' : ''}`;
+${denseLamps ? 'attribute float lampOverlap;\nvarying float vLampOverlap;\n' : ''}${ruralLamps ? 'attribute float ruralLampEnv;\nvarying float vRuralLampEnv;\n' : ''}`;
     vBody += `
 vLampLeft = vec4(mat3(modelViewMatrix) * (lampLeft.xyz - position), lampLeft.w);
-vLampRight = vec4(mat3(modelViewMatrix) * (lampRight.xyz - position), lampRight.w);${denseLamps ? '\nvLampOverlap = lampOverlap;' : ''}`;
+vLampRight = vec4(mat3(modelViewMatrix) * (lampRight.xyz - position), lampRight.w);${denseLamps ? '\nvLampOverlap = lampOverlap;' : ''}${ruralLamps ? '\nvRuralLampEnv = ruralLampEnv;' : ''}`;
     fDecl += `varying vec4 vLampLeft;
 varying vec4 vLampRight;
-${denseLamps ? 'varying float vLampOverlap;\n' : ''}uniform vec3 uLampColor;
+${denseLamps ? 'varying float vLampOverlap;\n' : ''}${ruralLamps ? 'varying float vRuralLampEnv;\n' : ''}uniform vec3 uLampColor;
 uniform vec2 uLampParams;
 uniform vec2 uLampDiffLimit;
 uniform vec2 uLampSpecLimit;
 `;
+    const ruralGain = cfg.theme === 'island' ? '0.80' : '0.45';
     fBody += `
 {
   float ds = vLampLeft.w;
@@ -258,6 +260,14 @@ ${denseLamps ? `
     float transverse = exp(-pow2(laneDist / ${cfg.theme === 'bridge' ? '8.0' : '5.4'})) + exp(-pow2(acrossLeft / ${cfg.theme === 'bridge' ? '8.0' : '5.4'}));
     float smoothAtten = ${cfg.theme === 'bridge' ? '0.2328213' : '0.30'} * min(1.30, transverse);
     lampDiff += uLampColor * (overlapEnv * smoothAtten) * material.diffuseColor * diffGain;
+  }` : ruralLamps ? `
+  float ruralEnv = vRuralLampEnv * tunnelFade;
+  if (ruralEnv > 0.001) {
+    // IES Type III-inspired wide full-carriageway sodium illumination with natural 2.09:1 pole rhythm
+    // and zero Voronoi mid-span seams, leaving specular localized to actual luminaire heads.
+    float offsetM = uRoad.x - 3.2;
+    float transverse = exp(-0.5 * pow2((lateral - offsetM) / 9.0)) + exp(-0.5 * pow2((lateral + offsetM) / 9.0));
+    lampDiff += uLampColor * material.diffuseColor * (diffGain * ruralEnv * transverse * ${ruralGain});
   }` : ''}
   if (mask > 0.0) {
     vec3 axis = normalize(vLampRight.xyz - vLampLeft.xyz);
@@ -272,7 +282,7 @@ ${denseLamps ? `
       float radius2 = pow2(lateralM / 6.8) + pow2(ds / 11.5);
       float heightAtten = min(1.0, 118.0 / dist2);
       vec3 incident = uLampColor * (mask * heightAtten * saturate(dot(normal, L)));
-${denseLamps ? '' : '      lampDiff += incident * material.diffuseColor * diffGain * exp(-1.15 * radius2);\n'}      lampSpec += incident * BRDF_GGX(L, V, normal, film) * sheen * exp(-0.85 * radius2);
+${denseLamps || ruralLamps ? '' : '      lampDiff += incident * material.diffuseColor * diffGain * exp(-1.15 * radius2);\n'}      lampSpec += incident * BRDF_GGX(L, V, normal, film) * sheen * exp(-0.85 * radius2);
     }
   }
   reflectedLight.directDiffuse += limitLuminance(lampDiff, uLampDiffLimit.x, uLampDiffLimit.y);
@@ -493,7 +503,8 @@ outgoingLight = max(outgoingLight, paintFloor);
 #include <opaque_fragment>`);
     }
   };
+  const ruralCacheSuffix = activeLamps && !denseLamps && isRuralLampTrack(cfg) ? '_rural_v1' : '';
   material.customProgramCacheKey = () =>
-    'metric_road_v13_' + photometry.regime + (activeLamps ? '_lamps' : '') + (denseLamps ? '_dense' : '') + (denseLamps && cfg.theme === 'bridge' ? '_baywide' : '') + (urbanSatin ? '_neo' : '') + (hasTunnel ? '_tunnel' : '') + (!entry ? '_hl' : '') + (cyber ? '_cyber' : '') + (hasRailNeon ? '_railrefl' : '');
+    'metric_road_v13_' + photometry.regime + (activeLamps ? '_lamps' : '') + (denseLamps ? '_dense' : '') + (denseLamps && cfg.theme === 'bridge' ? '_baywide' : '') + ruralCacheSuffix + (urbanSatin ? '_neo' : '') + (hasTunnel ? '_tunnel' : '') + (!entry ? '_hl' : '') + (cyber ? '_cyber' : '') + (hasRailNeon ? '_railrefl' : '');
   return material;
 }

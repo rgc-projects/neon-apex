@@ -6,7 +6,7 @@ import { TrackSpline } from '../src/track/TrackSpline';
 import { createTrackVariant } from '../src/track/TrackVariant';
 import { buildTrackMesh } from '../src/track/TrackBuilder';
 import { buildRoadsideRibbon } from '../src/render/road/RoadsideGeometry';
-import { buildStreetLightLayout } from '../src/render/lighting/StreetLightLayout';
+import { buildStreetLightLayout, isRuralLampTrack } from '../src/render/lighting/StreetLightLayout';
 import { CurtainWallMaterial } from '../src/render/city/CurtainWallMaterial';
 import { getTrackLighting } from '../src/render/lighting/WorldLighting';
 import { CarModel } from '../src/vehicle/CarModel';
@@ -231,7 +231,51 @@ try {
   assert.equal(islandLight.hemiIntensity, 0.39);
   assert.equal(islandLight.rimColor, 0xffcca0);
 
-  // 4. Heavy braking surge & pinned rearBounce front edge
+  // 4. Sparse highway IES Type III continuous 4-station lamp field (strict 4-track whitelist)
+  const ruralWhitelist = new Set(['akina-touge', 'super-akina', 'apex-island', 'aurora-fjord']);
+  for (const cfg of TRACK_CONFIGS) {
+    const expectRural = ruralWhitelist.has(cfg.id);
+    assert.equal(isRuralLampTrack(cfg), expectRural, `${cfg.id} rural lamp whitelist mismatch`);
+    for (const direction of ['forward', 'reverse'] as const) {
+      const spline = new TrackSpline(createTrackVariant(cfg, direction));
+      const layout = buildStreetLightLayout(spline, false);
+      if (!expectRural) {
+        assert.equal(layout.ruralLampEnv, undefined, `${cfg.id} (${direction}) must not emit ruralLampEnv`);
+        continue;
+      }
+      const env = layout.ruralLampEnv;
+      assert.ok(env && env.length === spline.sampleCount + 1, `${cfg.id} (${direction}) missing ruralLampEnv`);
+      assert.equal(env[spline.sampleCount], env[0], `${cfg.id} (${direction}) ruralLampEnv closed-loop mismatch`);
+      assert.equal(layout.overlap, undefined, `${cfg.id} (${direction}) must keep city lampOverlap undefined`);
+      const n = spline.sampleCount;
+      let minOpen = Infinity;
+      let maxOpen = -Infinity;
+      let maxStepDelta = 0;
+      for (let i = 0; i < n; i++) {
+        const inTunnelRow = spline.config.tunnelZones.some(z => (i + 1) / n >= z.tStart && (i - 1) / n <= z.tEnd);
+        if (inTunnelRow) {
+          assert.equal(env[i], 0, `${cfg.id} (${direction}) tunnel row ${i} must have 0 ruralLampEnv`);
+          continue;
+        }
+        const tunP = layout.tunnel ? layout.tunnel[i * 4 + 1] : 0;
+        if (tunP <= 0.001) {
+          minOpen = Math.min(minOpen, env[i]);
+          maxOpen = Math.max(maxOpen, env[i]);
+        }
+        const nextIdx = (i + 1) % n;
+        const nextInTunnel = spline.config.tunnelZones.some(z => (nextIdx + 1) / n >= z.tStart && (nextIdx - 1) / n <= z.tEnd);
+        if (!nextInTunnel && tunP <= 0.001) {
+          maxStepDelta = Math.max(maxStepDelta, Math.abs(env[nextIdx] - env[i]));
+        }
+      }
+      const ratio = maxOpen / Math.max(1e-6, minOpen);
+      assert.ok(minOpen >= 0.45 && maxOpen <= 1.01, `${cfg.id} (${direction}) ruralLampEnv bounds [${minOpen.toFixed(4)}, ${maxOpen.toFixed(4)}]`);
+      assert.ok(ratio >= 1.9 && ratio <= 2.2, `${cfg.id} (${direction}) ruralLampEnv peak/valley ratio ${ratio.toFixed(3)} out of [1.9, 2.2]`);
+      assert.ok(maxStepDelta <= 0.08, `${cfg.id} (${direction}) ruralLampEnv max adjacent delta ${maxStepDelta.toFixed(4)} > 0.08`);
+    }
+  }
+
+  // 5. Heavy braking surge & pinned rearBounce front edge
   const car = new CarModel(CAR_SPECS[0], undefined, undefined, true);
   const bounce = car.root.getObjectByName('rearBounce') as THREE.Mesh;
   assert.ok(bounce, 'rearBounce mesh must exist');

@@ -5,6 +5,13 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ---
 
+## [Unreleased — v2.5.8 Staging] — 2027-01-01
+
+- **v3.6.1 全图稀疏公路统一 IES Type III 4 站连续路灯照明升级（`akina-touge`、`super-akina`、`apex-island`、`aurora-fjord` · Gemini × GPT `gpt-6.3-astra` 联合设计 · `src/render/lighting/StreetLightLayout.ts`, `src/render/road/RoadSurfaceMaterial.ts`, `scripts/test_streetlight_flicker.ts`）**：
+  - **统一全部夜间/黄昏开灯赛道至 4 站连续光场体系（彻底告别旧版“窄圆斑 + 30 m 死黑断层”）**：在 [StreetLightLayout.ts](file:///e:/AI/google/neon-apex/src/render/lighting/StreetLightLayout.ts) 新增严格 4 图白名单 `isRuralLampTrack`（`akina-touge`、`super-akina`、`apex-island`、`aurora-fjord`）与独立顶点属性 `ruralLampEnv`（不破坏城市 `lampOverlap` 与 `world_surfaces` 契约），按实际灯站间距归一化烘焙 4 站高斯光场（`exp(-5.7 u²)`，灯下 `100%` → 杆间柔和余光 `47.8%` / `2.09:1` 节奏，同步解决 `super-akina` 158.6 m 跨起终点黑洞并支持隧道口平滑归零）；
+  - **IES Type III 全路幅漫反射 × 局部灯头 GGX 镜面解耦（`_rural_v1` 独立着色器缓存键）**：横向 `σ = 9.0 m` 自然覆盖 25–29 m 全双向路幅（山道中线覆盖 `96.9%`、海岛 `87.2%`、峡湾全宽通透，增益山道/峡湾 `0.45`、海岛 `0.80`），同时保留原有灯头局部 GGX 镜面高光与 `PhotometrySpec` 柔肩上限，不洗灰、不波及白车与其他 10 张冻结赛道（0 新增 DrawCall / 实时光源 / 片元循环）；
+  - **全量回归与实机核验全绿**：新增全 14 图白名单隔离、闭环接缝、隧道归零与 `[1.9, 2.2]` 峰谷比回归测试；33/33 单元测试、三端 `check:strip`（`38.10 MiB / 512 MB`）、Chrome 70 WebView 审计与 4 图 8 机位 `1600×900` 实机抓拍 0 报错通过，`cars.ts / CarPhysics.ts` 零改动。
+
 ## [Unreleased — v2.5.8 Staging] — 2026-12-31
 
 - **v3.6.0-G Wave 3 Batch 5（日间自然三图收官：`redrock-canyon` 三阶桌山与岩拱风蚀、`solar-dune` 仪式方尖碑与绿洲成簇棕榈、`sakura-cloudline` 地标樱花雨与双色樱林分区 · 全 14 图 v3.6 外景布局升级全部收官 · `src/track/SceneryBuilder.ts`）**：
