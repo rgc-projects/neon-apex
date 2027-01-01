@@ -15,13 +15,14 @@ export function getStreetLightStyle(theme: TrackTheme) {
   return {
     enabled,
     dusk,
-    // Rich 2400K amber-gold sodium lamps (touge/dusk) vs crisp 5800K LED highway lamps (urban/polar)
-    color: sodium || dusk ? 0xffa838 : 0xcceeff,
+    // Chromatic-adapted warm-white (touge 0xffe0b2) & champagne-white (dusk 0xfff0d8) preserve clean dark-slate
+    // asphalt without ACES dark-orange-to-terracotta shift, while lensColor keeps warm golden fixtures.
+    color: sodium ? 0xffe0b2 : dusk ? 0xfff0d8 : 0xcceeff,
     lensColor: sodium || dusk ? 0xffe4ad : 0xeaf6ff,
     intensity: !enabled ? 0 : dusk ? 0.96 : sodium ? 1.12 : 1.04,
-    // Eliminate chalky grey diffuse pools on cyber tracks (coaster = 0 diffuse wash, urban = ultra-clean 0.18),
-    // keeping warm 2400K pools on realistic mountain touge and restrained golden sheen on dusk bridges.
-    diffuseIntensity: !enabled ? 0 : coaster ? 0 : sodium ? 1.48 : dusk ? 0.56 : fjord ? 0.42 : 0.18,
+    // Balanced against calibrated night/dusk charcoal-slate asphalt albedo (0.0335–0.0345):
+    // breathable readable urban roadways (0.24), clean warm mountain touge (0.92), restrained dusk & fjord.
+    diffuseIntensity: !enabled ? 0 : coaster ? 0 : sodium ? 0.92 : dusk ? 0.48 : fjord ? 0.36 : 0.24,
     specIntensity: !enabled ? 0 : coaster ? 0.42 : sodium ? 1.52 : dusk ? 1.18 : fjord ? 1.10 : 1.38,
   };
 }

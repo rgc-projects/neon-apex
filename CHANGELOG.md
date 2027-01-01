@@ -7,6 +7,10 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ## [Unreleased — v2.5.8 Staging] — 2027-01-01
 
+- **v3.6.3 路面炭灰反照率校准、色度适应暖白路灯去陶土化与夜赛标线/红白道牙平衡（Gemini × GPT `gpt-6.3-astra` 联合对标验证 `8.7 / 10` · `src/render/road/RoadSurfaceMaterial.ts`, `src/render/lighting/StreetLightLayout.ts`, `src/track/TrackBuilder.ts`）**：
+  - **消除赛博路面死黑与蓝偏色、同步守护晴昼深炭灰层次**：将夜赛/黄昏 `targetRoadY` 由 `0.0225–0.0235` 校准至 `0.0335–0.0345`（晴昼强日光维持深邃 `0.0235–0.0245` 防浅灰），移除赛博路面底色 `+55%` 蓝偏色（`(0.49,0.56,0.76) → (0.54,0.56,0.60)`）、收敛山道边缘红尘并放宽 2K 颗粒柔肩至 `0.072`，实测 2K 沥青微观对比度保持 `5.35–6.14×`（缓存键升至 `metric_road_v14_`、全 28 组合 0 冲突）；
+  - **彻底消除山道/黄昏红棕陶土色**：保留灯头暖金发光（`lensColor 0xffe4ad`），将路面漫反射光色由低蓝橘黄 `0xffa838` 校准为色度适应暖白 `0xffe0b2`（山道，漫反射 `1.48 → 0.92`）与淡香槟白 `0xfff0d8`（黄昏，`0.56 → 0.48`），都市微抬至 `0.24`、峡湾 `0.36`；
+  - **同步平衡白/黄标线与夜间红白 FIA 道牙**：白/黄漆基色与夜赛/黄昏标线托底同步校准，夜间红白道牙 `emissiveIntensity` 提升至 `0.16`（高于沥青且严格低于护栏霓虹灯带，兼顾高速可读性与实体材质感，无灯箱感与 Bloom 外溢）。
 - **v3.6.2 GPT 联合终审 P1 外景接地与洞口衔接收尾（`solar-dune`、`akina-touge`、`super-akina`、`apex-island` · Gemini × GPT `gpt-6.3-astra` 联合审计封版 · `src/track/SceneryBuilder.ts`, `src/render/assets/ConiferBuilder.ts`, `src/render/lighting/StreetLightLayout.ts`, `scripts/test_world_surfaces.ts`, `scripts/test_streetlight_flicker.ts`）**：
   - **P1-01 & P1-03 未来沙海（`solar-dune`）方尖碑九点接地 + 补齐第 4 座太阳门迎宾双碑**：为 `obelisk_pedestal` 接入带旋转角的 9 点底面地形采样并保持顶面与悬浮柱高度不变、向下延展石基座（消除正反向 14 处底角在沙丘坡面高达 `1.137 m` 的浮空，0 新增 DrawCall）；将第 4 座太阳门（`t=0.87`）迎宾双碑前移至 `0.830` 避开第 2 处镜面绿洲水池，并为方尖碑拆分独立确定性 RNG（`0x501a4d0e`）确保 50 棵棕榈布局零漂移（方尖碑 `12 → 14` 座，4 座太阳门全部双侧迎宾）；
   - **P1-02 双山道（`akina-touge`、`super-akina`）鸟居双向终态视廊净空**：将鸟居净空约束移至密林重分配与榛名湖视窗之后，改用正反向对称环形距离并新增世界空间鸟居视廊空间守卫（同时拦截相邻发卡弯外抛树木侵入），彻底消除正反向 `16` 棵杉树误入鸟居视廊的问题；

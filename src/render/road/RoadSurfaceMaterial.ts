@@ -412,26 +412,26 @@ export function createRoadSurfaceMaterial(
   const hasRailNeon = urbanSatin;
   const material = scannedSurface(mountain ? 'asphalt-mountain' : 'asphalt-track', entry);
 
-  // Calibrated base tint + measured decoded scan median Y + proportional charcoal target
-  // preserving 100% of real 2K scanned aggregate pebble/pore micro-contrast (6.9x-8.2x).
+  // Calibrated base tint + measured decoded scan median Y + regime-matched charcoal-slate target
+  // (night/dusk 0.0335–0.0345 prevents ACES black-void crush; bright daylight 0.0235–0.0245 stays crisp dark tarmac).
   let scanMedianY: number;
   let targetRoadY: number;
   if (mountain) {
     material.color.setRGB(0.22, 0.24, 0.28);
     scanMedianY = 0.0217;
-    targetRoadY = photometry.isDaytime ? 0.0200 : 0.0225;
+    targetRoadY = photometry.isDaytime ? 0.0235 : 0.0345;
   } else if (photometry.isDaytime) {
     material.color.setRGB(0.46, 0.49, 0.54);
     scanMedianY = 0.0057;
-    targetRoadY = 0.0205;
+    targetRoadY = 0.0245;
   } else if (cyber) {
-    material.color.setRGB(0.49, 0.56, 0.76);
+    material.color.setRGB(0.54, 0.56, 0.60);
     scanMedianY = 0.00645;
-    targetRoadY = 0.0235;
+    targetRoadY = 0.0335;
   } else {
-    material.color.setRGB(0.54, 0.58, 0.65);
+    material.color.setRGB(0.54, 0.57, 0.62);
     scanMedianY = 0.0067;
-    targetRoadY = 0.0235;
+    targetRoadY = 0.0345;
   }
 
   material.normalScale.setScalar(cyber ? 0.40 : wet ? 0.64 : dusk ? 0.45 : 0.56);
@@ -443,11 +443,11 @@ export function createRoadSurfaceMaterial(
   const whiteMix = cyber ? '0.94' : touge ? '0.90' : dusk ? '0.88' : '0.85';
   const yellowMix = cyber ? '0.98' : touge ? '0.96' : dusk ? '0.95' : '0.94';
   const paintFloorExpr = cyber
-    ? 'white * vec3(0.30, 0.34, 0.42) + yellow * vec3(0.42, 0.255, 0.012)'
+    ? 'white * vec3(0.52, 0.55, 0.60) + yellow * vec3(0.58, 0.37, 0.018)'
     : touge
-      ? 'white * vec3(0.110, 0.125, 0.155) + yellow * vec3(0.175, 0.105, 0.005)'
+      ? 'white * vec3(0.22, 0.23, 0.25) + yellow * vec3(0.28, 0.175, 0.008)'
       : dusk
-        ? 'white * vec3(0.075, 0.080, 0.090) + yellow * vec3(0.115, 0.070, 0.004)'
+        ? 'white * vec3(0.16, 0.165, 0.175) + yellow * vec3(0.20, 0.125, 0.006)'
         : '';
   material.onBeforeCompile = shader => {
     shader.uniforms.uRoad = { value: new THREE.Vector3(cfg.roadWidth * 0.5, wet || touge ? 1 : 0, mountain ? 1 : 0) };
@@ -468,7 +468,7 @@ float stripe(float distanceM, float halfWidth, float aa) {
 {
   float scanY = max(luma709(diffuseColor.rgb), 1e-5);
   float scaledY = scanY * (uTargetRoadY / uScanMedianY);
-  float targetScanY = scaledY / (1.0 + max(0.0, scaledY - 0.042) * 14.0);
+  float targetScanY = scaledY / (1.0 + max(0.0, scaledY - 0.072) * 10.0);
   diffuseColor.rgb *= targetScanY / scanY;
 }
 vec2 roadM = vMapUv * 6.0;
@@ -482,11 +482,11 @@ float paint = max(white, yellow);
 // Subtle realistic rubbered-in lane wear adds tonal depth across carriageways without striping
 float laneCenter = abs(lateral - edge * 0.5);
 float wear = exp(-pow2(laneCenter / max(1.6, edge * 0.24)));
-diffuseColor.rgb *= mix(1.0, 0.87, wear * (1.0 - paint));
+diffuseColor.rgb *= mix(1.0, 0.90, wear * (1.0 - paint));
 float dust = smoothstep(edge - 1.0, edge + 1.2, lateral) * uRoad.z;
-diffuseColor.rgb *= mix(vec3(1.0), vec3(1.55, 1.22, 0.96), dust);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.69, 0.73, 0.77), white * ${whiteMix});
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.55, 0.025), yellow * ${yellowMix});`)
+diffuseColor.rgb *= mix(vec3(1.0), vec3(1.24, 1.20, 1.14), dust);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.86, 0.89), white * ${whiteMix});
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.68, 0.03), yellow * ${yellowMix});`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 float grain = texelRoughness.g - 0.8;
 ${urbanSatin ? `float satinR = clamp(0.61 + 0.11 * grain, 0.52, 0.69);
@@ -505,6 +505,6 @@ outgoingLight = max(outgoingLight, paintFloor);
   };
   const ruralCacheSuffix = activeLamps && !denseLamps && isRuralLampTrack(cfg) ? '_rural_v1' : '';
   material.customProgramCacheKey = () =>
-    'metric_road_v13_' + photometry.regime + (activeLamps ? '_lamps' : '') + (denseLamps ? '_dense' : '') + (denseLamps && cfg.theme === 'bridge' ? '_baywide' : '') + ruralCacheSuffix + (urbanSatin ? '_neo' : '') + (hasTunnel ? '_tunnel' : '') + (!entry ? '_hl' : '') + (cyber ? '_cyber' : '') + (hasRailNeon ? '_railrefl' : '');
+    'metric_road_v14_' + photometry.regime + (activeLamps ? '_lamps' : '') + (denseLamps ? '_dense' : '') + (denseLamps && cfg.theme === 'bridge' ? '_baywide' : '') + ruralCacheSuffix + (urbanSatin ? '_neo' : '') + (hasTunnel ? '_tunnel' : '') + (!entry ? '_hl' : '') + (cyber ? '_cyber' : '') + (hasRailNeon ? '_railrefl' : '');
   return material;
 }

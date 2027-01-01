@@ -486,7 +486,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
       metalness: 0.05,
       emissive: isNightCurb ? 0xffffff : 0x000000,
       emissiveMap: isNightCurb ? curbTex : null,
-      emissiveIntensity: isNightCurb ? 0.075 : 0,
+      emissiveIntensity: isNightCurb ? 0.16 : 0,
       polygonOffset: true,
       polygonOffsetFactor: -1,
     });
