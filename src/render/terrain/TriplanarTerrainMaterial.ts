@@ -97,17 +97,17 @@ vec3 ground = texture2D(map, uvY).rgb;
     #elif defined(CANYON)
       surface = mix(surface, macroSurf, 0.58);
     #else
-    // Blend micro grain with bold macro cliff face contrast & natural Hengduan mineral variation (grey-slate cliffs vs warm scree vs dry highland moss)
+    // Blend micro grain with bold macro cliff face contrast & natural Hengduan mineral variation (grey-limestone cliffs vs restrained scree vs highland moss)
     surface = mix(surface, macroSurf, 0.56);
     float cragLuma = dot(macroSurf, vec3(0.30, 0.59, 0.11));
     float ravineShade = smoothstep(0.18, 0.72, cragLuma);
-    vec3 cliffStone = vec3(0.56, 0.52, 0.48) * (0.72 + 0.58 * ravineShade);
-    vec3 ochreScree = vec3(0.76, 0.62, 0.48) * (0.78 + 0.44 * ravineShade);
+    vec3 cliffStone = vec3(0.54, 0.53, 0.52) * (0.72 + 0.56 * ravineShade);
+    vec3 ochreScree = vec3(0.65, 0.57, 0.50) * (0.78 + 0.44 * ravineShade);
     float dryMoss = smoothstep(0.62, 0.88, abs(nWorld.y)) * smoothstep(210.0, 75.0, vTerrainWorldPos.y)
                   * smoothstep(0.32, 0.68, sin(vTerrainWorldPos.x * 0.019 + vTerrainWorldPos.z * 0.015) * 0.5 + 0.5);
-    vec3 mineral = mix(ochreScree, cliffStone, smoothstep(0.28, 0.78, steep));
-    mineral = mix(mineral, vec3(0.48, 0.52, 0.36), dryMoss * 0.42);
-    surface = mix(surface * 0.82, mineral * (0.75 + 0.65 * surface), 0.68);
+    vec3 mineral = mix(ochreScree, cliffStone, smoothstep(0.22, 0.72, steep));
+    mineral = mix(mineral, vec3(0.46, 0.50, 0.37), dryMoss * 0.42);
+    surface = mix(surface * 0.82, mineral * (0.75 + 0.65 * surface), 0.70);
     #endif
   #endif
 #else
@@ -128,9 +128,9 @@ vec3 ground = texture2D(map, uvY).rgb;
     surface = mix(reef, mix(cedar, basalt, max(steep, summit)), smoothstep(1.0, 19.0, elevation));
   #else
     float fleck = smoothstep(0.14, 0.74, luma);
-    vec3 slate = basalt * vec3(0.39, 0.51, 0.67) * (0.59 + 0.66 * fleck);
-    surface = mix(cedar * 0.6, slate, steep);
-    surface += vec3(0.007, 0.012, 0.025) * smoothstep(85.0, 340.0, vTerrainWorldPos.y);
+    vec3 slate = basalt * vec3(0.46, 0.59, 0.75) * (0.66 + 0.62 * fleck);
+    surface = mix(cedar * 0.76, slate, steep);
+    surface += vec3(0.012, 0.019, 0.036) * smoothstep(45.0, 300.0, vTerrainWorldPos.y);
   #endif
 #elif defined(FJORD)
   vec2 q = vTerrainWorldPos.xz;
@@ -159,8 +159,11 @@ vec3 ground = texture2D(map, uvY).rgb;
   surface = (surface * 1.1 + 0.145) * vec3(1.0, 0.69, 0.31);
 #elif defined(SAKURA)
   float grass = dot(surface, vec3(0.25, 0.65, 0.1));
-  vec3 meadow = vec3(0.36, 0.91, 0.43) * (0.08 + grass * 0.84);
-  vec3 slate = surface * vec3(0.44, 0.61, 0.58);
+  float hillVar = 0.5 + 0.5 * sin(vTerrainWorldPos.x * 0.011 + vTerrainWorldPos.z * 0.009 + 1.2 * cos(vTerrainWorldPos.z * 0.007 - vTerrainWorldPos.x * 0.008));
+  vec3 deepMoss = vec3(0.30, 0.44, 0.22);
+  vec3 warmOlive = vec3(0.45, 0.54, 0.29);
+  vec3 meadow = mix(deepMoss, warmOlive, hillVar) * (0.14 + grass * 0.82);
+  vec3 slate = surface * vec3(0.44, 0.50, 0.48);
   surface = mix(meadow, slate, steep);
 #endif
 diffuseColor.rgb *= surface;

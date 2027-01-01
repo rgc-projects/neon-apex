@@ -238,7 +238,7 @@ class NitroRibbonTrail {
     this.mat = new THREE.MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.24,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       depthWrite: false,
@@ -297,8 +297,9 @@ class NitroRibbonTrail {
       const h = this.history[i];
       const v0 = i * 6;
       const v1 = v0 + 3;
-      const fade = Math.pow(1 - i / denom, 1.8) * this.tailFade;
-      const w = this.halfWidth * (0.18 + 0.82 * fade);
+      const t = 1 - i / denom;
+      const fade = Math.pow(t, 2.8) * this.tailFade;
+      const w = this.halfWidth * (0.04 + 0.96 * Math.pow(t, 1.5)) * this.tailFade;
 
       this.positions[v0] = h.pos.x + h.up.x * w;
       this.positions[v0 + 1] = h.pos.y + h.up.y * w;

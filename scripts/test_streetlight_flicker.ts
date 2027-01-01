@@ -137,14 +137,44 @@ try {
       checkClearance('distance_board_50', 2.0);
     }
 
-    // Verify 0 corner chevrons occlude any 150m / 100m / 50m braking distance board
+    // Verify 0 corner chevrons occlude any 150m / 100m / 50m braking distance board,
+    // every chevron arrow (+X) points forward into its curve with det=+1, and every post stands behind the sign face.
     const chevrons = track.group.getObjectByName('corner_chevrons') as THREE.InstancedMesh | undefined;
+    const chevronPosts = track.group.getObjectByName('corner_chevron_posts') as THREE.InstancedMesh | undefined;
     if (chevrons && chevrons.count > 0) {
+      assert.ok(chevronPosts && chevronPosts.count === chevrons.count, `${cfg.id} missing corner_chevron_posts`);
       const chPositions: THREE.Vector3[] = [];
       const cMat = new THREE.Matrix4();
+      const pMat = new THREE.Matrix4();
+      const cX = new THREE.Vector3();
+      const cY = new THREE.Vector3();
+      const cZ = new THREE.Vector3();
+      const pPos = new THREE.Vector3();
+      const delta = new THREE.Vector3();
       for (let ci = 0; ci < chevrons.count; ci++) {
         chevrons.getMatrixAt(ci, cMat);
-        chPositions.push(new THREE.Vector3().setFromMatrixPosition(cMat));
+        assert.ok(cMat.determinant() > 0.9, `${cfg.id} corner_chevrons[${ci}] non-right-handed transform`);
+        const bPos = new THREE.Vector3().setFromMatrixPosition(cMat);
+        chPositions.push(bPos);
+        cMat.extractBasis(cX, cY, cZ);
+        // Nearest spline sample to verify arrow (+X) points forward along the curve and +Z faces the road
+        let bestS = spline.samples[0];
+        let bestD2 = Infinity;
+        for (let si = 0; si < spline.sampleCount; si += 2) {
+          const sp = spline.samples[si];
+          const d2 = bPos.distanceToSquared(sp.pos);
+          if (d2 < bestD2) { bestD2 = d2; bestS = sp; }
+        }
+        assert.ok(cX.dot(bestS.tangent) > 0.75,
+          `${cfg.id} corner_chevrons[${ci}] arrow points backwards (dot=${cX.dot(bestS.tangent).toFixed(3)})`);
+        delta.subVectors(bestS.pos, bPos).normalize();
+        assert.ok(cZ.dot(delta) > 0.5,
+          `${cfg.id} corner_chevrons[${ci}] front normal does not face road (dot=${cZ.dot(delta).toFixed(3)})`);
+        chevronPosts.getMatrixAt(ci, pMat);
+        pPos.setFromMatrixPosition(pMat);
+        const postAlongNormal = delta.subVectors(pPos, bPos).dot(cZ);
+        assert.ok(postAlongNormal <= -0.14,
+          `${cfg.id} corner_chevron_posts[${ci}] pokes through front face (offset=${postAlongNormal.toFixed(3)}m > -0.14m)`);
       }
       for (const distName of ['distance_board_150', 'distance_board_100', 'distance_board_50']) {
         const distInst = track.group.getObjectByName(distName) as THREE.InstancedMesh | undefined;

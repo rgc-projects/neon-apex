@@ -1131,10 +1131,10 @@ export function* buildNujiangGorgeWorld(
   const colors = new Float32Array(posAttr.count * 3);
 
   const cRiverBed = new THREE.Color(0x4b5c62);
-  const cGorgeRock = new THREE.Color(0x887d73);
-  const cOchreEarth = new THREE.Color(0xcab098);
-  const cRustSlope = new THREE.Color(0xb8967c);
-  const cAlpineSlate = new THREE.Color(0x959aa4);
+  const cGorgeRock = new THREE.Color(0x827b75);
+  const cOchreEarth = new THREE.Color(0xa69c92);
+  const cRustSlope = new THREE.Color(0x96877c);
+  const cAlpineSlate = new THREE.Color(0x9298a2);
   const cSnowPeak = new THREE.Color(0xb8bec8);
   const tmpColor = new THREE.Color();
 
@@ -1613,8 +1613,8 @@ transformed.y += abs(flagSwing) * 0.12;`
     group.add(stupa);
   }
 
-  void kits.mount('mountainside', [...rocks.mountainside, ...rocks.coastal], nujiangAerial, 'mid', 0xffcea6);
-  void kits.mount('boulder_01', rocks.boulders, nujiangAerial, 'near', 0xffc399);
+  void kits.mount('mountainside', [...rocks.mountainside, ...rocks.coastal], nujiangAerial, 'mid', 0xdcd0c4);
+  void kits.mount('boulder_01', rocks.boulders, nujiangAerial, 'near', 0xd6c8bc);
 
   // Weathered Sichuan-Tibet highway concrete rock-fall retaining buttresses (Band 3 of shared-trim.webp)
   const retainGeo = new THREE.BoxGeometry(1.6, 4.6, 12.0);
@@ -1844,7 +1844,9 @@ export function* buildSolarDuneWorld(spline: TrackSpline, group: THREE.Group, di
     metalness: 0.46,
     transparent: true,
     opacity: 0.35,
-    side: THREE.DoubleSide,
+    // FrontSide with guaranteed outward-facing normals: full gleaming glass pyramid from outside,
+    // zero diagonal translucent curtain artifacts when chase camera exits the interior atrium!
+    side: THREE.FrontSide,
     depthWrite: false,
   });
   pyramidGlassMat.forceSinglePass = true;
@@ -1890,11 +1892,21 @@ export function* buildSolarDuneWorld(spline: TrackSpline, group: THREE.Group, di
   const portalHalfW = 24;
   const portalH = 26;           // 26m tall open clearance above road!
 
-  // Helper to build a sloped quad face from 4 3D vertices
+  // Helper to build a sloped quad face with guaranteed outward-facing winding (for FrontSide exterior glass)
   const makeQuadGeo = (a: number[], b: number[], c: number[], d: number[]): THREE.BufferGeometry => {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...d], 3));
-    g.setIndex([0, 1, 2, 0, 2, 3]);
+    const abX = b[0] - a[0], abY = b[1] - a[1], abZ = b[2] - a[2];
+    const acX = c[0] - a[0], acY = c[1] - a[1], acZ = c[2] - a[2];
+    const nX = abY * acZ - abZ * acY;
+    const nY = abZ * acX - abX * acZ;
+    const nZ = abX * acY - abY * acX;
+    const cx = (a[0] + b[0] + c[0] + d[0]) * 0.25;
+    const cy = (a[1] + b[1] + c[1] + d[1]) * 0.25;
+    const cz = (a[2] + b[2] + c[2] + d[2]) * 0.25;
+    // Outward direction from pyramid interior core (0, baseY, 0)
+    const outwardDot = nX * cx + nY * (cy - baseY) + nZ * cz;
+    g.setIndex(outwardDot >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]);
     g.computeVertexNormals();
     disposables.push(g);
     return g;

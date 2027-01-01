@@ -7,6 +7,10 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ## [Unreleased — v2.5.8 Staging] — 2027-01-01
 
+- **v3.6.4 全 14 图 3A 联合终审 P0 修复 + 5 项高性价比 P1 视觉精修（Gemini × GPT `gpt-6.3-astra` 全图 16 机位联合验收闭环 · `src/track/TrackBuilder.ts`, `src/track/SceneryBuilder.ts`, `src/render/terrain/TriplanarTerrainMaterial.ts`, `src/vfx/ParticleSystem.ts`, `src/utils/textures.ts`, `scripts/test_streetlight_flicker.ts`）**：
+  - **P0 修复｜全 14 图弯道箭头方向严格一致 + 立柱退背防穿脸**：重构 `TrackBuilder.ts` 弯道箭头牌右手系正交朝向（左右弯与正反向统一 `det = +1`、`+X` 恒沿切线指向弯心，彻底修复地下高速隧道等全图左弯箭头反向指向右方的引导冲突）；将立柱后移至 `halfW + 1.06m`（圆柱前缘位于牌面后方 `8.5 cm`，消除立柱穿脸遮挡），并在 `test_streetlight_flicker.ts` 新增全 14 图弯道箭头方向与立柱退背回归断言；
+  - **P0 观感修复｜未来沙海玻璃金字塔出塔零斜切幕布**：将 `solar_pyramid` 玻璃墙改为 `FrontSide` 并自动校验全 8 面外向绕序，保留外部璀璨琉璃金字塔外观的同时彻底消除驶出中庭时的左右半透明斜切多边形；
+  - **5 项高性价比 P1 局部精修（冻结全局光影零变动）**：① **樱花山道**将草坡由过亮薄荷绿重构为自然苔藓/橄榄绿地形渐变并微降晴昼红白道牙鲜艳度；② **苍松暗夜 / 极夜苍穹**微抬火山岩壁与月光山脊暗部填充层次，救回山体轮廓且路面零变化；③ **怒江 72 拐**降暖棕混入灰岩层理并统一 `mountainside / boulder_01` 色温削弱贴片感；④ **氮气尾迹**加强尾段非线性透明度与宽度渐隐（`pow(t, 2.8)`）消除底部硬直线；⑤ **加速带贴图**改用左右/首尾羽化渐变底板彻底消除生硬矩形黑框。
 - **v3.6.3 路面炭灰反照率校准、色度适应暖白路灯去陶土化与夜赛标线/红白道牙平衡（Gemini × GPT `gpt-6.3-astra` 联合对标验证 `8.7 / 10` · `src/render/road/RoadSurfaceMaterial.ts`, `src/render/lighting/StreetLightLayout.ts`, `src/track/TrackBuilder.ts`）**：
   - **消除赛博路面死黑与蓝偏色、同步守护晴昼深炭灰层次**：将夜赛/黄昏 `targetRoadY` 由 `0.0225–0.0235` 校准至 `0.0335–0.0345`（晴昼强日光维持深邃 `0.0235–0.0245` 防浅灰），移除赛博路面底色 `+55%` 蓝偏色（`(0.49,0.56,0.76) → (0.54,0.56,0.60)`）、收敛山道边缘红尘并放宽 2K 颗粒柔肩至 `0.072`，实测 2K 沥青微观对比度保持 `5.35–6.14×`（缓存键升至 `metric_road_v14_`、全 28 组合 0 冲突）；
   - **彻底消除山道/黄昏红棕陶土色**：保留灯头暖金发光（`lensColor 0xffe4ad`），将路面漫反射光色由低蓝橘黄 `0xffa838` 校准为色度适应暖白 `0xffe0b2`（山道，漫反射 `1.48 → 0.92`）与淡香槟白 `0xfff0d8`（黄昏，`0.56 → 0.48`），都市微抬至 `0.24`、峡湾 `0.36`；

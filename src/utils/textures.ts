@@ -153,19 +153,35 @@ export function createCurbTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Sleek embedded LED optical boost strip (recessed dark steel plate + crisp directional chevrons) */
+/** Sleek embedded LED optical boost strip (feathered dark plate + crisp directional chevrons) */
 export function createBoostPadTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(256, 512);
-  ctx.fillStyle = 'rgba(10, 16, 28, 0.88)';
+  ctx.clearRect(0, 0, 256, 512);
+
+  // Softly feathered dark optical strip backing (no hard rectangular box border against asphalt)
+  const bgGrad = ctx.createLinearGradient(0, 0, 256, 0);
+  bgGrad.addColorStop(0.0, 'rgba(10, 16, 28, 0.0)');
+  bgGrad.addColorStop(0.09, 'rgba(10, 16, 28, 0.54)');
+  bgGrad.addColorStop(0.5, 'rgba(10, 16, 28, 0.64)');
+  bgGrad.addColorStop(0.91, 'rgba(10, 16, 28, 0.54)');
+  bgGrad.addColorStop(1.0, 'rgba(10, 16, 28, 0.0)');
+  ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, 256, 512);
 
-  // Brushed steel recessed edge rails
-  ctx.fillStyle = '#334155';
-  ctx.fillRect(0, 0, 14, 512);
-  ctx.fillRect(242, 0, 14, 512);
-  ctx.fillStyle = '#38bdf8';
-  ctx.fillRect(14, 0, 5, 512);
-  ctx.fillRect(237, 0, 5, 512);
+  // Soft feathered cyan optical edge rails
+  const leftRail = ctx.createLinearGradient(12, 0, 28, 0);
+  leftRail.addColorStop(0, 'rgba(56, 189, 248, 0.0)');
+  leftRail.addColorStop(0.5, 'rgba(56, 189, 248, 0.85)');
+  leftRail.addColorStop(1, 'rgba(56, 189, 248, 0.0)');
+  ctx.fillStyle = leftRail;
+  ctx.fillRect(12, 0, 16, 512);
+
+  const rightRail = ctx.createLinearGradient(228, 0, 244, 0);
+  rightRail.addColorStop(0, 'rgba(56, 189, 248, 0.0)');
+  rightRail.addColorStop(0.5, 'rgba(56, 189, 248, 0.85)');
+  rightRail.addColorStop(1, 'rgba(56, 189, 248, 0.0)');
+  ctx.fillStyle = rightRail;
+  ctx.fillRect(228, 0, 16, 512);
 
   // Recessed LED runway chevrons
   for (let i = 0; i < 4; i++) {
@@ -185,8 +201,19 @@ export function createBoostPadTexture(): THREE.CanvasTexture {
     ctx.restore();
   }
 
+  // Feather top/bottom entry/exit edges so repeated strip tiles stay seamless while strip ends blend softly
+  const vMask = ctx.createLinearGradient(0, 0, 0, 512);
+  vMask.addColorStop(0.0, 'rgba(0,0,0,0.65)');
+  vMask.addColorStop(0.06, 'rgba(0,0,0,1.0)');
+  vMask.addColorStop(0.94, 'rgba(0,0,0,1.0)');
+  vMask.addColorStop(1.0, 'rgba(0,0,0,0.65)');
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.fillStyle = vMask;
+  ctx.fillRect(0, 0, 256, 512);
+  ctx.globalCompositeOperation = 'source-over';
+
   const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = worldAnisotropy(8, 2);

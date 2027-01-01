@@ -481,8 +481,9 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
     curbGeo.setIndex(new THREE.BufferAttribute(curbIndices, 1));
     const isNightCurb = !isDaytimeTrack(cfg.theme);
     const curbMat = new THREE.MeshStandardMaterial({
+      color: isNightCurb ? 0xffffff : 0xdad4d2,
       map: curbTex,
-      roughness: isNightCurb ? 0.56 : 0.64,
+      roughness: isNightCurb ? 0.56 : 0.68,
       metalness: 0.05,
       emissive: isNightCurb ? 0xffffff : 0x000000,
       emissiveMap: isNightCurb ? curbTex : null,
@@ -1385,7 +1386,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
   const stakeGeo = new THREE.CylinderGeometry(0.075, 0.075, 2.4, 6);
   disposables.push(chevronTex, chevronMat, chevronGeo, stakeGeo);
 
-  const chevronBoards: { pos: THREE.Vector3; quat: THREE.Quaternion; polePos: THREE.Vector3 }[] = [];
+  const chevronBoards: { pos: THREE.Vector3; quat: THREE.Quaternion; polePos: THREE.Vector3; poleQuat: THREE.Quaternion }[] = [];
   const cornerEntryIndices: { idx: number; turnSign: number }[] = [];
   let inCornerZone = false;
 
@@ -1557,21 +1558,29 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
       .clone()
       .addScaledVector(placedFrame.right, outSign * (halfW + 0.90))
       .addScaledVector(placedFrame.up, 2.05);
+    // Keep cylinder post (r=0.075m) cleanly behind the sign face (0.90m + 0.16m = 1.06m -> 8.5cm behind front)
     const polePos = placedFrame.pos
       .clone()
-      .addScaledVector(placedFrame.right, outSign * (halfW + 0.97))
+      .addScaledVector(placedFrame.right, outSign * (halfW + 1.06))
       .addScaledVector(placedFrame.up, rural ? 1.12 : urban ? 1.18 : 1.20);
+    // Proper det=+1 right-handed basis for BOTH right turns (outSign=-1) and left turns (outSign=+1):
+    // +X ALWAYS aligns with +tangent (arrow points forward into the curve!);
+    // +Z faces inward toward the road (-outSign * right);
+    // +Y = -outSign * up (180-deg roll around +Z flips the vertically symmetric >>> chevron cleanly to <<< on left turns).
     const normalIn = placedFrame.right.clone().multiplyScalar(-outSign);
-    const planeX = placedFrame.tangent.clone().multiplyScalar(outSign > 0 ? 1 : -1);
-    basisMat.makeBasis(planeX, placedFrame.up, normalIn);
+    const planeX = placedFrame.tangent;
+    const planeY = placedFrame.up.clone().multiplyScalar(-outSign);
+    basisMat.makeBasis(planeX, planeY, normalIn);
     const boardQ = new THREE.Quaternion().setFromRotationMatrix(basisMat);
-    chevronBoards.push({ pos, quat: boardQ, polePos });
+    const poleQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), placedFrame.up);
+    chevronBoards.push({ pos, quat: boardQ, polePos, poleQuat: poleQ });
   }
 
   if (chevronBoards.length > 0) {
     const chevronInst = new THREE.InstancedMesh(chevronGeo, chevronMat, chevronBoards.length);
     chevronInst.name = 'corner_chevrons';
     const stakeInst = new THREE.InstancedMesh(stakeGeo, lampPoleMat, chevronBoards.length);
+    stakeInst.name = 'corner_chevron_posts';
     chevronBoards.forEach((b, idx) => {
       dummy.position.copy(b.pos);
       dummy.quaternion.copy(b.quat);
@@ -1581,6 +1590,7 @@ export function* buildTrackMeshSteps(spline: TrackSpline, options?: TrackBuildOp
 
       dummy.position.copy(b.polePos);
       if (!rural && !urban) dummy.quaternion.identity();
+      else dummy.quaternion.copy(b.poleQuat);
       dummy.updateMatrix();
       stakeInst.setMatrixAt(idx, dummy.matrix);
     });
