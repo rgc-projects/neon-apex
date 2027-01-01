@@ -803,6 +803,7 @@ function auditDaytime(spline: TrackSpline, world: THREE.Group, mounts: Mount[]) 
     }
   }
   const m = new THREE.Matrix4();
+  const obeliskCoords: THREE.Vector3[] = [];
   world.traverse(o => {
     const name = o.name;
     if (o instanceof THREE.InstancedMesh) {
@@ -812,9 +813,24 @@ function auditDaytime(spline: TrackSpline, world: THREE.Group, mounts: Mount[]) 
         o.getMatrixAt(i, m);
         p.setFromMatrixPosition(m);
         size.setFromMatrixScale(m);
-        if (!cactus && !palm) p.y -= 2.75;
-        count(cactus ? 'cacti' : palm ? 'palms' : 'obelisks');
-        checkSite(p, palm ? 0.7 * size.y : cactus ? size.x * 0.5 : 4.6, 0.11);
+        if (!cactus && !palm) {
+          obeliskCoords.push(p.clone());
+          const pedH = 5.5 * size.y;
+          p.y -= 2.75 * size.y;
+          // 9-point rotated footprint grounding: every corner/edge/center must meet or embed into the dune mesh
+          for (const lx of [-3.25, 0, 3.25]) for (const lz of [-3.25, 0, 3.25]) {
+            q.set(lx, -2.75, lz).applyMatrix4(m);
+            const h = surface(q.x, q.z);
+            assert.ok(Number.isFinite(h), `obelisk ${i} footprint off-terrain`);
+            if (q.y > h + 0.001) errors.floating++;
+            assert.ok(h - q.y <= 0.42 * pedH, `obelisk ${i} corner buried ${(h - q.y).toFixed(3)}m > 42% of ${pedH.toFixed(2)}m`);
+          }
+          count('obelisks');
+          checkSite(p, 4.6, 0.42 * pedH);
+        } else {
+          count(cactus ? 'cacti' : 'palms');
+          checkSite(p, palm ? 0.7 * size.y : size.x * 0.5, 0.11);
+        }
       }
     }
     if (name === 'solar_pyramid') auditOpening(o, 24, 26, 85);
@@ -850,7 +866,25 @@ function auditDaytime(spline: TrackSpline, world: THREE.Group, mounts: Mount[]) 
   console.log('[Daytime raycast]', theme, spline.config.isReverseVariant ? 'reverse' : 'forward', counts, errors);
   for (const [key, n] of Object.entries(required)) assert.equal(counts[key], n, key);
   assert.ok(counts['boulder_01/near'] > 0);
-  if (theme === 'dune') assert.ok(counts.palms > 20 && counts.obelisks > 0 && counts['boulder_01/mid'] > 0);
+  if (theme === 'dune') {
+    assert.ok(counts.palms > 20 && counts.obelisks >= 14 && counts['boulder_01/mid'] > 0);
+    // Every Solar Gate approach must have its ceremonial pair (left + right) of obelisks
+    for (const gt of [0.22, 0.49, 0.72, 0.87]) {
+      const approachT = gt === 0.87 ? 0.830 : gt - 0.024;
+      const frame = spline.getFrameAtDistance(forwardT(spline, approachT) * spline.totalLength);
+      let left = 0, right = 0;
+      for (const pos of obeliskCoords) {
+        const dx = pos.x - frame.pos.x, dz = pos.z - frame.pos.z;
+        const along = Math.abs(dx * frame.tangent.x + dz * frame.tangent.z);
+        const across = dx * frame.flatRight.x + dz * frame.flatRight.z;
+        if (along < 18 && Math.abs(across) > spline.halfWidth + 20 && Math.abs(across) < spline.halfWidth + 55) {
+          if (across < 0) left++; else right++;
+        }
+      }
+      assert.ok(left >= 1 && right >= 1,
+        `solar_gate ${gt} (${spline.config.isReverseVariant ? 'reverse' : 'forward'}) missing ceremonial obelisk pair (L=${left}, R=${right})`);
+    }
+  }
   if (theme === 'canyon') assert.ok(counts.cacti > 0 && counts['mountainside/mid'] > 0);
   if (theme === 'sakura') assert.equal(mounts.filter(m => m.name === 'island_tree_01' && m.tier === 'near').length, 2);
   if (theme !== 'dune') assert.ok(counts['shrub_04/detail'] > 0);
@@ -1378,6 +1412,30 @@ function auditTwilight(spline: TrackSpline, world: THREE.Group, mounts: Mount[],
       if (cedar) {
         checkRoad(p, size.x * 0.34);
         ground(p, 0.12, size.x * 0.31);
+        if (theme === 'mountain' || theme === 'akina') {
+          const toriiTs = theme === 'mountain'
+            ? [0.06, 0.34, 0.68, 0.90]
+            : [0.072, 0.155, 0.248, 0.352, 0.472, 0.682, 0.778, 0.875, 0.986];
+          const clearDist = theme === 'mountain' ? 64 : 52;
+          const clearLat = spline.halfWidth + (theme === 'mountain' ? 28 : 24);
+          // Project cedar onto nearest spline sample; verify torii symmetric sight-corridor is respected
+          let bestIdx = 0, bestD2 = Infinity;
+          for (let si = 0; si < spline.sampleCount; si++) {
+            const sp = spline.samples[si].pos;
+            const d2 = (p.x - sp.x) ** 2 + (p.z - sp.z) ** 2;
+            if (d2 < bestD2) { bestD2 = d2; bestIdx = si; }
+          }
+          const tNearest = forwardT(spline, bestIdx / spline.sampleCount);
+          const latDist = Math.sqrt(bestD2);
+          for (const tt of toriiTs) {
+            const delta = Math.abs(tt - tNearest);
+            const alongDist = Math.min(delta, 1 - delta) * spline.totalLength;
+            if (alongDist > 8 && alongDist < clearDist - 2) {
+              assert.ok(latDist >= clearLat - 0.5,
+                `${theme} (${spline.config.isReverseVariant ? 'reverse' : 'forward'}) cedar intrudes torii ${tt} corridor: along=${alongDist.toFixed(1)}m lat=${latDist.toFixed(1)}m < ${clearLat}m`);
+            }
+          }
+        }
       } else {
         checkRoad(p, Math.hypot(size.x, size.z) * 0.62);
         footprint(m, 0.012, -0.5);

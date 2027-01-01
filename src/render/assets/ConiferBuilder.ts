@@ -96,26 +96,35 @@ export function plantCedars(spline: TrackSpline, group: THREE.Group, resources: 
   const akinaTorii = [0.072, 0.155, 0.248, 0.352, 0.472, 0.682, 0.778, 0.875, 0.986];
   const toriiList = mountain ? mountainTorii : akina ? akinaTorii : null;
   const trackLen = spline.totalLength;
+  const clearDist = mountain ? 64 : 52;
+  const clearLat = spline.halfWidth + (mountain ? 28 : 24);
+  const clearLatSq = clearLat * clearLat;
+  // Precompute world-space torii sight-corridor guards (catches switchback trees from adjacent hairpins too)
+  const toriiGuards: { cx: number; cz: number; boundSq: number; pts: { x: number; z: number }[] }[] = [];
+  if (toriiList) {
+    const bound = clearDist + clearLat + 6;
+    const boundSq = bound * bound;
+    for (const tt of toriiList) {
+      const center = spline.getFrameAtDistance(forwardT(spline, tt) * trackLen).pos;
+      const pts: { x: number; z: number }[] = [];
+      for (let si = 0; si < spline.sampleCount; si++) {
+        const tf = forwardT(spline, si / spline.sampleCount);
+        const delta = Math.abs(tt - tf);
+        const along = Math.min(delta, 1 - delta) * trackLen;
+        if (along > 6 && along < clearDist) {
+          pts.push({ x: spline.samples[si].pos.x, z: spline.samples[si].pos.z });
+        }
+      }
+      toriiGuards.push({ cx: center.x, cz: center.z, boundSq, pts });
+    }
+  }
   const trees: THREE.Matrix4[] = [];
   for (let k = 0; k < count * 50 && trees.length < count; k++) {
     const t = island ? 0.23 + rand() * 0.29 : rand();
     const f = spline.samples[Math.floor(forwardT(spline, t) * spline.sampleCount) % spline.sampleCount];
     let d = (spline.halfWidth + 10 + rand() ** 1.85 * 163) * (rand() < 0.5 ? -1 : 1);
     if (mountain || akina) {
-      // 1. Torii approach sight-windows: keep 6..64m ahead of each torii free of near-road blocking crowns
-      if (toriiList) {
-        const clearAhead = mountain ? 64 : 52;
-        const clearLat = spline.halfWidth + (mountain ? 28 : 24);
-        let inToriiWindow = false;
-        for (const tt of toriiList) {
-          const ahead = ((tt - t + 1) % 1) * trackLen;
-          if (ahead > 6 && ahead < clearAhead) { inToriiWindow = true; break; }
-        }
-        if (inToriiWindow && Math.abs(d) < clearLat) {
-          d = Math.sign(d) * (clearLat + 4 + rand() * 88);
-        }
-      }
-      // 2. Mountain pass: dense pine corridor at 0.30..0.38 vs open valley window on outer bend at 0.70..0.80
+      // 1. Mountain pass: dense pine corridor at 0.30..0.38 vs open valley window on outer bend at 0.70..0.80
       if (mountain) {
         if (t >= 0.30 && t <= 0.38 && Math.abs(d) > spline.halfWidth + 72) {
           d = Math.sign(d) * (spline.halfWidth + 11 + rand() * 54);
@@ -126,7 +135,7 @@ export function plantCedars(spline: TrackSpline, group: THREE.Group, resources: 
           }
         }
       }
-      // 3. Super Akina: open Lake Haruna cross-lake vista window + backlit hairpin outer skyline clearance
+      // 2. Super Akina: open Lake Haruna cross-lake vista window + backlit hairpin outer skyline clearance
       if (akina) {
         if (t >= 0.42 && t <= 0.48) {
           const outerSign = f.curvature >= 0 ? -1 : 1;
@@ -143,8 +152,31 @@ export function plantCedars(spline: TrackSpline, group: THREE.Group, resources: 
           d = -d;
         }
       }
+      // 3. Final pass — symmetric Torii sight-windows (both directions, never overridden by forest density rules)
+      if (toriiList) {
+        let inToriiWindow = false;
+        for (const tt of toriiList) {
+          const delta = Math.abs(tt - t);
+          const dist = Math.min(delta, 1 - delta) * trackLen;
+          if (dist > 6 && dist < clearDist) { inToriiWindow = true; break; }
+        }
+        if (inToriiWindow && Math.abs(d) < clearLat) {
+          d = (d >= 0 ? 1 : -1) * (clearLat + 4 + rand() * 88);
+        }
+      }
     }
     const x = f.pos.x + f.flatRight.x * d, z = f.pos.z + f.flatRight.z * d;
+    if (toriiGuards.length > 0) {
+      let intrudes = false;
+      for (const g of toriiGuards) {
+        if ((x - g.cx) ** 2 + (z - g.cz) ** 2 > g.boundSq) continue;
+        for (const pt of g.pts) {
+          if ((x - pt.x) ** 2 + (z - pt.z) ** 2 < clearLatSq) { intrudes = true; break; }
+        }
+        if (intrudes) break;
+      }
+      if (intrudes) continue;
+    }
     const h = 16 + rand() * 17, w = h * (0.77 + rand() * 0.3);
     const ground = land.sample(x, z);
     if (!ground || ground.slope > (arctic ? 0.36 : 1.18) || !land.clear(x, z, w * 0.34)) continue;

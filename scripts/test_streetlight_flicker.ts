@@ -251,6 +251,8 @@ try {
       let minOpen = Infinity;
       let maxOpen = -Infinity;
       let maxStepDelta = 0;
+      let minPortalCombined = Infinity;
+      let portalSamples = 0;
       for (let i = 0; i < n; i++) {
         const inTunnelRow = spline.config.tunnelZones.some(z => (i + 1) / n >= z.tStart && (i - 1) / n <= z.tEnd);
         if (inTunnelRow) {
@@ -258,9 +260,17 @@ try {
           continue;
         }
         const tunP = layout.tunnel ? layout.tunnel[i * 4 + 1] : 0;
+        const outdoorEffective = env[i] * (1 - tunP);
+        assert.ok(Number.isFinite(outdoorEffective) && outdoorEffective >= -1e-6 && outdoorEffective <= 1.01,
+          `${cfg.id} (${direction}) invalid outdoorEffective at row ${i}: ${outdoorEffective}`);
         if (tunP <= 0.001) {
           minOpen = Math.min(minOpen, env[i]);
           maxOpen = Math.max(maxOpen, env[i]);
+        } else {
+          // Portal transition zone: verify outdoor rural fill + tunnel ceiling LED handoff leaves no dark dip
+          portalSamples++;
+          const combinedIllum = outdoorEffective + tunP;
+          minPortalCombined = Math.min(minPortalCombined, combinedIllum);
         }
         const nextIdx = (i + 1) % n;
         const nextInTunnel = spline.config.tunnelZones.some(z => (nextIdx + 1) / n >= z.tStart && (nextIdx - 1) / n <= z.tEnd);
@@ -272,6 +282,10 @@ try {
       assert.ok(minOpen >= 0.45 && maxOpen <= 1.01, `${cfg.id} (${direction}) ruralLampEnv bounds [${minOpen.toFixed(4)}, ${maxOpen.toFixed(4)}]`);
       assert.ok(ratio >= 1.9 && ratio <= 2.2, `${cfg.id} (${direction}) ruralLampEnv peak/valley ratio ${ratio.toFixed(3)} out of [1.9, 2.2]`);
       assert.ok(maxStepDelta <= 0.08, `${cfg.id} (${direction}) ruralLampEnv max adjacent delta ${maxStepDelta.toFixed(4)} > 0.08`);
+      if (portalSamples > 0) {
+        assert.ok(minPortalCombined >= 0.45,
+          `${cfg.id} (${direction}) tunnel portal combined handoff dipped to ${minPortalCombined.toFixed(4)} < 0.45`);
+      }
     }
   }
 

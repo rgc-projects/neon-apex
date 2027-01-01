@@ -7,6 +7,10 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ## [Unreleased — v2.5.8 Staging] — 2027-01-01
 
+- **v3.6.2 GPT 联合终审 P1 外景接地与洞口衔接收尾（`solar-dune`、`akina-touge`、`super-akina`、`apex-island` · Gemini × GPT `gpt-6.3-astra` 联合审计封版 · `src/track/SceneryBuilder.ts`, `src/render/assets/ConiferBuilder.ts`, `src/render/lighting/StreetLightLayout.ts`, `scripts/test_world_surfaces.ts`, `scripts/test_streetlight_flicker.ts`）**：
+  - **P1-01 & P1-03 未来沙海（`solar-dune`）方尖碑九点接地 + 补齐第 4 座太阳门迎宾双碑**：为 `obelisk_pedestal` 接入带旋转角的 9 点底面地形采样并保持顶面与悬浮柱高度不变、向下延展石基座（消除正反向 14 处底角在沙丘坡面高达 `1.137 m` 的浮空，0 新增 DrawCall）；将第 4 座太阳门（`t=0.87`）迎宾双碑前移至 `0.830` 避开第 2 处镜面绿洲水池，并为方尖碑拆分独立确定性 RNG（`0x501a4d0e`）确保 50 棵棕榈布局零漂移（方尖碑 `12 → 14` 座，4 座太阳门全部双侧迎宾）；
+  - **P1-02 双山道（`akina-touge`、`super-akina`）鸟居双向终态视廊净空**：将鸟居净空约束移至密林重分配与榛名湖视窗之后，改用正反向对称环形距离并新增世界空间鸟居视廊空间守卫（同时拦截相邻发卡弯外抛树木侵入），彻底消除正反向 `16` 棵杉树误入鸟居视廊的问题；
+  - **隧道口单重互补衔接修复与回归测试加固**：移除 `StreetLightLayout.ts` 洞口提前双衰减（统一交由 `RoadSurfaceMaterial.ts` 的 `1 - tunnelP` 与 CIE 88 隧道渐亮互补衔接，消除 `apex-island` 洞口前 `0.2745` 短暂暗带）；在 `test_world_surfaces.ts` 与 `test_streetlight_flicker.ts` 新增方尖碑 `252` 探针九点接地、4 门成对迎宾、双山道鸟居最终坐标投影与隧道过渡区联合亮度回归断言。
 - **v3.6.1 全图稀疏公路统一 IES Type III 4 站连续路灯照明升级（`akina-touge`、`super-akina`、`apex-island`、`aurora-fjord` · Gemini × GPT `gpt-6.3-astra` 联合设计 · `src/render/lighting/StreetLightLayout.ts`, `src/render/road/RoadSurfaceMaterial.ts`, `scripts/test_streetlight_flicker.ts`）**：
   - **统一全部夜间/黄昏开灯赛道至 4 站连续光场体系（彻底告别旧版“窄圆斑 + 30 m 死黑断层”）**：在 [StreetLightLayout.ts](file:///e:/AI/google/neon-apex/src/render/lighting/StreetLightLayout.ts) 新增严格 4 图白名单 `isRuralLampTrack`（`akina-touge`、`super-akina`、`apex-island`、`aurora-fjord`）与独立顶点属性 `ruralLampEnv`（不破坏城市 `lampOverlap` 与 `world_surfaces` 契约），按实际灯站间距归一化烘焙 4 站高斯光场（`exp(-5.7 u²)`，灯下 `100%` → 杆间柔和余光 `47.8%` / `2.09:1` 节奏，同步解决 `super-akina` 158.6 m 跨起终点黑洞并支持隧道口平滑归零）；
   - **IES Type III 全路幅漫反射 × 局部灯头 GGX 镜面解耦（`_rural_v1` 独立着色器缓存键）**：横向 `σ = 9.0 m` 自然覆盖 25–29 m 全双向路幅（山道中线覆盖 `96.9%`、海岛 `87.2%`、峡湾全宽通透，增益山道/峡湾 `0.45`、海岛 `0.80`），同时保留原有灯头局部 GGX 镜面高光与 `PhotometrySpec` 柔肩上限，不洗灰、不波及白车与其他 10 张冻结赛道（0 新增 DrawCall / 实时光源 / 片元循环）；

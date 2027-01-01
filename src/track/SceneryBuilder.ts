@@ -2045,11 +2045,13 @@ export function* buildSolarDuneWorld(spline: TrackSpline, group: THREE.Group, di
   disposables.push(distPyrGeo, distCapGeo);
 
   // 5. Hovering Futuristic Energy Obelisks grouped around Solar Gates & Oasis approaches (InstancedMesh!)
+  // Isolated deterministic RNG so obelisk adjustments never perturb oasis palm / boulder placement.
+  const obeliskRand = createSeededRandom(0x501a4d0e);
   const obeliskPlacements: { x: number; y: number; z: number; h: number; rotY: number }[] = [];
   const tryObelisk = (tNorm: number, side: number, extraDist: number, hMin: number, hSpan: number) => {
     const s = spline.getFrameAtDistance(forwardT(spline, ((tNorm % 1) + 1) % 1) * spline.totalLength);
     if (Math.hypot(s.pos.x, s.pos.z + 316) < 155) return;
-    const dist = hw + 26 + extraDist + rand() * 12;
+    const dist = hw + 26 + extraDist + obeliskRand() * 12;
     const ox = s.pos.x + s.flatRight.x * side * dist;
     const oz = s.pos.z + s.flatRight.z * side * dist;
     if (!land.clear(ox, oz, 6) || land.sample(ox, oz)!.slope > 0.26) return;
@@ -2058,13 +2060,15 @@ export function* buildSolarDuneWorld(spline: TrackSpline, group: THREE.Group, di
       x: ox,
       y: land.height(ox, oz),
       z: oz,
-      h: hMin + rand() * hSpan,
-      rotY: rand() * Math.PI,
+      h: hMin + obeliskRand() * hSpan,
+      rotY: obeliskRand() * Math.PI,
     });
   };
-  // Paired ceremonial sentinel obelisks flanking the approaches to the 4 Solar Gates & Oasis
+  // Paired ceremonial sentinel obelisks flanking the approaches to all 4 Solar Gates
+  // (Gate 4 shifts to 0.830 to clear the 2nd oasis mirror pool cleanly in both directions)
   for (const gt of [0.22, 0.49, 0.72, 0.87]) {
-    for (const side of [-1, 1]) tryObelisk(gt - 0.024, side, 2, 26, 10);
+    const approachT = gt === 0.87 ? 0.830 : gt - 0.024;
+    for (const side of [-1, 1]) tryObelisk(approachT, side, 2, 26, 10);
   }
   // Rhythmic oasis & dune vista obelisks leaving wide open desert views around the distant pyramids
   for (const [tNorm, side] of [
@@ -2086,9 +2090,23 @@ export function* buildSolarDuneWorld(spline: TrackSpline, group: THREE.Group, di
     const dummy = new THREE.Object3D();
 
     obeliskPlacements.forEach((o, idx) => {
-      dummy.position.set(o.x, o.y + 2.75, o.z);
+      // 9-point rotated footprint grounding: keep pedestal top & floating column fixed,
+      // extend stone foundation down below lowest dune corner so no corner ever floats on slopes.
+      const cosR = Math.cos(o.rotY), sinR = Math.sin(o.rotY);
+      let minFootprintY = o.y;
+      for (const lx of [-3.25, 0, 3.25]) {
+        for (const lz of [-3.25, 0, 3.25]) {
+          const wx = o.x + lx * cosR + lz * sinR;
+          const wz = o.z - lx * sinR + lz * cosR;
+          minFootprintY = Math.min(minFootprintY, land.height(wx, wz));
+        }
+      }
+      const pedTop = o.y + 5.5;
+      const pedBottom = minFootprintY - 0.05;
+      const pedHeight = pedTop - pedBottom;
+      dummy.position.set(o.x, (pedTop + pedBottom) * 0.5, o.z);
       dummy.rotation.set(0, o.rotY, 0);
-      dummy.scale.set(1, 1, 1);
+      dummy.scale.set(1, pedHeight / 5.5, 1);
       dummy.updateMatrix();
       pedInst.setMatrixAt(idx, dummy.matrix);
 

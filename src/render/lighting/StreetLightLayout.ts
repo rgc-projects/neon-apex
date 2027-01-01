@@ -237,20 +237,21 @@ export function buildStreetLightLayout(spline: TrackSpline, entryMobile = false)
                   (afterVis ? ruralGauss(2 - tSpan) : 0)) /
                 ruralNorm;
             } else {
+              // Keep outdoor rural lamp envelope continuous right up to the tunnel portal;
+              // RoadSurfaceMaterial multiplies by tunnelFade = (1 - tunnelP) for a single
+              // complementary crossfade with the CIE 88 tunnel LED ramp (no premature double-fade dip).
               const aVis = !crossesTunnelPortal(a.s, sRow, zones, totalLength);
               const bVis = !crossesTunnelPortal(sRow, b.s, zones, totalLength);
               if (aVis && portalAfterA < totalLength) {
                 const dA = forwardArc(a.s, sRow);
                 const u = Math.sqrt(0.75 / 5.7) * dA / Math.max(1, portalAfterA);
-                const fade = THREE.MathUtils.smoothstep(portalAfterA - dA, Math.max(3, step), 15);
                 const prevVis = !crossesTunnelPortal(prevSt.s, sRow, zones, totalLength);
-                rEnv = ((ruralGauss(u) + (prevVis ? ruralGauss(1 + u) : 0)) / ruralNorm) * fade;
+                rEnv = (ruralGauss(u) + (prevVis ? ruralGauss(1 + u) : 0)) / ruralNorm;
               } else if (bVis && portalBeforeB < totalLength) {
                 const dB = forwardArc(sRow, b.s);
                 const u = Math.sqrt(0.75 / 5.7) * dB / Math.max(1, portalBeforeB);
-                const fade = THREE.MathUtils.smoothstep(portalBeforeB - dB, Math.max(3, step), 15);
                 const nextVis = !crossesTunnelPortal(sRow, next2St.s, zones, totalLength);
-                rEnv = ((ruralGauss(u) + (nextVis ? ruralGauss(1 + u) : 0)) / ruralNorm) * fade;
+                rEnv = (ruralGauss(u) + (nextVis ? ruralGauss(1 + u) : 0)) / ruralNorm;
               }
             }
           }
