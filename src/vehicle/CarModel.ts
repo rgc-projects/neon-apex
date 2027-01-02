@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { TrackTheme } from '../types';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { getCarSignature } from '../config/carSignatures';
 import { CosmeticPack } from '../progression/CosmeticManager';
@@ -220,8 +221,8 @@ export class CarModel {
     this.paint.setFinish(finish, this.secondaryPaintMat, true);
   }
 
-  public setDaylightPaint(enabled: boolean): void {
-    this.paint.setDaylight(enabled);
+  public setTrackPaintProfile(theme: TrackTheme | null): void {
+    this.paint.setTrackPaintProfile(theme);
   }
 
   public setRimColor(rgb: number | null): void {

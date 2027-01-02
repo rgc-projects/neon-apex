@@ -1303,7 +1303,7 @@ export class GameEngine {
             const pack = cosmeticManager.getPackById(loadout.packId);
             const nextModel = new CarModel(nextSpec, undefined, undefined, true);
             nextModel.applyVisualLoadout(loadout, pack);
-            nextModel.setDaylightPaint(isDaytimeTrack(this.spline.config.theme));
+            nextModel.setTrackPaintProfile(this.spline.config.theme);
             nextModel.setLowQualityMode(settingsManager.settings.graphics.qualityPreset === 'low');
             nextModel.setAnalyticalHeadlightsActive(!getHardwareCapabilities().entryMobile);
             nextModel.setHeadlightBeamFactor(
@@ -2020,16 +2020,17 @@ export class GameEngine {
   }
 
   private syncVehicleDaylightPaint(): void {
-    const daylight = this.spline ? isDaytimeTrack(this.spline.config.theme) : false;
-    for (const racer of this.racers) racer.model.setDaylightPaint(daylight);
-    const showcaseDaylight = Boolean(
+    const theme = this.spline ? this.spline.config.theme : null;
+    for (const racer of this.racers) racer.model.setTrackPaintProfile(theme);
+    const showcaseTheme =
       import.meta.env.DEV &&
-      daylight &&
+      theme &&
       this.showroomStage.getMode() === 'track' &&
       this.showroomStage.labRaceRenderParity
-    );
-    for (const model of this.showcaseCars.values()) model.setDaylightPaint(showcaseDaylight);
-    this.showcaseCar?.setDaylightPaint(showcaseDaylight);
+        ? theme
+        : null;
+    for (const model of this.showcaseCars.values()) model.setTrackPaintProfile(showcaseTheme);
+    this.showcaseCar?.setTrackPaintProfile(showcaseTheme);
   }
 
   private rebuildShowcaseCar(): void {
@@ -2660,7 +2661,7 @@ export class GameEngine {
       const profile = AI_PROFILES[i % AI_PROFILES.length];
       const spec = CAR_SPECS[i % CAR_SPECS.length];
       const model = new CarModel(spec, i === 5 ? undefined : profile.overridePrimary, profile.overrideNeon, false);
-      model.setDaylightPaint(isDaytimeTrack(spline.config.theme));
+      model.setTrackPaintProfile(spline.config.theme);
       model.setLowQualityMode(graphics.qualityPreset === 'low');
       this.scene.add(model.root);
       const racer = new RacerPhysics({ id: 'bench-' + i, name: profile.name, spec, model,

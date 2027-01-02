@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { ShowroomStage } from '../src/vfx/ShowroomStage';
-import { ChassisPaint, DAYLIGHT_PAINT_IBL } from '../src/vehicle/ChassisPaint';
+import { ChassisPaint, DAYLIGHT_PAINT_IBL, TRACK_PAINT_IBL } from '../src/vehicle/ChassisPaint';
 import type { PaintFinish } from '../src/progression/VehicleVisualLoadout';
+import type { TrackTheme } from '../src/types';
 
 // No GPU required: use real scene objects, and supply the PMREM targets directly.
 const track = new THREE.Group(), scenery = new THREE.Group();
@@ -119,12 +120,16 @@ for (const desktop of [true, false]) {
 
   const vMain = mainMat.version, vTrim = trimMat.version;
   const kMain = mainMat.customProgramCacheKey(), kTrim = trimMat.customProgramCacheKey();
-  for (const daylight of [false, true, false, true, false]) {
-    paintA.setDaylight(daylight);
+  const themes: (TrackTheme | null)[] = [null, 'manx', 'canyon', 'sakura', 'nujiang', 'dune', 'city', 'akina', 'bridge', 'island', null];
+  for (const theme of themes) {
+    paintA.setTrackPaintProfile(theme);
+    const trackGain = theme ? TRACK_PAINT_IBL[theme] : undefined;
     for (const finish of allFinishes) {
       paintA.setFinish(finish, mainMat, false);
       paintA.setFinish(finish, trimMat, true);
-      const expected = daylight ? DAYLIGHT_PAINT_IBL[finish] : [1, 1];
+      const expected = trackGain
+        ? [DAYLIGHT_PAINT_IBL[finish][0] * trackGain[0], DAYLIGHT_PAINT_IBL[finish][1] * trackGain[1]]
+        : [1, 1];
       assert.deepEqual(paintA.getDaylightIBL(), expected);
       assert.deepEqual([uMain.value.x, uMain.value.y], expected);
       assert.deepEqual(paintB.getDaylightIBL(), [1, 1]);

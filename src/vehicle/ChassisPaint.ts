@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { TrackTheme } from '../types';
 import type { LiveryPatternId, PaintFinish } from '../progression/VehicleVisualLoadout';
 import {
   buildVehicleLightingFragmentChunk,
@@ -24,9 +25,11 @@ const finishes: Record<PaintFinish, readonly [number, number, number, number, nu
   'brushed-titanium': [5, .95, .32, 1.65, .32, .24],
 };
 
+export type PaintIblGain = readonly [number, number];
+
 // Daylight two-channel IBL reflection gains: [base specular radiance, clearcoat sky reflection].
-// Active only on the 5 daytime tracks; night, dusk, and showroom strictly use (1, 1).
-export const DAYLIGHT_PAINT_IBL: Record<PaintFinish, readonly [number, number]> = {
+// Calibrated at Sakura reference; combined with TRACK_PAINT_IBL for cross-biome consistency.
+export const DAYLIGHT_PAINT_IBL: Record<PaintFinish, PaintIblGain> = {
   stock: [0.84, 0.55],
   metallic: [0.82, 0.60],
   satin: [0.94, 0.82],
@@ -36,6 +39,16 @@ export const DAYLIGHT_PAINT_IBL: Record<PaintFinish, readonly [number, number]> 
   'forged-carbon': [0.94, 0.75],
   'candy-flake': [0.86, 0.60],
   'brushed-titanium': [0.93, 0.85],
+};
+
+// Solid-angle-weighted spherical HDRI luminance normalization across the 5 daylight tracks
+// (referenced to Sakura = [1, 1]; night, dusk, and showroom strictly stay [1, 1]).
+export const TRACK_PAINT_IBL: Partial<Record<TrackTheme, PaintIblGain>> = {
+  manx: [0.635111, 0.418272],
+  canyon: [1.029710, 0.834736],
+  sakura: [1.000000, 1.000000],
+  nujiang: [1.402509, 1.402509],
+  dune: [2.202405, 1.892079],
 };
 
 const declarations = /* glsl */ `
@@ -227,21 +240,22 @@ function filterSpecular(fragment: string): string {
 
 export class ChassisPaint {
   private activeFinish: PaintFinish = 'stock';
-  private daylight = false;
+  private trackGain?: PaintIblGain;
   private readonly paintIBL = { value: new THREE.Vector2(1, 1) };
 
   private refreshPaintIBL(): void {
     const u = this.paintIBL.value;
-    if (!this.daylight) {
+    const t = this.trackGain;
+    if (!t) {
       u.set(1, 1);
       return;
     }
-    const gain = DAYLIGHT_PAINT_IBL[this.activeFinish] ?? DAYLIGHT_PAINT_IBL.stock;
-    u.set(gain[0], gain[1]);
+    const f = DAYLIGHT_PAINT_IBL[this.activeFinish] ?? DAYLIGHT_PAINT_IBL.stock;
+    u.set(f[0] * t[0], f[1] * t[1]);
   }
 
-  setDaylight(enabled: boolean): void {
-    this.daylight = enabled;
+  setTrackPaintProfile(theme: TrackTheme | null): void {
+    this.trackGain = theme ? TRACK_PAINT_IBL[theme] : undefined;
     this.refreshPaintIBL();
   }
 
