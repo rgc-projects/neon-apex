@@ -7,9 +7,7 @@ import { buildSuperAkinaWorld, buildRealisticMountainPass, buildGrandIslandWorld
 import { kasagi } from './TwilightLandmarks';
 export { buildSuperAkinaWorld, buildRealisticMountainPass, buildGrandIslandWorld, buildRealisticSuspensionBridge };
 import { buildDaytimeTerrain, lake, oasis, pools, scatter, WorldResources } from './DaytimeTerrain';
-import { mountCedarForest } from '../render/assets/ConiferBuilder';
 import {
-  generateCedarClusters,
   GroveAnchor,
   OccupancyHash,
   sampleContourTangent,
@@ -2424,97 +2422,58 @@ export function* buildSakuraCloudlineWorld(spline: TrackSpline, group: THREE.Gro
   const occupancy = new OccupancyHash(22);
   const groveAnchors: GroveAnchor[] = [];
 
-  // 8a. Mobile-first Hakone × Yoshino Cedar (Sugi) Forest (158 tris/tree, 0 heavy cliff chunks, 0 hilltop Mohawk strips)
-  // Balanced across all 5 route bands so roadside valleys & mid-slopes wrap continuously up to natural grassy hilltops.
-  const cedarBudget = fullTerrain ? 2100 : 880;
-  const nearCedarTarget = Math.round(cedarBudget * 0.36);
-  const slopeCedarTarget = cedarBudget - nearCedarTarget;
-  const cedarBands: readonly [number, number][] = [
-    [0.00, 0.20],
-    [0.20, 0.40],
-    [0.40, 0.60],
-    [0.60, 0.80],
-    [0.80, 1.00],
-  ];
+  // 8a. 100% Photo-Scanned Realistic Yoshino Sakura & Spring Broadleaf Forest (island_tree_01, 0 blobs, 0 dark spikes!)
+  // Contour-aligned root grounding lets real scanned broadleaf trees drape directly across the steep 20..115m
+  // roadside hillsides (slope <= 1.08), growing organically from the road shoulder up the lower/mid flanks
+  // and tapering cleanly below smooth sunlit grassy hilltops—eliminating the "bald mid-slope + rim ring" look
+  // while keeping mobile tree counts less than HALF of Isle of Man (with full per-instance LOD frustum culling).
+  const deepSakuraNear: THREE.Matrix4[] = [];
+  const paleSakuraNear: THREE.Matrix4[] = [];
+  const greenLeafNear: THREE.Matrix4[] = [];
+  const greenLeafMid: THREE.Matrix4[] = [];
+  const sakuraMid: THREE.Matrix4[] = [];
 
-  const nearCedars = generateCedarClusters(spline, land, sightlines, occupancy, rand, {
-    targetCount: nearCedarTarget,
-    nearDist: 26,
-    farDist: 96,
-    minHeight: 16,
-    maxHeight: 26,
-    treeLineStart: 152,
-    treeLineEnd: 202,
-    maxSlope: 1.08,
-    clusterMin: 7,
-    clusterMax: 15,
-    majorRadius: 38,
-    minorRadius: 18,
-    gladeThreshold: 0.16,
-    tBands: cedarBands,
-  }, groveAnchors);
-
-  const slopeCedars = generateCedarClusters(spline, land, sightlines, occupancy, rand, {
-    targetCount: slopeCedarTarget,
-    nearDist: 70,
-    farDist: 245,
-    minHeight: 18,
-    maxHeight: 31,
-    treeLineStart: 156,
-    treeLineEnd: 206,
-    maxSlope: 1.18,
-    clusterMin: 12,
-    clusterMax: 24,
-    majorRadius: 56,
-    minorRadius: 28,
-    gladeThreshold: 0.15,
-    tBands: cedarBands,
-  }, groveAnchors);
-
-  mountCedarForest(
-    nearCedars,
-    slopeCedars,
-    group,
-    disposables,
-    land.aerial,
-    sceneryLod,
-    kits,
-    rand,
-    { tintScale: [0.88, 1.04, 0.90], cellSize: 220 }
-  );
-  yield;
-
-  // 8b. Cohesive Yoshino Sakura parent-child flower families (75% dominant pink per grove, framed against dark cedars)
-  const deepSakura: THREE.Matrix4[] = [];
-  const paleSakura: THREE.Matrix4[] = [];
-  const sakuraTarget = fullTerrain ? 410 : 280;
+  const nearTarget = fullTerrain ? 680 : 360;
+  const midTarget = fullTerrain ? 280 : 120;
   const sakuraSpots: { x: number; z: number }[] = [];
-  const sakuraBands: readonly [number, number][] = [
-    [0.00, 0.14], // Start cherry avenue & first curve
-    [0.14, 0.38], // Lower & mid switchback slopes
-    [0.38, 0.50], // Alpine climb
-    [0.54, 0.74], // West descent
-    [0.74, 0.98], // Lakeside & return valley
+  const routeBands: readonly [number, number][] = [
+    [0.00, 0.20], // Start cherry avenue & first banked climb
+    [0.20, 0.40], // Lower & mid switchbacks
+    [0.40, 0.60], // Summit pass & pagoda overlook
+    [0.60, 0.80], // West descent
+    [0.80, 1.00], // Lakeside & return valley
   ];
 
-  for (let attempt = 0; attempt < 460 && deepSakura.length + paleSakura.length < sakuraTarget; attempt++) {
-    const [ba, bb] = sakuraBands[attempt % sakuraBands.length];
+  // Pass 1 (71%): Dense roadside-to-midslope woodland hugging 14..108m right outside the guardrail
+  for (let attempt = 0; attempt < 960 && deepSakuraNear.length + paleSakuraNear.length + greenLeafNear.length < nearTarget; attempt++) {
+    const [ba, bb] = routeBands[attempt % routeBands.length];
     const tNorm = forwardT(spline, ba + rand() * (bb - ba));
     const f = spline.samples[Math.floor(tNorm * spline.sampleCount) % spline.sampleCount];
     const side = rand() < 0.5 ? -1 : 1;
-    const dist = spline.halfWidth + lerp(16, 138, rand() ** 1.18);
+    // Skew strongly toward visible roadside & steep lower-mid hillside faces (14..108m)
+    const dist = spline.halfWidth + lerp(14, 108, rand() ** 1.15);
     const ax = f.pos.x + f.flatRight.x * side * dist;
     const az = f.pos.z + f.flatRight.z * side * dist;
     const ag = land.sample(ax, az);
-    if (!ag || ag.slope > 0.52 || ag.y > 195) continue;
-    if (!land.clear(ax, az, 10) || !sightlines.allows(ax, az, 10)) continue;
+    if (!ag || ag.slope > 1.08 || ag.y > 186) continue;
+    if (!land.clear(ax, az, 9) || !sightlines.allows(ax, az, 9)) continue;
 
     const nearPagoda = Math.hypot(ax - 60, az + 1205) < 340;
     const nearLake = Math.hypot(ax - lake.x, az - lake.z) < lake.radius + 190;
-    const groveDominantDeep = nearPagoda ? true : nearLake ? false : rand() < 0.52;
+    const fartherFromRoad = dist > spline.halfWidth + 44;
+    const roll = rand();
+    // Cohesive mixed Yoshino woodland: roadside favors iconic pink sakura framed by lush spring green behind
+    const groveKind: 'deep' | 'pale' | 'green' =
+      fartherFromRoad && roll < 0.56 ? 'green'
+      : roll < 0.28 ? 'green'
+      : nearPagoda ? 'deep'
+      : nearLake ? 'pale'
+      : rand() < 0.50 ? 'deep' : 'pale';
+
     const [tx, tz] = sampleContourTangent(land, ax, az);
     const nx = -tz, nz = tx;
-    const want = Math.min(sakuraTarget - (deepSakura.length + paleSakura.length), 4 + Math.floor(rand() * 6));
+    const rem = nearTarget - (deepSakuraNear.length + paleSakuraNear.length + greenLeafNear.length);
+    const want = Math.min(rem, 5 + Math.floor(rand() * 7));
     let placed = 0;
 
     for (let k = 0; k < want * 4 && placed < want; k++) {
@@ -2522,32 +2481,79 @@ export function* buildSakuraCloudlineWorld(spline: TrackSpline, group: THREE.Gro
       const a = rand() * Math.PI * 2;
       const r = isMother ? 0 : Math.sqrt(rand());
       const u = Math.cos(a) * r * 30;
-      const v = Math.sin(a) * r * 14;
+      const v = Math.sin(a) * r * 16;
       const x = ax + tx * u + nx * v;
       const z = az + tz * u + nz * v;
-      const size = isMother ? lerp(17.5, 21.5, rand()) : lerp(12.5, 18.5, rand());
-      if (!occupancy.accepts(x, z, 5.2)) continue;
-      if (sakuraSpots.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < 8.5 ** 2)) continue;
-      const mat = tryGroundBroadleaf(land, sightlines, x, z, size, rand() * Math.PI * 2, 0.54);
+      const size = isMother ? lerp(17.5, 22.5, rand()) : lerp(12.5, 19.0, rand());
+      if (!occupancy.accepts(x, z, 4.6)) continue;
+      if (sakuraSpots.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < 7.6 ** 2)) continue;
+      const mat = tryGroundBroadleaf(land, sightlines, x, z, size, rand() * Math.PI * 2, 1.08, true);
       if (!mat) continue;
 
-      occupancy.add(x, z, 4.6);
+      occupancy.add(x, z, 4.2);
       sakuraSpots.push({ x, z });
-      const isDeep = rand() < 0.75 ? groveDominantDeep : !groveDominantDeep;
-      (isDeep ? deepSakura : paleSakura).push(mat);
+      if (groveKind === 'green') {
+        (rand() < 0.82 ? greenLeafNear : paleSakuraNear).push(mat);
+      } else {
+        const isDeep = rand() < 0.74 ? groveKind === 'deep' : groveKind !== 'deep';
+        (isDeep ? deepSakuraNear : paleSakuraNear).push(mat);
+      }
       placed++;
     }
     if (placed >= 2) {
-      groveAnchors.push({ x: ax, y: ag.y, z: az, radius: 32, kind: 'sakura' });
+      groveAnchors.push({ x: ax, y: ag.y, z: az, radius: 34, kind: groveKind === 'green' ? 'cedar' : 'sakura' });
     }
   }
+
+  // Pass 2 (29%): Mid-distance hillside woodland growing directly uphill from existing Pass 1 groves
+  // (never spawning an isolated tree ring on top of a bald hill!).
+  for (let attempt = 0; attempt < 540 && greenLeafMid.length + sakuraMid.length < midTarget && sakuraSpots.length > 0; attempt++) {
+    const base = sakuraSpots[Math.floor(rand() * sakuraSpots.length)];
+    // Step uphill/outward from a verified lower-slope grove
+    const [tx, tz] = sampleContourTangent(land, base.x, base.z, 12);
+    const gx = (land.sample(base.x + 10, base.z)?.y ?? 0) - (land.sample(base.x - 10, base.z)?.y ?? 0);
+    const gz = (land.sample(base.x, base.z + 10)?.y ?? 0) - (land.sample(base.x, base.z - 10)?.y ?? 0);
+    const glen = Math.hypot(gx, gz);
+    const ux = glen > 1e-3 ? gx / glen : -tz;
+    const uz = glen > 1e-3 ? gz / glen : tx;
+    const stepUp = lerp(24, 68, rand());
+    const stepAlong = (rand() - 0.5) * 44;
+    const ax = base.x + ux * stepUp + tx * stepAlong;
+    const az = base.z + uz * stepUp + tz * stepAlong;
+    const ag = land.sample(ax, az);
+    if (!ag || ag.slope > 1.08 || ag.y > 176) continue;
+    if (!land.clear(ax, az, 10) || !sightlines.allows(ax, az, 10)) continue;
+
+    const want = Math.min(midTarget - (greenLeafMid.length + sakuraMid.length), 4 + Math.floor(rand() * 5));
+    const isBlossomGrove = rand() < 0.34;
+    let placed = 0;
+    for (let k = 0; k < want * 4 && placed < want; k++) {
+      const a = rand() * Math.PI * 2;
+      const r = placed === 0 ? 0 : Math.sqrt(rand());
+      const x = ax + Math.cos(a) * r * 28;
+      const z = az + Math.sin(a) * r * 22;
+      const size = lerp(16.0, 23.0, rand());
+      if (!occupancy.accepts(x, z, 5.2)) continue;
+      const mat = tryGroundBroadleaf(land, sightlines, x, z, size, rand() * Math.PI * 2, 1.08, true);
+      if (!mat) continue;
+      occupancy.add(x, z, 4.6);
+      (isBlossomGrove && rand() < 0.78 ? sakuraMid : greenLeafMid).push(mat);
+      placed++;
+    }
+    if (placed >= 2) {
+      groveAnchors.push({ x: ax, y: ag.y, z: az, radius: 36, kind: isBlossomGrove ? 'sakura' : 'cedar' });
+    }
+  }
+
   // Fallback fill if any strict contour pocket ran slightly short
-  if (deepSakura.length + paleSakura.length < 360) {
-    const extra = scatter(spline, land, rand, 'tree', 410 - (deepSakura.length + paleSakura.length), 15, 21, 15, 86);
+  if (deepSakuraNear.length + paleSakuraNear.length + greenLeafNear.length < nearTarget - 60) {
+    const extra = scatter(spline, land, rand, 'tree', nearTarget - (deepSakuraNear.length + paleSakuraNear.length + greenLeafNear.length), 15, 21, 15, 86);
     for (let i = 0; i < extra.length; i++) {
       const ex = extra[i].elements[12], ez = extra[i].elements[14];
       if (!sightlines.allows(ex, ez, 9)) continue;
-      (i % 2 === 0 ? deepSakura : paleSakura).push(extra[i]);
+      if (i % 3 === 0) deepSakuraNear.push(extra[i]);
+      else if (i % 3 === 1) paleSakuraNear.push(extra[i]);
+      else greenLeafNear.push(extra[i]);
     }
   }
 
@@ -2571,9 +2577,9 @@ export function* buildSakuraCloudlineWorld(spline: TrackSpline, group: THREE.Gro
     rocks.push(mat);
   }
 
-  // Understory shrubs clustered at sakura/cedar grove edges & boulder feet (mobile-friendly budget)
+  // Understory shrubs clustered at sakura/broadleaf grove edges & boulder feet (mobile-friendly budget)
   const shrubs: THREE.Matrix4[] = [];
-  const shrubTarget = fullTerrain ? 300 : 180;
+  const shrubTarget = fullTerrain ? 260 : 150;
   for (let i = 0; i < shrubTarget * 18 && shrubs.length < shrubTarget; i++) {
     let x: number, z: number;
     if (sakuraSpots.length > 0 && rand() < 0.68) {
@@ -2602,10 +2608,22 @@ export function* buildSakuraCloudlineWorld(spline: TrackSpline, group: THREE.Gro
   buildSakuraRegionalProps(spline, land, sightlines, land.aerial, group, disposables, rand);
   yield;
 
-  void kits.mount('island_tree_01', deepSakura, land.aerial, 'near', 0xffffff,
+  void kits.mount('island_tree_01', deepSakuraNear, land.aerial, 'near', 0xffffff,
     undefined, { leafTint: 0xff81b3, barkTint: 0x83564f, translucency: 0.34, translucencyColor: 0xffcdc4 });
-  void kits.mount('island_tree_01', paleSakura, land.aerial, 'near', 0xffffff,
+  void kits.mount('island_tree_01', paleSakuraNear, land.aerial, 'near', 0xffffff,
     undefined, { leafTint: 0xffd2df, barkTint: 0x83564f, translucency: 0.34, translucencyColor: 0xffcdc4 });
+  if (greenLeafNear.length > 0) {
+    void kits.mount('island_tree_01', greenLeafNear, land.aerial, 'near', 0xffffff,
+      undefined, { leafTint: 0x5c8a3c, barkTint: 0x6f5445, translucency: 0.30, translucencyColor: 0xb6d67a });
+  }
+  if (greenLeafMid.length > 0) {
+    void kits.mount('island_tree_01', greenLeafMid, land.aerial, 'mid', 0xffffff,
+      undefined, { leafTint: 0x4d7734, barkTint: 0x6b5244, translucency: 0.26, translucencyColor: 0xa4c96d });
+  }
+  if (sakuraMid.length > 0) {
+    void kits.mount('island_tree_01', sakuraMid, land.aerial, 'mid', 0xffffff,
+      undefined, { leafTint: 0xffb4cc, barkTint: 0x83564f, translucency: 0.30, translucencyColor: 0xffd4df });
+  }
   void kits.mount('shrub_04', shrubs, land.aerial, 'detail', 0xffffff, undefined, { leafTint: 0x6f9e4c });
   void kits.mount('boulder_01', rocks, land.aerial, 'near', 0xbfc8b4);
 }

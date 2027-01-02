@@ -365,6 +365,8 @@ export function tryGroundRock(
 /**
  * Place a photogrammetry `island_tree_01` safely respecting its asymmetric trunk root probe (-0.05, 0, 0.07)
  * matching `test_world_surfaces.ts` (`root >= 0 && root <= 0.5`).
+ * When `alignToContour` is enabled, steep hillsides orient the root offset along the level contour line
+ * so realistic photo-scanned broadleaf trees ground cleanly even on 45 deg slopes!
  */
 export function tryGroundBroadleaf(
   surface: BiomeSurface,
@@ -373,7 +375,8 @@ export function tryGroundBroadleaf(
   z: number,
   size: number,
   angle: number,
-  maxSlope = 0.55
+  maxSlope = 0.55,
+  alignToContour = false
 ): THREE.Matrix4 | null {
   const width = size * 0.84;
   const radius = Math.hypot(width, width) * 0.56;
@@ -381,7 +384,16 @@ export function tryGroundBroadleaf(
   const ground = surface.sample(x, z);
   if (!ground || ground.slope > maxSlope) return null;
 
-  const matrix = new THREE.Matrix4().makeRotationY(angle).scale(new THREE.Vector3(width, size, width));
+  let finalAngle = angle;
+  if (alignToContour && ground.slope > 0.24) {
+    const [tx, tz] = sampleContourTangent(surface, x, z, 8);
+    const rootPhi = Math.atan2(-0.05, 0.07);
+    const flip = angle > Math.PI ? Math.PI : 0;
+    const jitter = ((angle % 1) - 0.5) * 0.26;
+    finalAngle = Math.atan2(tx, tz) - rootPhi + flip + jitter;
+  }
+
+  const matrix = new THREE.Matrix4().makeRotationY(finalAngle).scale(new THREE.Vector3(width, size, width));
   matrix.setPosition(x, ground.y, z);
   const pt = new THREE.Vector3(-0.05, 0, 0.07).applyMatrix4(matrix);
   const rootS = surface.sample(pt.x, pt.z);
