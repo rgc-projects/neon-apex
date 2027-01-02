@@ -7,6 +7,12 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ## [Unreleased — v2.5.8 Staging] — 2027-01-02
 
+- **v3.7.0-W4「Living Landscapes」Wave 4 收官（极境环岛大满贯 `apex-island` 全岛海岸 → 阔叶 → 火山杉林垂直生态带升级 · 145 栋港口地块与 52 m 火山主视廊 0 漂移 · 0 MB 新增资产 · `src/track/TwilightScenery.ts`, `scripts/test_world_surfaces.ts`）**：
+  - **三段垂直生态带全岛贯通（[TwilightScenery.ts](file:///e:/AI/google/neon-apex/src/track/TwilightScenery.ts) `buildIslandEcosystem`）**：
+    - **Zone A 海岸礁岩与低地椰林带（`floor + 2.6 ~ 34 m`）**：复用零外链程序化 `palmGeometry()` 沿北海湾高架桥下、南湾岬角与海岸浅滩布设 **160 棵（移动端 88 棵）**海岸椰林（2 DrawCall 空间分桶），搭配火山灰玄武礁石（`42 / 22` 处）与耐盐灌木（`280 / 150` 丛）；
+    - **Zone B 亚热带低地阔叶林带（`floor + 4 ~ 104 m`）**：采用 `alignToContour` 坡面等高线接地布设 **210 棵（移动端 110 棵，低于旧版 125 棵）**双色黄昏亚热带阔叶林（深海岛翠绿 `0x4e7c44` + 落日暖橄榄 `0x6b843e`）；
+    - **Zone C 内陆火山高地杉林带（`floor + 18 ~ 268 m`）**：解除旧版仅覆盖 `29%` 赛段（`t=0.23..0.52`）的局限，以 8 段环岛等高线集群铺设 **1,850 棵（移动端 820 棵）** 158 面轻量化杉林（自然攀升火山坡面并在火山口留出壮观裸岩剪影），同时将庞大 `mountainside` 巨岩由 32 处收敛至 `16 / 10` 处远景岩脊，并叠加 0 DrawCall 林地顶点底色染色；
+  - **地标与视廊严格零漂移 + v3.7 全系列终验全绿**：145 栋港口地块与泊位矩阵/种子正反向 100% 逐位一致；将 52 m 港口→火山主视廊、4 座火山鸟居、跨海大桥双塔与灯塔岬角全面纳入植被净空保护；33/33 单元测试（[test_world_surfaces.ts](file:///e:/AI/google/neon-apex/scripts/test_world_surfaces.ts) 正反向全图 0 浮空/过埋/侵路/浸没）、三端 `check:strip`（`38.13 MiB / 512 MB`，0 DEV 泄漏）、Chrome 70 WebView 审计（0 问题）与 Lab 3.1 6 机位实拍（稳锁 `165 FPS`、0 报错）全绿封版。
 - **v3.7.0-W3「Living Landscapes」Wave 3（苍松暗夜盘山道 `akina-touge` + 极夜苍穹·极限蛇形天道 `super-akina` 暗夜杉林山坡连片重塑、红枫金枫林带与夜道暖光石灯笼 · 移动端 GLB 减面 ~6.5M 三角面、0 MB 新增资产 · `src/track/TwilightScenery.ts`, `src/track/RegionalProps.ts`, `src/track/ScenerySightlines.ts`, `scripts/test_world_surfaces.ts`）**：
   - **连续谷底→中上坡暗夜杉林重塑（158 面/棵，零秃头火山包、零山顶莫西干 · [TwilightScenery.ts](file:///e:/AI/google/neon-apex/src/track/TwilightScenery.ts)）**：将 `akina-touge`（`520 → 1,150` 桌面 / `560` 移动端）与 `super-akina`（`1,650 → 3,300` 桌面 / `1,450` 移动端）从旧版零散随机撒点升级为「路侧夹道 + 6/10 路段全环带等高线山坡杉林集群」，自然覆盖远景火山坡面并按 `near (1/3 投影) / mid (2/3 无投影)` 空间分桶剔除；同时将 `mountainside` 巨岩由 `60 / 18` 处收敛为 `24 / 10` 处远景火山岩脊，彻底消除山腰突兀黑岩块；
   - **坡面等高线接地秋夜红枫/金枫点缀 + 移动端大幅减面**：为 `akina-touge` 新增 `84` 棵（移动端 `44` 棵）深红/暖金夜色红枫口袋点缀于 4 座鸟居外肩与弯心，将 `super-akina` 原有 `230` 棵红枫重组为 `220` 棵（移动端 `120` 棵）成簇群落，全部启用 `alignToContour` 等高线坡面接地；同时收缩移动端 `shrub_04 / boulder_01 / mountainside` 高面 GLB 数量，单图移动端净省约 **650 万原始实例三角面**；

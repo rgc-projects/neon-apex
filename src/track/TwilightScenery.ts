@@ -1,6 +1,8 @@
 import * as THREE from 'three';
-import { mountCedarForest, plantCedars } from '../render/assets/ConiferBuilder';
+import { mountCedarForest } from '../render/assets/ConiferBuilder';
 import type { EnvironmentKitLoader } from '../render/assets/EnvironmentKitLoader';
+import { applyAerialPerspective } from '../render/world/AerialPerspective';
+import { buildSpatialInstancedBuckets } from './spatial/InstanceBuckets';
 import type { SceneryLOD } from '../render/world/SceneryLOD';
 import type { WaterMaterial } from '../render/world/WaterMaterial';
 import { lerp } from '../utils/math';
@@ -12,6 +14,7 @@ import {
   tryGroundRock,
   type GroveAnchor,
 } from './BiomeDressing';
+import { palmGeometry } from './DaytimeLandmarks';
 import type { TrackSpline } from './TrackSpline';
 import { scatter, WorldResources } from './DaytimeTerrain';
 import { buildTwilightTerrain, haruna, TwilightSurface } from './TwilightTerrain';
@@ -26,6 +29,7 @@ type WorldArgs = [spline: TrackSpline, group: THREE.Group, resources: WorldResou
 
 const MOUNTAIN_TORII = [0.06, 0.34, 0.68, 0.90] as const;
 const AKINA_TORII = [0.072, 0.155, 0.248, 0.352, 0.472, 0.682, 0.778, 0.875, 0.986] as const;
+const ISLAND_TORII = [0.285, 0.365, 0.435, 0.495] as const;
 
 /**
  * Wave 3 (NEON APEX v3.7 Living Landscapes): Continuous nocturnal Japanese touge ecosystem
@@ -259,28 +263,245 @@ function* buildTougeEcosystem(land: TwilightSurface, ...[spline, group, resource
   tintTerrainUnderGroves(land.geometry, groveAnchors);
 }
 
-function* forest(land: TwilightSurface, ...[spline, group, resources, rand, , lod, kits]: WorldArgs) {
-  const akina = spline.config.theme === 'akina', island = spline.config.theme === 'island';
+/**
+ * Wave 4 (NEON APEX v3.7 Living Landscapes): Full-island coastal-to-volcano vertical ecological zoning
+ * for `island` (apex-island).
+ * - Zone A (Shoreline & Coves, floor+2..34m): Volcanic coastal boulders, hardy salt-scrub & procedural coastal palms
+ * - Zone B (Foothills, floor+4..98m): Contour-aligned subtropical broadleaf groves (`island_tree_01`)
+ * - Zone C (Volcanic Slopes, floor+20..255m): Continuous inland cedar clusters (`sugi`, 158 tris/tree, mobile-scaled)
+ * - Strictly preserves all 145 harbor plots, the 52m harbor-to-volcano sight corridor, 4 torii, and lighthouse headland.
+ */
+function* buildIslandEcosystem(land: TwilightSurface, ...[spline, group, resources, rand, floor, lod, kits, full]: WorldArgs) {
   lod.addTerrain(land.geometry);
-  plantCedars(spline, group, resources, land, lod, kits, rand, akina ? 1650 : island ? 660 : 520);
-  yield;
-  const trees = scatter(spline, land, rand, 'tree', akina ? 230 : island ? 125 : 0, 11, 19, 16, 90);
-  const shrubs = scatter(spline, land, rand, 'shrub', akina ? 640 : island ? 260 : 150, 1.6, 3.7, 8, 67);
-  const rocks = scatter(spline, land, rand, 'rock', akina ? 86 : 38, 4, 12, 12, 87);
-  const cliffs = scatter(spline, land, rand, 'rock', akina ? 72 : island ? 32 : 20, 29, 72, 73, 360);
-  yield;
-  if (akina) {
-    for (const [index, tint] of [0xd33921, 0xff9425].entries()) {
-      void kits.mount('island_tree_01', trees.filter((_, i) => i % 2 === index), land.aerial, 'near',
-        0xffffff, undefined, { leafTint: tint, barkTint: 0x785848, translucency: 0.38, translucencyColor: 0xffb464 });
-    }
-  } else if (island) {
-    void kits.mount('island_tree_01', trees, land.aerial, 'near', 0xffffff);
+
+  const sightlines = new ScenerySightlines();
+  // Protect all 4 volcanic pass torii & both suspension bridge tower approaches
+  sightlines.addSplineCorridors(spline, ISLAND_TORII, 56, spline.halfWidth + 27, 4);
+  sightlines.addSplineCorridors(spline, [0.095, 0.132], 65, spline.halfWidth + 30, 4);
+  // Protect headland lighthouse beacon & surrounding promontory
+  sightlines.addExclusionDisk(land.light.x, land.light.z, 36);
+  // Keep harbor-to-volcano 52m sight corridor clear of tall vegetation (matches BayLandmarks.ts `sightDistance`)
+  const volcanoCorridorClear = (x: number, z: number, r: number) =>
+    !(x >= 100 && x <= 1450 && Math.abs(z + 0.244 * x) / Math.hypot(1, 0.244) < 26 + r);
+  const islandAllows = (x: number, z: number, r: number) =>
+    sightlines.allows(x, z, r) && volcanoCorridorClear(x, z, r);
+  const islandSightGuard = { allows: islandAllows } as ScenerySightlines;
+
+  const occupancy = new OccupancyHash(22);
+  const groveAnchors: GroveAnchor[] = [];
+  const cedars: THREE.Matrix4[] = [];
+
+  // 1. Zone C — Roadside framing cedars across the volcanic highlands (t in [0.16, 0.88], y >= floor + 20)
+  const roadsideTarget = full ? 480 : 240;
+  for (let k = 0; k < roadsideTarget * 42 && cedars.length < roadsideTarget; k++) {
+    const t = 0.16 + rand() * 0.72;
+    const f = spline.samples[Math.floor(forwardT(spline, t) * spline.sampleCount) % spline.sampleCount];
+    const side = rand() < 0.5 ? -1 : 1;
+    const dist = spline.halfWidth + 11 + rand() ** 1.35 * 62;
+    const x = f.pos.x + f.flatRight.x * side * dist;
+    const z = f.pos.z + f.flatRight.z * side * dist;
+    const ground = land.sample(x, z);
+    if (!ground || ground.y < floor + 20 || ground.y > floor + 255 || ground.slope > 1.15) continue;
+    const h = 15.5 + rand() * 16.5;
+    const w = h * (0.78 + rand() * 0.28);
+    const clearR = w * 0.34;
+    if (!land.clear(x, z, clearR) || !islandAllows(x, z, clearR)) continue;
+    if (!occupancy.accepts(x, z, 4.6)) continue;
+
+    occupancy.add(x, z, 4.2);
+    cedars.push(
+      new THREE.Matrix4()
+        .makeRotationY(rand() * Math.PI * 2)
+        .scale(new THREE.Vector3(w, h, w))
+        .setPosition(x, ground.y - 0.1, z)
+    );
   }
-  void kits.mount('shrub_04', shrubs, land.aerial, 'detail', 0xffffff, undefined, { leafTint: 0x648846 });
-  void kits.mount('boulder_01', rocks, land.aerial, 'near', 0x949ca4);
-  // Use solid mountainside peaks across all terrestrial slopes (avoids coastal_cliff_01 thin overhang claw artifacts)
-  void kits.mount('mountainside', cliffs, land.aerial, 'mid', island ? 0x8e939a : 0x858795);
+  yield;
+
+  // 2. Zone C — Continuous inland volcanic flank cedar clusters (climbs organically, leaves crater rim bare!)
+  const islandBands: [number, number][] = [
+    [0.16, 0.26], [0.26, 0.35], [0.35, 0.44], [0.44, 0.53],
+    [0.53, 0.62], [0.62, 0.71], [0.71, 0.80], [0.80, 0.89],
+  ];
+  const hillsideTarget = full ? 1370 : 580;
+  const hillsideCedars = generateCedarClusters(
+    spline,
+    land,
+    islandSightGuard,
+    occupancy,
+    rand,
+    {
+      targetCount: hillsideTarget,
+      nearDist: 20,
+      farDist: 350,
+      minHeight: 16,
+      maxHeight: 33,
+      treeLineStart: floor + 195,
+      treeLineEnd: floor + 268,
+      minElevation: floor + 18,
+      maxSlope: 1.15,
+      clusterMin: 10,
+      clusterMax: 24,
+      majorRadius: 60,
+      minorRadius: 28,
+      gladeThreshold: 0.14,
+      tBands: islandBands,
+    },
+    groveAnchors
+  );
+  cedars.push(...hillsideCedars);
+
+  const nearCedars: THREE.Matrix4[] = [];
+  const midCedars: THREE.Matrix4[] = [];
+  for (let i = 0; i < cedars.length; i++) {
+    if (i % 3 === 0) nearCedars.push(cedars[i]);
+    else midCedars.push(cedars[i]);
+  }
+  mountCedarForest(nearCedars, midCedars, group, resources, land.aerial, lod, kits, rand);
+  yield;
+
+  // 3. Zone A — Coastal palm groves (`palmGeometry()`, 0 KB new assets, 2 tiny batched DrawCalls)
+  const palmTarget = full ? 160 : 88;
+  const palms: THREE.Matrix4[] = [];
+  const palmOcc = new OccupancyHash(16);
+  const placePalmCluster = (ax: number, az: number, count: number, spread: number) => {
+    let placed = 0;
+    for (let k = 0; k < count * 6 && placed < count && palms.length < palmTarget; k++) {
+      const a = rand() * Math.PI * 2;
+      const r = placed === 0 ? 0 : Math.sqrt(rand()) * spread;
+      const x = ax + Math.cos(a) * r;
+      const z = az + Math.sin(a) * r;
+      const ground = land.sample(x, z);
+      if (!ground || ground.y < floor + 2.6 || ground.y > floor + 34 || ground.slope > 0.46) continue;
+      const h = 9.2 + rand() * 6.2;
+      const clearR = h * 0.45;
+      if (!land.clear(x, z, clearR) || !islandAllows(x, z, clearR)) continue;
+      if (!palmOcc.accepts(x, z, 6.4)) continue;
+      palmOcc.add(x, z, 5.6);
+      palms.push(
+        new THREE.Matrix4()
+          .makeRotationY(rand() * Math.PI * 2)
+          .scale(new THREE.Vector3(h, h, h))
+          .setPosition(x, ground.y - 0.09, z)
+      );
+      placed++;
+    }
+  };
+  // Seed coastal bays, northern headland (t=0.16..0.34), southern coves & lighthouse promontory (t=0.64..0.94)
+  for (let attempt = 0; attempt < palmTarget * 28 && palms.length < palmTarget; attempt++) {
+    const t = rand() < 0.45 ? 0.14 + rand() * 0.24 : 0.62 + rand() * 0.34;
+    const f = spline.samples[Math.floor(forwardT(spline, t) * spline.sampleCount) % spline.sampleCount];
+    const side = rand() < 0.5 ? -1 : 1;
+    const dist = spline.halfWidth + lerp(12, 165, rand() ** 1.15);
+    placePalmCluster(
+      f.pos.x + f.flatRight.x * side * dist,
+      f.pos.z + f.flatRight.z * side * dist,
+      3 + Math.floor(rand() * 5),
+      26
+    );
+  }
+  if (palms.length > 0) {
+    const { trunk, leaves } = palmGeometry();
+    const bark = new THREE.MeshStandardMaterial({ color: 0x6c4c34, roughness: 0.88 });
+    const frond = new THREE.MeshStandardMaterial({
+      color: 0x8ea86e,
+      vertexColors: true,
+      roughness: 0.70,
+      side: THREE.DoubleSide,
+    });
+    resources.push(trunk, leaves, bark, frond);
+    for (const [geometry, material, name] of [[trunk, bark, 'island_palm'], [leaves, frond, 'island_fronds']] as const) {
+      applyAerialPerspective(material, land.aerial);
+      const { meshes } = buildSpatialInstancedBuckets(geometry, material, palms, {
+        parent: group, namePrefix: name, cellSize: 260,
+      });
+      lod.addInstancedBuckets(meshes, 'mid');
+    }
+  }
+  yield;
+
+  // 4. Zone B — Contour-aligned subtropical broadleaf foothill groves (`island_tree_01`, floor+4..102m)
+  const broadleafTarget = full ? 210 : 110;
+  const broadleaf: THREE.Matrix4[] = [];
+  const broadleafOcc = new OccupancyHash(18);
+  const placeBroadleafPocket = (ax: number, az: number, count: number, spread: number) => {
+    let placed = 0;
+    for (let k = 0; k < count * 5 && placed < count && broadleaf.length < broadleafTarget; k++) {
+      const a = rand() * Math.PI * 2;
+      const r = placed === 0 ? 0 : Math.sqrt(rand()) * spread;
+      const x = ax + Math.cos(a) * r;
+      const z = az + Math.sin(a) * r;
+      const g = land.sample(x, z);
+      if (!g || g.y < floor + 4 || g.y > floor + 104) continue;
+      if (!broadleafOcc.accepts(x, z, 6.2)) continue;
+      const size = lerp(11.5, 19.0, rand());
+      const m = tryGroundBroadleaf(land, islandSightGuard, x, z, size, rand() * Math.PI * 2, 0.85, true);
+      if (!m) continue;
+      broadleafOcc.add(x, z, 5.5);
+      broadleaf.push(m);
+      placed++;
+    }
+    if (placed >= 2) {
+      const g = land.sample(ax, az);
+      if (g) groveAnchors.push({ x: ax, y: g.y, z: az, radius: spread * 0.9, kind: 'cedar' });
+    }
+  };
+  for (let attempt = 0; attempt < broadleafTarget * 14 && broadleaf.length < broadleafTarget; attempt++) {
+    const t = 0.14 + rand() * 0.80;
+    const f = spline.samples[Math.floor(forwardT(spline, t) * spline.sampleCount) % spline.sampleCount];
+    const side = rand() < 0.5 ? -1 : 1;
+    const dist = spline.halfWidth + lerp(16, 225, rand() ** 1.15);
+    placeBroadleafPocket(
+      f.pos.x + f.flatRight.x * side * dist,
+      f.pos.z + f.flatRight.z * side * dist,
+      4 + Math.floor(rand() * 5),
+      28
+    );
+  }
+  yield;
+
+  // 5. Mobile-lean coastal scrub, volcanic boulders & distant rocky crags
+  const shrubTarget = full ? 280 : 150;
+  const shrubs = scatter(spline, land, rand, 'shrub', shrubTarget, 1.6, 3.7, 8, 72);
+  const boulderTarget = full ? 42 : 22;
+  const rocks: THREE.Matrix4[] = [];
+  for (let k = 0; k < boulderTarget * 18 && rocks.length < boulderTarget; k++) {
+    const f = spline.samples[Math.floor(rand() * spline.sampleCount)];
+    const side = rand() < 0.5 ? -1 : 1;
+    const dist = spline.halfWidth + lerp(12, 110, rand() ** 1.1);
+    const m = tryGroundRock(land, islandSightGuard, f.pos.x + f.flatRight.x * side * dist,
+      f.pos.z + f.flatRight.z * side * dist, lerp(4, 12, rand()), rand() * Math.PI * 2, 0.40);
+    if (m) rocks.push(m);
+  }
+  const cliffTarget = full ? 16 : 10;
+  const cliffs: THREE.Matrix4[] = [];
+  for (let k = 0; k < cliffTarget * 32 && cliffs.length < cliffTarget; k++) {
+    const f = spline.samples[Math.floor(rand() * spline.sampleCount)];
+    const side = rand() < 0.5 ? -1 : 1;
+    const dist = spline.halfWidth + lerp(105, 340, rand());
+    const x = f.pos.x + f.flatRight.x * side * dist;
+    const z = f.pos.z + f.flatRight.z * side * dist;
+    const g = land.sample(x, z);
+    if (!g || g.y < floor + 30) continue;
+    const m = tryGroundRock(land, islandSightGuard, x, z, lerp(26, 48, rand()), rand() * Math.PI * 2, 0.36);
+    if (m) cliffs.push(m);
+  }
+
+  // Mount dual subtropical dusk broadleaf tones (lush coastal emerald + sun-kissed warm olive)
+  const islandLeafTints = [0x4e7c44, 0x6b843e] as const;
+  for (const [index, tint] of islandLeafTints.entries()) {
+    const subset = broadleaf.filter((_, i) => i % 2 === index);
+    if (subset.length > 0) {
+      void kits.mount('island_tree_01', subset, land.aerial, 'near',
+        0xffffff, undefined, { leafTint: tint, barkTint: 0x6e5644, translucency: 0.28, translucencyColor: 0xc2b862 });
+    }
+  }
+  void kits.mount('shrub_04', shrubs, land.aerial, 'detail', 0xffffff, undefined, { leafTint: 0x5d8242 });
+  void kits.mount('boulder_01', rocks, land.aerial, 'near', 0x7a8088);
+  void kits.mount('mountainside', cliffs, land.aerial, 'mid', 0x7c828a);
+
+  // 6. Build-time forest-floor vertex tinting under volcanic cedar & broadleaf groves (0 extra DrawCalls)
+  tintTerrainUnderGroves(land.geometry, groveAnchors);
 }
 
 export function* buildSuperAkinaWorld(...args: [...WorldArgs, WaterMaterial]) {
@@ -312,9 +533,9 @@ export function* buildGrandIslandWorld(...args: [...WorldArgs, THREE.Object3D[]]
   bridgeTowers(spline, group, resources, floor, land.height);
   harbor(spline, group, resources, rand, floor, land.height, land);
   lighthouse(group, resources, land, beacons);
-  torii(spline, group, resources, land, [0.285, 0.365, 0.435, 0.495]);
+  torii(spline, group, resources, land, [...ISLAND_TORII]);
   yield;
-  yield* forest(land, spline, group, resources, rand, floor, lod, kits, full);
+  yield* buildIslandEcosystem(land, spline, group, resources, rand, floor, lod, kits, full);
 }
 
 export function* buildRealisticSuspensionBridge(...args: [...WorldArgs, THREE.PlaneGeometry]) {

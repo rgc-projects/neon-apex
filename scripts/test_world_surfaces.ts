@@ -1413,7 +1413,8 @@ function auditTwilight(spline: TrackSpline, world: THREE.Group, mounts: Mount[],
     }
     const cedar = name.startsWith('sugi_');
     const lantern = name === 'touge_toro_stone';
-    if (!cedar && name !== 'ikaho_inns' && !lantern) return;
+    const palm = name.startsWith('island_palm');
+    if (!cedar && name !== 'ikaho_inns' && !lantern && !palm) return;
     if (cedar) {
       assert.equal(o.geometry.index!.count / 3, 158);
       assert.equal(o.castShadow, name.startsWith('sugi_near'));
@@ -1421,20 +1422,25 @@ function auditTwilight(spline: TrackSpline, world: THREE.Group, mounts: Mount[],
       assert.ok(o.material.alphaTest > 0 && o.material.alphaToCoverage);
     }
     for (let i = 0; i < o.count; i++) {
-      count(cedar ? 'cedars' : name);
+      count(cedar ? 'cedars' : palm ? 'palms' : name);
       o.getMatrixAt(i, m);
       p.setFromMatrixPosition(m);
       size.setFromMatrixScale(m);
       if (lantern) {
         checkRoad(p, 1.4);
         ground(p, 0.15, 0.9);
+      } else if (palm) {
+        checkRoad(p, size.x * 0.42);
+        ground(p, 0.12, size.x * 0.35);
       } else if (cedar) {
         checkRoad(p, size.x * 0.34);
         ground(p, 0.12, size.x * 0.31);
-        if (theme === 'mountain' || theme === 'akina') {
+        if (theme === 'mountain' || theme === 'akina' || theme === 'island') {
           const toriiTs = theme === 'mountain'
             ? [0.06, 0.34, 0.68, 0.90]
-            : [0.072, 0.155, 0.248, 0.352, 0.472, 0.682, 0.778, 0.875, 0.986];
+            : theme === 'island'
+              ? [0.285, 0.365, 0.435, 0.495]
+              : [0.072, 0.155, 0.248, 0.352, 0.472, 0.682, 0.778, 0.875, 0.986];
           const clearDist = theme === 'mountain' ? 64 : 52;
           const clearLat = spline.halfWidth + (theme === 'mountain' ? 28 : 24);
           // Project cedar onto nearest spline sample; verify torii symmetric sight-corridor is respected
@@ -1465,7 +1471,8 @@ function auditTwilight(spline: TrackSpline, world: THREE.Group, mounts: Mount[],
   assert.deepEqual(errors, { floating: 0, buried: 0, road: 0, submerged: 0 });
   if (!bay) {
     if (theme === 'island') {
-      assert.equal(counts.cedars, 660);
+      assert.ok(counts.cedars >= 1650 && counts.cedars <= 1900, `island cedar count ${counts.cedars} out of [1650, 1900]`);
+      assert.ok((counts.palms ?? 0) >= 80, `island coastal palms too low: ${counts.palms}`);
     } else if (theme === 'akina') {
       assert.ok(counts.cedars >= 3000 && counts.cedars <= 3350, `akina cedar count ${counts.cedars} out of [3000, 3350]`);
       assert.ok((counts.touge_toro_stone ?? 0) >= 16, `akina touge lanterns too low: ${counts.touge_toro_stone}`);
