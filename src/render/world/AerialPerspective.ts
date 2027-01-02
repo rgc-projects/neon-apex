@@ -153,7 +153,7 @@ varying vec3 vTerrainWorldNormal;`
   // Subtle multi-frequency macro variation eliminates visible UV tiling across giant valleys
   float macroA = sin( vTerrainWorldPos.x * 0.011 + vTerrainWorldPos.z * 0.009 );
   float macroB = cos( vTerrainWorldPos.x * 0.029 - vTerrainWorldPos.z * 0.023 + vTerrainWorldPos.y * 0.06 );
-  #if defined(VOLCANIC) || defined(FJORD)
+  #if defined(VOLCANIC) || defined(FJORD) || defined(MANX_MEADOW)
     float strata = 0.5 + 0.5 * macroA * macroB;
   #else
     float strata = 0.5 + 0.5 * sin( vTerrainWorldPos.y * 0.34 + macroA * 2.2 );

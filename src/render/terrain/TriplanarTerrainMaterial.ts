@@ -6,20 +6,30 @@ import { loadWorldTexture } from '../world/WorldMaterialLibrary';
 // UDN adds each tangent perturbation to the geometric world normal, preserving
 // the original surface exactly for a flat normal map, even at projection seams.
 const projections = `
+#ifdef MANX_MEADOW
+// Use smooth interpolated vertex normals on Manx hills & Snaefell massif so coarse island triangles never show flat facets.
+vec3 nWorld = normalize(vTerrainWorldNormal);
+#else
 // A smooth vertex normal alone can point upward on both edges of a
 // vertical cut. Bias the projection toward the actual face in that case.
 vec3 faceWorld = cross(dFdx(vTerrainWorldPos), dFdy(vTerrainWorldPos));
 faceWorld *= inversesqrt(max(1e-16, dot(faceWorld, faceWorld)));
 vec3 nWorld = normalize(mix(normalize(vTerrainWorldNormal), faceWorld, 0.72));
+#endif
 vec3 axisSign = step(vec3(0.0), nWorld) * 2.0 - 1.0;
 vec3 p = vTerrainWorldPos / 14.0;
 #ifdef MANX_MEADOW
   // Domain-warped near meadow UV (32 deg) + orthogonal macro UV (67 deg) completely eliminate directional parallel stripes
+  p.y += 0.16 * sin(p.x * 1.4 + p.z * 0.9) + 0.12 * cos(p.z * 1.6 - p.x * 0.8);
   vec3 pm = vTerrainWorldPos / 44.0;
+  vec3 prm = vTerrainWorldPos / 64.0;
   const mat2 meadowNearRot = mat2(0.8480, -0.5299, 0.5299, 0.8480);
   const mat2 meadowMacroRot = mat2(0.3907, -0.9205, 0.9205, 0.3907);
+  const mat2 manxRockRot = mat2(0.8572, -0.5150, 0.5150, 0.8572);
   vec2 meadowWarp = 0.38 * vec2(sin(p.z * 0.55 + p.x * 0.25), cos(p.x * 0.48 - p.z * 0.31));
   vec2 mUvY = meadowMacroRot * (vec2(axisSign.y * pm.x, -pm.z) + meadowWarp * 0.22);
+  vec2 mUvX = manxRockRot * vec2(-axisSign.x * prm.z, prm.y);
+  vec2 mUvZ = manxRockRot * vec2(axisSign.z * prm.x, prm.y);
 #else
   // Break the scanned sediment bands into tilted, irregular strata.
   p.y += 0.16 * sin(p.x * 1.9 + p.z) + 0.13 * cos(p.z * 2.1 - p.x);
@@ -55,7 +65,12 @@ vec2 uvX = vec2(-axisSign.x * p.z, p.y);
   vec2 uvY = vec2(axisSign.y * p.x, -p.z);
 #endif
 vec2 uvZ = vec2(axisSign.z * p.x, p.y);
-float steep = 1.0 - smoothstep(0.42, 0.84, abs(nWorld.y));
+#ifdef MANX_MEADOW
+  float steepWarp = 0.08 * sin(vTerrainWorldPos.x * 0.022 + vTerrainWorldPos.z * 0.018);
+  float steep = 1.0 - smoothstep(0.32, 0.78, abs(nWorld.y) + steepWarp);
+#else
+  float steep = 1.0 - smoothstep(0.42, 0.84, abs(nWorld.y));
+#endif
 vec3 ground = texture2D(map, uvY).rgb;
 #ifdef MANX_MEADOW
   vec3 meadowMacro = texture2D(map, mUvY).rgb;
@@ -75,15 +90,24 @@ vec3 ground = texture2D(map, uvY).rgb;
   float moorMask = smoothstep(105.0, 205.0, vTerrainWorldPos.y + moorNoise);
   vec3 moorTint = mix(vec3(0.80, 0.75, 0.60), vec3(0.68, 0.60, 0.58), midMeadow * 0.7 + fineClover * 0.3);
   ground *= mix(lowlandTint, moorTint, moorMask);
-  ground = mix(ground, texture2D(uRock, uvY).rgb, steep);
+  vec3 manxSlateY = mix(texture2D(uRock, uvY).rgb, texture2D(uRock, mUvY).rgb, 0.52) * vec3(0.78, 0.82, 0.80);
+  ground = mix(ground, manxSlateY, steep * 0.78);
 #elif defined(SAKURA) || defined(VOLCANIC)
   ground = mix(ground, texture2D(uRock, uvY).rgb, steep);
 #endif
 #ifdef FULL_TERRAIN
   vec3 weights = pow(abs(nWorld), vec3(4.0));
   weights /= dot(weights, vec3(1.0));
-  vec3 surface = texture2D(uRock, uvX).rgb * weights.x + ground * weights.y
-               + texture2D(uRock, uvZ).rgb * weights.z;
+  #ifdef MANX_MEADOW
+    vec3 rockX = mix(texture2D(uRock, uvX).rgb, texture2D(uRock, mUvX).rgb, 0.56) * vec3(0.76, 0.80, 0.78);
+    vec3 rockZ = mix(texture2D(uRock, uvZ).rgb, texture2D(uRock, mUvZ).rgb, 0.56) * vec3(0.76, 0.80, 0.78);
+    vec3 surface = rockX * weights.x + ground * weights.y + rockZ * weights.z;
+    // Blend mossy moorland grass back onto moderate Snaefell slopes so cliffs feel weathered & organic
+    surface = mix(ground, surface, smoothstep(0.12, 0.72, steep));
+  #else
+    vec3 surface = texture2D(uRock, uvX).rgb * weights.x + ground * weights.y
+                 + texture2D(uRock, uvZ).rgb * weights.z;
+  #endif
   #ifdef VOLCANIC
     // Weathered basalt pockets break up the paler, exposed cliff scan.
     vec3 weathered = texture2D(map, uvX).rgb * weights.x + ground * weights.y
@@ -260,7 +284,7 @@ export class TriplanarTerrainMaterial extends THREE.MeshStandardMaterial {
     const volcanic = theme === 'akina' || theme === 'mountain' || theme === 'island';
     const meadow = manx || theme === 'sakura';
     const id =
-      volcanic || theme === 'fjord'
+      volcanic || theme === 'fjord' || manx
         ? 'basalt-rock'
         : theme === 'dune'
           ? 'dune-sand'
