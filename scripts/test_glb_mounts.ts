@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { CAR_SPECS } from '../src/config/cars';
+import { getModelMountProfile } from '../src/vehicle/ModelMountProfiles';
 import { CarModel } from '../src/vehicle/CarModel';
 import { sharedPartPool } from '../src/vehicle/SharedPartPool';
 import { supercarAssets } from '../src/vehicle/SupercarLoader';
@@ -28,6 +29,77 @@ function bounds(list: THREE.Mesh[]) {
   return box;
 }
 const mm = (m: number) => Number((1000 * m).toFixed(2));
+function checkTailLights(car: CarModel, body: THREE.Object3D) {
+  const { brakeLight } = car.inspection.materials;
+  const { tailHaloL: left, tailHaloR: right, tailHaloMat: halo, rearBounceMat: bounce } = car;
+  assert.equal(halo.depthTest, true);
+  assert.equal(halo.depthWrite, false);
+  assert.equal(right.material.depthTest, true);
+  assert.equal(right.material.depthWrite, false);
+  assert.equal(right.material.map, halo.map);
+  assert.equal(right.material.customProgramCacheKey(), halo.customProgramCacheKey());
+  assert.equal(left.parent, car.chassis);
+  assert.equal(right.parent, car.chassis);
+  assert.ok(right.position.x > .35 && left.position.clone().setX(-left.position.x).distanceTo(right.position) < 1e-6);
+  const { x, y, z } = car.inspection.profile.taillights;
+  assert.ok(right.position.distanceTo(new THREE.Vector3(x, y, z)) <= .0001, 'fallback drift');
+
+  const triangles = faces(meshes(body, brakeLight)).map(({ vertices: [a,b,c] }) => new THREE.Triangle(a,b,c));
+  const closest = new THREE.Vector3(), rear = new THREE.Vector3(0, 0, 1);
+  const gaps = [left, right].map(sprite => {
+    const anchor = sprite.getWorldPosition(new THREE.Vector3());
+    let gap = Infinity;
+    for (const triangle of triangles) {
+      triangle.closestPointToPoint(anchor, closest);
+      gap = Math.min(gap, anchor.distanceTo(closest));
+    }
+    assert.ok(gap >= .015 && gap <= .040, `${car.spec.id}: LED gap ${mm(gap)} mm`);
+    const ray = new THREE.Raycaster(anchor, rear);
+    assert.ok(!ray.intersectObjects(meshes(body), false).some(h => h.object.material.depthWrite),
+      `${car.spec.id}: halo inside body`);
+    return mm(gap);
+  });
+
+  // Rotate the entire chassis to exercise the world-space camera test. Render
+  // both sprites in alternating order without a physics tick between views.
+  const camera = new THREE.PerspectiveCamera();
+  car.root.rotation.y = 1.3;
+  car.root.updateMatrixWorld(true);
+  const view = (dx: number, dz: number, sprite = right) => {
+    camera.position.copy(right.position).setX(dx).addScaledVector(rear, dz).applyMatrix4(car.chassis.matrixWorld);
+    camera.updateMatrixWorld();
+    sprite.onBeforeRender(null, null, camera);
+    return sprite.material.opacity;
+  };
+  const daylight = ['manx', 'canyon', 'sakura', 'nujiang', 'dune'];
+  for (const theme of [...daylight, 'city','bridge','tunnel','mountain','island','fjord','akina','coaster',null]) {
+    car.setTrackPaintProfile(theme);
+    const day = daylight.includes(theme);
+    for (const isBraking of [false, true]) {
+      car.updateVisuals({ dt: 0, speed: 50, steerVisual: 0, bodyRoll: 0, bodyPitch: 0, suspensionY: 0,
+        visualSlipAngle: 0, isBraking, isDrifting: false, boostIntensity: 0, isSuperNitro: false });
+      const strength = isBraking ? .72 : day ? .10 : .28;
+      assert.equal(view(0, 5), strength);
+      assert.equal(view(5, 5, right), strength);
+      assert.ok(view(5, 5, left) < .3 * strength);
+      assert.equal(view(-5, 5, left), strength);
+      assert.ok(view(-5, 5, right) < .3 * strength);
+      const oblique = view(5, 2);
+      assert.ok(oblique > 0 && oblique < strength);
+      assert.equal(view(-5, 0, left), 0);
+      assert.equal(view(0, -5), 0);
+      assert.equal(view(0, 5, left), strength);
+      assert.equal(bounce.opacity, isBraking ? .28 : day ? .025 : .09);
+      assert.deepEqual(left.scale.toArray(), isBraking ? [1.38,.92,1] : day ? [.62,.38,1] : [.84,.56,1]);
+      assert.ok(left.scale.equals(right.scale));
+      assert.equal(brakeLight.emissiveIntensity, isBraking ? 3.2 : 1);
+    }
+  }
+  car.root.rotation.y = 0;
+  car.root.updateMatrixWorld(true);
+  return { leftMm: gaps[0], rightMm: gaps[1] };
+}
+
 let combinations = 0;
 const failures: string[] = [];
 
@@ -75,7 +147,16 @@ try {
     const gltf = await loader.parseAsync(Uint8Array.from(bytes).buffer, '');
     assert.ok(gltf.parser.json.extensionsUsed.includes('KHR_draco_mesh_compression'));
     supercarAssets.getCachedSync = () => gltf.scene;
-    const car = new CarModel(spec, undefined, undefined, true);
+    // Deliberately invalidate the fallback during mount to catch a static-only implementation.
+    const profile = getModelMountProfile(spec.modelFile);
+    const fallback = profile.taillights;
+    let car: CarModel;
+    try {
+      profile.taillights = { x: 0, y: 0, z: 0 };
+      car = new CarModel(spec, undefined, undefined, true);
+    } finally {
+      profile.taillights = fallback;
+    }
     const { wheels, wheelMounts, materials, solids, spoiler } = car.inspection;
     const [body, fixed, kit] = solids;
     const check = (ok: boolean, label: string) => { if (!ok) failures.push(`${spec.id}: ${label}`); };
@@ -86,6 +167,8 @@ try {
     };
     pose(0);
     const { exhaust, flames, nozzles } = car.inspection;
+    const gaps = checkTailLights(car, body);
+    pose(0);
     const paintBox = bounds(meshes(body, materials.paint));
     // Sample the actual shader's roundel projection on both door skins. A separate
     // factory decal or trim material in front of the paint would obscure the digits.
@@ -352,7 +435,7 @@ try {
     assert.equal(meshes(car.root).length, stockDC);
     assert.ok(originalFaces.flat().every(m => meshes(wheels).includes(m)));
     const result = auditMounts(car, gltf.scene);
-    results.push({ carId: spec.id, pass: result.pass, delta, lowDelta, lipMm: mm(lip), stripMm: mm(strip), tireErrorMm: mm(tireError) });
+    results.push({ carId: spec.id, ...gaps, pass: result.pass, delta, lowDelta, lipMm: mm(lip), stripMm: mm(strip), tireErrorMm: mm(tireError) });
 
     car.dispose();
   }
@@ -370,5 +453,7 @@ try {
     else delete globalThis[key];
   }
   for (const key of Object.keys(sharedPartPool)) if (typeof sharedPartPool[key] === 'function') delete sharedPartPool[key];
+  // Do not leak the Node sidewall fallback into subsequent canvas-based tests.
+  sharedPartPool.dispose();
   texture.dispose();
 }

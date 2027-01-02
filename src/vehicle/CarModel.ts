@@ -27,6 +27,7 @@ import {
 } from './ModelMountProfiles';
 import { sharedPartPool } from './SharedPartPool';
 import { ChassisPaint } from './ChassisPaint';
+import { resolveLightingRegime } from '../render/lighting/PhotometryResolver';
 import { getHardwareCapabilities } from '../settings/SettingsManager';
 import {
   buildVehicleLightingFragmentChunk,
@@ -122,6 +123,8 @@ export class CarModel {
   private readonly tailHaloMat: THREE.SpriteMaterial;
   private readonly tailHaloL: THREE.Sprite;
   private readonly tailHaloR: THREE.Sprite;
+  private tailHaloStrength = .34;
+  private daylight = false;
   private readonly rimMat: THREE.MeshStandardMaterial;
   private readonly alloyMat: THREE.MeshStandardMaterial;
   private readonly darkAlloyMat: THREE.MeshStandardMaterial;
@@ -159,6 +162,7 @@ export class CarModel {
     { g0: THREE.BufferGeometry | null; g1: THREE.BufferGeometry | null }
   >();
   private static readonly bodyBatchCache = new Map<string, Map<string, THREE.BufferGeometry>>();
+  private static readonly tailAnchors = new WeakMap<THREE.Group, THREE.Vector3>();
 
   public static isChassisPrewarmed(modelFile: string): boolean {
     return CarModel.bodyBatchCache.has(`${modelFile}:body`);
@@ -222,6 +226,7 @@ export class CarModel {
   }
 
   public setTrackPaintProfile(theme: TrackTheme | null): void {
+    this.daylight = theme !== null && resolveLightingRegime(theme) === 'DAYLIGHT';
     this.paint.setTrackPaintProfile(theme);
   }
 
@@ -587,7 +592,7 @@ export class CarModel {
 
     const dynamicVehicleLights = !getHardwareCapabilities().entryMobile;
     this.paint.install(this.paintMat, this.chassis, spec.id, this.vehicleLighting, dynamicVehicleLights);
-    this.paint.installTrim(this.secondaryPaintMat, this.vehicleLighting, dynamicVehicleLights);
+    this.paint.installTrim(this.secondaryPaintMat, this.chassis, this.vehicleLighting, dynamicVehicleLights);
     // Dry-Weave Satin Motorsport Carbon Fiber
     this.carbonMat = new THREE.MeshStandardMaterial({
       color: 0x181b24,
@@ -699,17 +704,34 @@ export class CarModel {
       map: glowTex,
       color: 0xff1d38,
       transparent: true,
-      opacity: 0.34,
+      opacity: this.tailHaloStrength,
       blending: THREE.AdditiveBlending,
+      depthTest: true,
       depthWrite: false,
     });
     this.tailHaloL = new THREE.Sprite(this.tailHaloMat);
-    this.tailHaloR = new THREE.Sprite(this.tailHaloMat);
+    // Separate opacity uniforms, same program and shared glow texture.
+    this.tailHaloR = new THREE.Sprite(this.tailHaloMat.clone());
     const tl = this.profile.taillights;
     this.tailHaloL.position.set(-tl.x, tl.y, tl.z);
     this.tailHaloR.position.set(tl.x, tl.y, tl.z);
     this.tailHaloL.scale.set(0.86, 0.58, 1);
     this.tailHaloR.scale.set(0.86, 0.58, 1);
+    // Depth testing hides the lamp center behind a fender, but the outside
+    // edge of a billboard can still peek around it. Fade the far side first.
+    const rear = new THREE.Vector3(), right = new THREE.Vector3();
+    const eye = new THREE.Vector3(), midpoint = new THREE.Vector3();
+    this.tailHaloL.onBeforeRender = this.tailHaloR.onBeforeRender = (_renderer, _scene, camera) => {
+      const world = this.chassis.matrixWorld;
+      rear.setFromMatrixColumn(world, 2).normalize();
+      right.setFromMatrixColumn(world, 0).normalize();
+      midpoint.copy(this.tailHaloR.position).setX(0).applyMatrix4(world);
+      eye.setFromMatrixPosition(camera.matrixWorld).sub(midpoint).normalize();
+      const gain = this.tailHaloStrength * THREE.MathUtils.smoothstep(rear.dot(eye), .14, .65);
+      const lateral = right.dot(eye);
+      this.tailHaloL.material.opacity = gain * (1 - THREE.MathUtils.smoothstep(lateral, .42, .84));
+      this.tailHaloR.material.opacity = gain * (1 - THREE.MathUtils.smoothstep(-lateral, .42, .84));
+    };
     this.chassis.add(this.tailHaloL, this.tailHaloR);
 
     // Semantically isolated Wheel Rim Material (only wheel rims — never body chrome!)
@@ -775,6 +797,7 @@ export class CarModel {
       this.brakeLightMat,
       this.rearBounceMat,
       this.tailHaloMat,
+      this.tailHaloR.material,
       this.rimMat,
       this.alloyMat,
       this.darkAlloyMat,
@@ -1070,6 +1093,13 @@ export class CarModel {
     // Protect animated steering wheel & preserved factory wing nodes (e.g. PHANTOM-X) from batching!
     this.batchStaticBodyMeshes(wrapper, preservedNodes, `${modelFile}:body`);
 
+    // Still under the identity localRoot, independent of any live race pose.
+    const anchor = CarModel.tailAnchors.get(template) ?? this.measureTailAnchor(wrapper);
+    if (anchor) {
+      CarModel.tailAnchors.set(template, anchor);
+      this.tailHaloL.position.copy(anchor).setX(-anchor.x);
+      this.tailHaloR.position.copy(anchor);
+    }
     this.bodySlot.add(wrapper);
     this.configurePlayerShadows(wrapper);
     const pivots = [...localWheelsGroup.children];
@@ -1081,6 +1111,60 @@ export class CarModel {
     if (this.activeRimStyle !== 'stock') this.setRimStyle(this.activeRimStyle, true);
     if (this.activeTireStyle !== 'stock') this.setTireStyle(this.activeTireStyle, true);
     this.setStance(this.activeStance, this.activeCamberDeg);
+  }
+
+  /** Fit the outer LEDs in normalized chassis metres, once per GLB template. */
+  private measureTailAnchor(wrapper: THREE.Group): THREE.Vector3 | undefined {
+    wrapper.updateMatrixWorld(true);
+    const lamps: THREE.Mesh[] = [];
+    wrapper.traverseVisible(node => {
+      if (node instanceof THREE.Mesh && node.material === this.brakeLightMat) lamps.push(node);
+    });
+    const side = () => ({ target: new THREE.Vector3(), area: 0, rear: -Infinity,
+      point: new THREE.Vector3(), distanceSq: Infinity });
+    const left = side(), right = side();
+    const tri = new THREE.Triangle(), center = new THREE.Vector3(), point = new THREE.Vector3();
+    const { a, b, c } = tri;
+    const visit = (project: boolean) => {
+      for (const mesh of lamps) {
+        const { index, attributes: { position } } = mesh.geometry;
+        const read = (v: THREE.Vector3, i: number) =>
+          v.fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(mesh.matrixWorld);
+        for (let i = 0; i < (index?.count ?? position.count); i += 3) {
+          read(a, i);
+          read(b, i + 1);
+          read(c, i + 2);
+          tri.getMidpoint(center);
+          // Exclude center stop bars, cabin details and low bumper reflectors
+          // that share the red material. Weight by rear projected area, not vertex count.
+          if (Math.abs(center.x) < .35 || center.y < .58 || center.z < 1.4) continue;
+          const lamp = center.x < 0 ? left : right;
+          if (!project) {
+            const area = Math.abs((b.x-a.x)*(c.y-a.y) - (b.y-a.y)*(c.x-a.x));
+            lamp.target.addScaledVector(center, area);
+            lamp.area += area;
+            lamp.rear = Math.max(lamp.rear, a.z, b.z, c.z);
+          } else {
+            tri.closestPointToPoint(lamp.target, point);
+            const d = point.distanceToSquared(lamp.target);
+            if (d < lamp.distanceSq) {
+              lamp.distanceSq = d;
+              lamp.point.copy(point);
+            }
+          }
+        }
+      }
+    };
+    visit(false);
+    if (!left.area || !right.area) return;
+    // A curved or hollow strip can leave the centroid in empty space. Snap
+    // from its rear envelope to a real triangle before adding 20 mm clearance.
+    for (const lamp of [left, right]) lamp.target.divideScalar(lamp.area).setZ(lamp.rear);
+    visit(true);
+    if (!Number.isFinite(left.distanceSq + right.distanceSq)) return;
+    const anchor = right.point.lerp(left.point.setX(-left.point.x), .5);
+    anchor.z += .020;
+    return anchor;
   }
 
   /** Split by triangle centroid in normalized model space. Cached per chassis GLB to avoid per-race CPU stalls. */
@@ -1926,18 +2010,21 @@ export class CarModel {
       : isDrifting
         ? Math.max(1.95, 1.0 + 2.2 * heavy)
         : 1.0 + 2.2 * heavy;
-    const baseBounceOpacity = isBraking ? 0.28 + 0.08 * heavy : isDrifting ? Math.max(0.18, 0.09 + 0.22 * heavy) : 0.09 + 0.22 * heavy;
+    const daylightIdle = this.daylight && !isBraking && !isDrifting;
+    const idleBounce = daylightIdle ? .025 : .09;
+    const baseBounceOpacity = isBraking ? 0.28 + 0.08 * heavy : isDrifting ? Math.max(0.18, 0.09 + 0.22 * heavy) : idleBounce + 0.22 * heavy;
     this.rearBounceMat.opacity = baseBounceOpacity * bounceAirFade;
     const extraBounceLen = 2.0 * heavy; // 4.4 m -> 6.4 m under heavy braking
     this.rearBounceMesh.scale.set(1, 1, (4.4 + extraBounceLen) / 4.4);
     this.rearBounceMesh.position.z = this.rearBounceBaseZ + extraBounceLen * 0.5;
-    this.tailHaloMat.opacity = isBraking
+    this.tailHaloStrength = isBraking
       ? 0.72 + 0.06 * heavy
       : isDrifting
         ? Math.max(0.48, 0.28 + 0.44 * heavy)
-        : 0.28 + 0.44 * heavy;
-    const haloScaleX = isBraking ? 1.38 + 0.12 * heavy : isDrifting ? 1.06 : 0.84;
-    const haloScaleY = isBraking ? 0.92 + 0.06 * heavy : isDrifting ? 0.7 : 0.56;
+        : (daylightIdle ? .10 : .28) + 0.44 * heavy;
+    this.tailHaloMat.opacity = this.tailHaloR.material.opacity = this.tailHaloStrength;
+    const haloScaleX = isBraking ? 1.38 + 0.12 * heavy : isDrifting ? 1.06 : daylightIdle ? .62 : .84;
+    const haloScaleY = isBraking ? 0.92 + 0.06 * heavy : isDrifting ? 0.7 : daylightIdle ? .38 : .56;
     this.tailHaloL.scale.set(haloScaleX, haloScaleY, 1);
     this.tailHaloR.scale.set(haloScaleX, haloScaleY, 1);
 

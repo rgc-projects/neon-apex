@@ -77,7 +77,7 @@ export interface ModelMountProfile {
     /** Integrated center outlets that need blanking when routed elsewhere. */
     cover?: [height: number, halfWidth: number, halfHeight: number];
   };
-  /** Rear taillight halo sprite coordinates (symmetrical +-x, y, z) */
+  /** Pre-load fallback, rounded from the fitted LED anchors including rear clearance. */
   taillights: {
     x: number;
     y: number;
@@ -119,7 +119,7 @@ export const MODEL_PROFILES: Record<string, ModelMountProfile> = {
     underglow: { glowW: 3.3, glowL: 5.7, stripHalfX: 0.96, stripHalfZ: 1.95, stripY: 0.14 },
     exhaust: { y: 0.34, z: 2.46, offsets: [-0.32, 0.32], rearFace: 2.562, quadFace: 2.49, sillFace: 1.031,
       cover: [.423, .29, .102] },
-    taillights: { x: 0.76, y: 0.9, z: 2.44 },
+    taillights: { x: 0.8714, y: 1.0319, z: 2.3339 },
     hoodCam: [0, 1.18, -0.35],
   },
   // 2015 McLaren P1 GTR (PHANTOM-X) — 2.13 x 1.53 x 5.06m
@@ -138,7 +138,7 @@ export const MODEL_PROFILES: Record<string, ModelMountProfile> = {
     underglow: { glowW: 3.05, glowL: 5.65, stripHalfX: 0.92, stripHalfZ: 1.92, stripY: 0.13 },
     exhaust: { y: 0.52, z: 2.42, offsets: [-0.24, 0.24], rearFace: 2.53, quadFace: 2.502, sillFace: 1.036,
       cover: [.551, .307, .135] },
-    taillights: { x: 0.66, y: 0.64, z: 2.36 },
+    taillights: { x: 0.6243, y: 0.7378, z: 2.2474 },
     hoodCam: [0, 1.16, -0.38],
   },
   // BMW M4 Competition Touge Drift Spec (KATANA-RS) — 2.20 x 1.50 x 5.05m
@@ -155,7 +155,7 @@ export const MODEL_PROFILES: Record<string, ModelMountProfile> = {
     underglow: { glowW: 3.1, glowL: 5.6, stripHalfX: 0.94, stripHalfZ: 1.88, stripY: 0.15 },
     exhaust: { y: 0.32, z: 2.48, offsets: [-0.46, -0.3, 0.3, 0.46], rearFace: 2.527, quadFace: 2.518, sillFace: .992,
       cover: [.365, .282, .108] },
-    taillights: { x: 0.74, y: 0.84, z: 2.44 },
+    taillights: { x: 0.6436, y: 0.9335, z: 2.3615 },
     hoodCam: [0, 1.24, -0.32],
   },
   // Lamborghini Aventador S-Class Wedge (VALKYRIE-GT) — 2.42 x 1.24 x 5.09m
@@ -171,7 +171,7 @@ export const MODEL_PROFILES: Record<string, ModelMountProfile> = {
     aero: { skirtX: 1.12, skirtLen: 1.92, splitterW: 2.16, splitterZ: -2.4, diffuserZ: 2.4, addAeroSkirts: false },
     underglow: { glowW: 3.25, glowL: 5.72, stripHalfX: 1.02, stripHalfZ: 1.98, stripY: 0.13 },
     exhaust: { y: 0.42, z: 2.48, offsets: [-0.26, -0.09, 0.09, 0.26], rearFace: 2.548, quadFace: 2.496, sillFace: 1.067 },
-    taillights: { x: 0.78, y: 0.72, z: 2.46 },
+    taillights: { x: 0.6400, y: 0.8447, z: 2.3576 },
     hoodCam: [0, 1.12, -0.36],
   },
   // Khronos Concept EV Hypercar (ECLIPSE-EVO) — 2.43 x 1.20 x 4.53m
@@ -188,7 +188,7 @@ export const MODEL_PROFILES: Record<string, ModelMountProfile> = {
     aero: { skirtX: 1.14, skirtLen: 1.82, splitterW: 2.18, splitterZ: -2.2, diffuserZ: 2.14, addAeroSkirts: false },
     underglow: { glowW: 3.22, glowL: 5.2, stripHalfX: 1.02, stripHalfZ: 1.7, stripY: 0.13 },
     exhaust: { y: 0.38, z: 2.22, offsets: [-0.46, -0.18, 0.18, 0.46], rearFace: 2.269, quadFace: 2.264, sillFace: 1.137 },
-    taillights: { x: 0.74, y: 0.86, z: 2.12 },
+    taillights: { x: 0.5589, y: 0.9690, z: 1.9731 },
     hoodCam: [0, 1.1, -0.34],
   },
 };

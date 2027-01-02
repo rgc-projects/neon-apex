@@ -53,6 +53,7 @@ export const TRACK_PAINT_IBL: Partial<Record<TrackTheme, PaintIblGain>> = {
 
 const declarations = /* glsl */ `
 varying vec3 vChassisPos;
+varying vec3 vChassisNormal;
 varying vec3 vLongAxis;
 uniform int apexPattern, apexFinish, apexNumber;
 uniform vec3 apexSecondary, apexAccent, apexDoor;
@@ -79,18 +80,48 @@ float raceDigit(vec2 q, int digit, float aa) {
   return paintEdge(min((mask & horizontal)!=0 ? h : 4.0, (mask & vertical)!=0 ? v : 4.0)-.145,aa);
 }
 
-// Nearest jittered site, in two skewed layers for fractured carbon chips.
+// The projection's maximum stretch is 1 / abs(n.axis). Fade grazing planes
+// out by 4:1 and renormalize after pruning negligible contributions.
+vec3 paintWeights(vec3 n) {
+  vec3 w = pow(abs(n), vec3(4.0));
+  float sum = dot(w, vec3(1.));
+  w *= smoothstep(vec3(.03*sum), vec3(.055*sum), w);
+  return w / max(dot(w, vec3(1.)), .0001);
+}
+
+// Four surrounding sites, with jitter and tint from a single hash per site.
 float carbonChip(vec2 uv) {
   vec2 cell = floor(uv), local = fract(uv);
   float best = 9.0, tint = 0.0;
-  for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++) {
+  for(int i=0;i<=1;i++) for(int j=0;j<=1;j++) {
     vec2 off = vec2(float(i),float(j));
-    float h = hashPaint(cell+off);
-    vec2 d = off + vec2(h,hashPaint(cell+off+13.5)) - local;
+    vec3 q = fract((cell.xyx+off.xyx) * vec3(.1031,.1030,.0973));
+    q += dot(q, q.yzx + 33.33);
+    vec3 h = fract((q.xxy + q.yzz) * q.zyx);
+    vec2 d = off + (h.xy-.5)*.80 - local;
     float dist = dot(d,d);
-    if(dist<best) { best=dist; tint=h; }
+    if(dist<best) { best=dist; tint=h.z; }
   }
   return tint;
+}
+vec2 carbonPlane(vec2 uv) {
+  float chip = carbonChip(mat2(34.,14.,-14.,34.)*uv);
+  float facet = mix(chip, carbonChip(mat2(49.,-31.,31.,49.)*uv), .4);
+  // Blend reflectance, not raw tint, to retain contrast at panel transitions.
+  return vec2(.32+1.6*facet*facet, .22+.31*chip);
+}
+
+// Short machining marks. Interpolate along the cut and fade unresolved
+// transverse lines to the mean before they can shimmer in motion.
+float brushedGrain(vec2 uv) {
+  vec2 grid = uv * vec2(140., 14.);
+  float footprint = fwidth(grid.x);
+  float resolved = 1. - smoothstep(.35, 1.25, footprint);
+  vec2 cell = floor(grid);
+  float t = smoothstep(0., 1., fract(grid.y));
+  float cut = mix(hashPaint(cell), hashPaint(cell+vec2(0.,1.)), t)-.5;
+  float fine = hashPaint(floor(grid*vec2(4.,2.)))-.5;
+  return .6*cut*resolved + fine*(1.-smoothstep(.35, 1., 4.*footprint));
 }
 `;
 
@@ -110,12 +141,14 @@ if (apexFinish == 1) {
 } else if (apexFinish == 2) {
   base = mix(base,vec3(.85,.9,.98),.72);
 } else if (apexFinish == 3) {
-  float chip = carbonChip(mat2(18.,22.,-29.,37.)*sheet);
-  float chip2 = carbonChip(mat2(58.,-23.,24.,18.)*sheet);
-  float facet = mix(chip,chip2,.4);
-  float grain = sin(dot(sheet,vec2(550.,310.))+facet*40.);
-  base = (vec3(.026,.029,.035)+base*.028) * (.32+1.6*facet*facet+.09*grain);
-  roughnessFactor = .22 + .31*chip;
+  vec3 w = paintWeights(normalize(vChassisNormal));
+  vec2 carbon = vec2(0.);
+  if (w.x > 0.) carbon += w.x * carbonPlane(vChassisPos.yz);
+  if (w.y > 0.) carbon += w.y * carbonPlane(vChassisPos.xz);
+  if (w.z > 0.) carbon += w.z * carbonPlane(vChassisPos.xy);
+  carbon = mix(carbon, vec2(.79,.375), smoothstep(.005,.016,aa));
+  base = (vec3(.026,.029,.035)+base*.028) * carbon.x;
+  roughnessFactor = carbon.y;
 } else if (apexFinish == 4) {
   vec2 flake = sheet*340.;
   float seed = hashPaint(floor(flake));
@@ -125,10 +158,15 @@ if (apexFinish == 1) {
   totalEmissiveRadiance += (base*1.55+vec3(.06))*sparkle*.62;
   roughnessFactor -= sparkle*.05;
 } else if (apexFinish == 5) {
-  float grain = hashPaint(floor(vec2(sheet.x*590.,z*3.0)));
+  vec3 w = paintWeights(normalize(vChassisNormal));
+  // Keep derivatives outside any per-pixel branch. Cuts run along Z on
+  // doors and roofs, and across X on the nose and tail.
+  float grain = dot(w, vec3(brushedGrain(vChassisPos.yz),
+                            brushedGrain(vChassisPos.xz),
+                            brushedGrain(vChassisPos.yx)));
   float sheen = exp(-15.*lengthView*lengthView);
-  base = mix(base,vec3(.46,.49,.54),.62)*(.68+.35*grain+.36*sheen);
-  roughnessFactor = .31+.12*grain-.14*sheen;
+  base = mix(base,vec3(.46,.49,.54),.62)*(.855+.16*grain+.36*sheen);
+  roughnessFactor = .37+.07*grain-.14*sheen;
 }
 float layer = 0., pin = 0.;
 if (apexPattern == 1) {
@@ -280,23 +318,11 @@ export class ChassisPaint {
 
   installTrim(
     mat: THREE.MeshStandardMaterial,
+    chassis: THREE.Group,
     lighting?: VehicleLightingUniforms,
     enableDynamicLighting = false
   ): void {
-    const useDyn = Boolean(enableDynamicLighting && lighting);
-    mat.customProgramCacheKey = () => (useDyn ? 'neon-apex-paint-trim-v3_vlight' : 'neon-apex-paint-trim-v2');
-    mat.onBeforeCompile = shader => {
-      shader.uniforms.uPaintIBL = this.paintIBL;
-      let frag = filterSpecular(shader.fragmentShader);
-      if (useDyn && lighting) {
-        Object.assign(shader.uniforms, lighting);
-        frag = VEHICLE_LIGHTING_DECLARATIONS_GLSL + frag.replace(
-          '#include <lights_fragment_end>',
-          buildVehicleLightingFragmentChunk(false)
-        );
-      }
-      shader.fragmentShader = frag;
-    };
+    this.installSurface(mat, chassis, true, lighting, enableDynamicLighting);
   }
 
   private readonly uniforms = {
@@ -314,21 +340,31 @@ export class ChassisPaint {
     enableDynamicLighting = false
   ): void {
     const u = this.uniforms;
-    const useDyn = Boolean(enableDynamicLighting && lighting);
     if (carId === 'phantom-x') u.apexDoor.value.set(-.16,.51,.195);
     if (carId === 'drift-k') u.apexDoor.value.set(-.23,.63,.245);
     if (carId === 'eclipse-evo') u.apexDoor.value.set(-.34,.62,.205);
+    this.installSurface(mat, chassis, false, lighting, enableDynamicLighting);
+  }
+
+  private installSurface(
+    mat: THREE.MeshStandardMaterial, chassis: THREE.Group, trim: boolean,
+    lighting: VehicleLightingUniforms | undefined, enableDynamicLighting: boolean
+  ): void {
+    // One program per lighting path. Trim shares the finish but never the door graphics.
+    const u = trim ? { ...this.uniforms, apexPattern: { value: 0 } } : this.uniforms;
+    const useDyn = Boolean(enableDynamicLighting && lighting);
     // Batched body, preserved GLB nodes and wing parts have different local origins.
-    mat.customProgramCacheKey = () => (useDyn ? 'neon-apex-chassis-paint-v4_vlight' : 'neon-apex-chassis-paint-v3');
+    mat.customProgramCacheKey = () => (useDyn ? 'neon-apex-chassis-paint-v5_vlight' : 'neon-apex-chassis-paint-v5');
     mat.onBeforeRender = () => { u.apexInverse.value.copy(chassis.matrixWorld).invert(); };
     mat.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, u);
       shader.uniforms.uPaintIBL = this.paintIBL;
       if (useDyn && lighting) Object.assign(shader.uniforms, lighting);
       shader.vertexShader = `uniform mat4 apexInverse;
-        varying vec3 vChassisPos; varying vec3 vLongAxis;
+        varying vec3 vChassisPos; varying vec3 vChassisNormal; varying vec3 vLongAxis;
         ` + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
           vChassisPos = ((apexInverse * modelMatrix) * vec4(transformed,1.)).xyz;
+          vChassisNormal = mat3(apexInverse * modelMatrix) * normal;
           vLongAxis = mat3(viewMatrix) * vec3(apexInverse[0].z,apexInverse[1].z,apexInverse[2].z);`);
       let frag = declarations + (useDyn ? VEHICLE_LIGHTING_DECLARATIONS_GLSL : '') +
         filterSpecular(shader.fragmentShader).replace('#include <normal_fragment_maps>',

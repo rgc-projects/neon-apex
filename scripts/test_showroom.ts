@@ -96,7 +96,7 @@ for (const desktop of [true, false]) {
   const mainMat = makeMat();
   const trimMat = makeMat();
   paintA.install(mainMat, chassis, 'phantom-x');
-  paintA.installTrim(trimMat);
+  paintA.installTrim(trimMat, chassis);
   const compile = (mat: THREE.MeshStandardMaterial) => {
     const shader = {
       uniforms: {} as Record<string, { value: unknown }>,
@@ -110,15 +110,33 @@ for (const desktop of [true, false]) {
     assert.ok(shader.fragmentShader.includes('if (any(notEqual(uPaintIBL, vec2(1.0))))'));
     assert.ok(shader.fragmentShader.includes('if (cy > 0.70)'));
     assert.ok(shader.fragmentShader.includes('if (p > 0.32)'));
-    return shader.uniforms.uPaintIBL as { value: THREE.Vector2 };
+    assert.ok(shader.vertexShader.includes('vChassisNormal = mat3(apexInverse * modelMatrix) * normal'));
+    assert.ok(shader.fragmentShader.includes('pow(abs(n), vec3(4.0))'));
+    assert.ok(shader.fragmentShader.includes('w / max(dot(w, vec3(1.))'));
+    const carbon = shader.fragmentShader.split('apexFinish == 3)')[1].split('apexFinish == 4)')[0];
+    const titanium = shader.fragmentShader.split('apexFinish == 5)')[1].split('float layer')[0];
+    for (const branch of [carbon, titanium]) {
+      assert.ok(branch.includes('paintWeights(normalize(vChassisNormal))'));
+      assert.ok(!branch.includes('sheet'));
+    }
+    for (const plane of ['yz', 'xz', 'xy']) assert.ok(carbon.includes(`carbonPlane(vChassisPos.${plane})`));
+    for (const plane of ['yz', 'xz', 'yx']) assert.ok(titanium.includes(`brushedGrain(vChassisPos.${plane})`));
+    assert.match(shader.fragmentShader, /float brushedGrain\([^}]+fwidth\(grid.x\)/);
+    return shader.uniforms;
   };
-  const uMain = compile(mainMat);
-  const uTrim = compile(trimMat);
-  assert.equal(uMain, uTrim, 'primary and trim paint must share the same per-car uPaintIBL uniform');
+  const main = compile(mainMat), trim = compile(trimMat);
+  const uMain = main.uPaintIBL as { value: THREE.Vector2 };
+  assert.equal(main.apexFinish, trim.apexFinish);
+  assert.equal(main.apexInverse, trim.apexInverse);
+  paintA.setLivery('circuit-number', 0xffffff, 0xff0000, 42);
+  assert.equal(main.apexPattern.value, 9);
+  assert.equal(trim.apexPattern.value, 0);
+  assert.equal(mainMat.customProgramCacheKey(), trimMat.customProgramCacheKey());
+  assert.equal(uMain, trim.uPaintIBL, 'primary and trim paint must share the same per-car uPaintIBL uniform');
 
   const otherMat = makeMat();
   paintB.install(otherMat, chassis, 'valkyrie-gt');
-  const uOther = compile(otherMat);
+  const uOther = compile(otherMat).uPaintIBL;
   assert.notEqual(uMain, uOther, 'distinct cars must own independent uPaintIBL uniforms');
 
   const vMain = mainMat.version, vTrim = trimMat.version;

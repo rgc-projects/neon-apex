@@ -7,6 +7,16 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ## [Unreleased — v2.5.8 Staging] — 2027-01-02
 
+- **v3.7.4 方案 A 车辆材质与尾灯 3A 精修（Gemini 统筹验收 × GPT `gpt-6.3-astra` 实施 · 0 MB 新增资产 · 164.9 FPS / 3.27 ms GPU 零开销 · `src/vehicle/ChassisPaint.ts`, `src/vehicle/CarModel.ts`, `src/vehicle/ModelMountProfiles.ts`, `scripts/test_showroom.ts`, `scripts/test_glb_mounts.ts`）**：
+  - **P1-01｜车体空间三平面（Triplanar）锻造碳纤维 + 导数滤波拉丝钛合金 + 副漆统一同步（[ChassisPaint.ts](file:///e:/AI/google/neon-apex/src/vehicle/ChassisPaint.ts)）**：
+    - 锻造碳纤维改用 `vChassisNormal` 四次方权重三平面投影（`paintWeights`，自动剔除 `<3%` 掠射平面并按反射率/粗糙度混合，远距 `aa` 平滑去闪烁），彻底消除 5 台车曲面 `9.5%–19.4%` 的 `>4:1` 斜向条纹拉伸；并将单平面 9 格采样精简为 4 格单哈希以保证手机端与桌面端零性能退化；
+    - 拉丝钛合金改用分支外安全导数（`fwidth`）滤波的三平面定向拉丝工艺纹（车门/车顶沿车身纵向、前后保沿横向），彻底去除曲面木纹感与运动闪噪；
+    - `installTrim()` 复用同一车漆着色器程序（`apexPattern = 0`），让 `secondaryPaintMat`（如 `ECLIPSE-EVO` 侧裙/后唇）自动同步 5 种程序化高级漆面且绝不重复车门号码/拉花，同时净减 1 个着色器程序；
+  - **P1-02｜5 台车真实 GLB 尾灯自动贴合 + 车壳深度遮挡与双轴视角衰减 + 晴昼待机路面红光收敛（[CarModel.ts](file:///e:/AI/google/neon-apex/src/vehicle/CarModel.ts), [ModelMountProfiles.ts](file:///e:/AI/google/neon-apex/src/vehicle/ModelMountProfiles.ts)）**：
+    - 载入 GLB 时按 `brakeLightMat` 真实三角面投影面积自动拟合左右外侧 LED 灯组并精确外推 `20 mm`（`WeakMap` 模板级缓存，零每局开销；5 车 10 灯实测贴合误差全部收敛至 **`16.00–21.03 mm`**，彻底替代旧版 `131–252 mm` 浮空），同步更新预载静态坐标；
+    - 启用 `depthTest: true` 尊重车壳/尾翼真实深度遮挡，并将左右尾灯光晕拆分为独立透明度实例，结合车尾朝向与横向偏角实现近/远侧独立平滑衰减（大厅转盘侧视角彻底告别漂浮红球，正后/后 3/4 视域饱满立体）；
+    - 晴昼 5 图未踩刹车待机态自动收敛尾灯光晕（`0.10` / `0.62×0.38`）与地面红晕（`0.025`），踩刹车警示爆发与夜景/黄昏/展厅氛围 100% 保留；
+  - **全量验证全绿**：[test_showroom.ts](file:///e:/AI/google/neon-apex/scripts/test_showroom.ts) 与 [test_glb_mounts.ts](file:///e:/AI/google/neon-apex/scripts/test_glb_mounts.ts) 补齐三平面着色器、5 车 10 灯 `≤40 mm` 自动锚点、方向性衰减与晴昼待机隔离回归断言；33/33 全套单测、5,760 组真 GLB 组合、三端 `check:strip`、Chrome 70 审计与 3 轮 Ultra 对照压测（`164.9 FPS` / `3.27 ms GPU` / `366 DrawCall`）全部通过。
 - **v3.7.3 真 3A 汽车双层车漆物理标定 × 晴昼 5 图 `Y = 0.280` 标准天空辐射能量基准（对标 Frostbite PBR / Gran Turismo 7 / Forza Motorsport · Gemini × GPT `gpt-6.3-astra` 645 万采样 BRDF 联合标定 · `src/vehicle/ChassisPaint.ts`, `src/vehicle/CarModel.ts`, `scripts/test_showroom.ts`）**：
   - **原厂双层汽车漆（`stock`）物理重标定（[ChassisPaint.ts](file:///e:/AI/google/neon-apex/src/vehicle/ChassisPaint.ts) & [CarModel.ts](file:///e:/AI/google/neon-apex/src/vehicle/CarModel.ts)）**：将原厂车漆金属度/粗糙度由近似纯金属的 `0.84 / 0.15` 校准至真 3A 商业双层金属漆区间 **`0.68 / 0.20`**（副漆 `0.62 / 0.24` 同步至玩家与 AI 构造默认值），使底漆漫反射显色权重翻倍（`16% → 32%`）、彻底告别暗角发灰/纯金属吃黑，同时保留满额 `clearcoat: 1.0, clearcoatRoughness: 0.04` 液态清漆锐利镜面高光；`metallic`（`0.96 / 0.13`）与 `chrome`（`1.0 / 0.04`）档位保持鲜明质感区分；
   - **晴昼 5 图统一对齐 3A 标准天空能量 `Y = 0.280`（不再盲从单张参考图 · 落入 `PhotometrySpec` 晴昼 `[0.25, 0.60]` 黄金区）**：将 5 张晴昼 HDRI 的球面立体角车漆倍率统一抬升至 3A 标准清透亮度（`manx [0.794, 0.902]`、`canyon [1.287, 1.972]`、`sakura [1.250, 1.716]`、`nujiang [1.753, 2.564]`、`dune [2.753, 4.241]`），并按 9 种车漆光学特性同步精调 `DAYLIGHT_PAINT_IBL`；
