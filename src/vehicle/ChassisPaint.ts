@@ -14,7 +14,7 @@ const patternIds: Record<LiveryPatternId, number> = {
 
 // Surface effect, metalness, roughness, environment, coat weight, coat roughness.
 const finishes: Record<PaintFinish, readonly [number, number, number, number, number, number]> = {
-  stock: [0, .84, .15, 1.85, 1, .04],
+  stock: [0, .68, .20, 1.85, 1, .04],
   metallic: [0, .96, .13, 2.15, 1, .045],
   satin: [0, .62, .34, 1.25, .35, .28],
   matte: [0, .28, .64, .72, 0, .65],
@@ -28,27 +28,27 @@ const finishes: Record<PaintFinish, readonly [number, number, number, number, nu
 export type PaintIblGain = readonly [number, number];
 
 // Daylight two-channel IBL reflection gains: [base specular radiance, clearcoat sky reflection].
-// Calibrated at Sakura reference; combined with TRACK_PAINT_IBL for cross-biome consistency.
+// Calibrated against AAA daylight effective upper-sky target Y = 0.280 (PhotometrySpec DAYLIGHT [0.25, 0.60]).
 export const DAYLIGHT_PAINT_IBL: Record<PaintFinish, PaintIblGain> = {
-  stock: [0.84, 0.55],
-  metallic: [0.82, 0.60],
+  stock: [0.84, 1.00],
+  metallic: [0.82, 0.88],
   satin: [0.94, 0.82],
   matte: [1.00, 1.00],
-  iridescent: [0.88, 0.65],
-  chrome: [0.96, 0.90],
+  iridescent: [0.84, 0.85],
+  chrome: [0.80, 0.70],
   'forged-carbon': [0.94, 0.75],
-  'candy-flake': [0.86, 0.60],
+  'candy-flake': [0.86, 0.90],
   'brushed-titanium': [0.93, 0.85],
 };
 
 // Solid-angle-weighted spherical HDRI luminance normalization across the 5 daylight tracks
-// (referenced to Sakura = [1, 1]; night, dusk, and showroom strictly stay [1, 1]).
+// targeting AAA effective upper-sky Y = 0.280; night, dusk, and showroom strictly stay [1, 1].
 export const TRACK_PAINT_IBL: Partial<Record<TrackTheme, PaintIblGain>> = {
-  manx: [0.635111, 0.418272],
-  canyon: [1.029710, 0.834736],
-  sakura: [1.000000, 1.000000],
-  nujiang: [1.402509, 1.402509],
-  dune: [2.202405, 1.892079],
+  manx: [0.79388875, 0.901922],
+  canyon: [1.2871375, 1.972039],
+  sakura: [1.2500000, 1.715621],
+  nujiang: [1.75313625, 2.564221],
+  dune: [2.75300625, 4.240572],
 };
 
 const declarations = /* glsl */ `
@@ -218,6 +218,13 @@ function filterSpecular(fragment: string): string {
         radiance *= uPaintIBL.x;
         #ifdef USE_CLEARCOAT
           clearcoatRadiance *= uPaintIBL.y;
+          if (any(notEqual(uPaintIBL, vec2(1.0)))) {
+            float cy = dot(clearcoatRadiance, vec3(0.2126, 0.7152, 0.0722));
+            if (cy > 0.70) {
+              float cd = cy - 0.70;
+              clearcoatRadiance *= (0.70 + cd / (1.0 + 2.0 * cd)) / cy;
+            }
+          }
         #endif
       #endif`
     )
@@ -231,6 +238,14 @@ function filterSpecular(fragment: string): string {
           float over = paintY - 0.78;
           float softY = 0.78 + over / (1.0 + over * 1.18);
           outgoingLight *= softY / paintY;
+        }
+        if (any(notEqual(uPaintIBL, vec2(1.0)))) {
+          float y = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+          float p = max(max(outgoingLight.r, outgoingLight.g), outgoingLight.b) - y;
+          if (p > 0.32) {
+            float d = p - 0.32;
+            outgoingLight = vec3(y) + (outgoingLight - vec3(y)) * ((0.32 + d / (1.0 + d / 0.16)) / p);
+          }
         }
       }
       outgoingLight = min(outgoingLight, vec3(65000.0));

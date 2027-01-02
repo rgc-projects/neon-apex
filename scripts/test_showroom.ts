@@ -107,6 +107,9 @@ for (const desktop of [true, false]) {
     assert.ok(shader.fragmentShader.includes('uniform vec2 uPaintIBL;'));
     assert.ok(shader.fragmentShader.includes('radiance *= uPaintIBL.x;'));
     assert.ok(shader.fragmentShader.includes('clearcoatRadiance *= uPaintIBL.y;'));
+    assert.ok(shader.fragmentShader.includes('if (any(notEqual(uPaintIBL, vec2(1.0))))'));
+    assert.ok(shader.fragmentShader.includes('if (cy > 0.70)'));
+    assert.ok(shader.fragmentShader.includes('if (p > 0.32)'));
     return shader.uniforms.uPaintIBL as { value: THREE.Vector2 };
   };
   const uMain = compile(mainMat);

@@ -555,14 +555,14 @@ export class CarModel {
     this.paintMat = mobileGpu
       ? new THREE.MeshStandardMaterial({
           color: bodyHex,
-          metalness: 0.86,
-          roughness: 0.14,
+          metalness: 0.68,
+          roughness: 0.2,
           envMapIntensity: 1.85,
         })
       : new THREE.MeshPhysicalMaterial({
           color: bodyHex,
-          metalness: 0.82,
-          roughness: 0.15,
+          metalness: 0.68,
+          roughness: 0.2,
           clearcoat: 1.0,
           clearcoatRoughness: 0.04,
           envMapIntensity: 1.85,
@@ -572,14 +572,14 @@ export class CarModel {
     this.secondaryPaintMat = mobileGpu
       ? new THREE.MeshStandardMaterial({
           color: spec.secondaryColor,
-          metalness: 0.8,
-          roughness: 0.18,
+          metalness: 0.62,
+          roughness: 0.24,
           envMapIntensity: 1.6,
         })
       : new THREE.MeshPhysicalMaterial({
           color: spec.secondaryColor,
-          metalness: 0.78,
-          roughness: 0.2,
+          metalness: 0.62,
+          roughness: 0.24,
           clearcoat: 0.9,
           clearcoatRoughness: 0.08,
           envMapIntensity: 1.6,
