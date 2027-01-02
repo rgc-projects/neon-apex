@@ -60,49 +60,21 @@ vec3 ground = texture2D(map, uvY).rgb;
 #ifdef MANX_MEADOW
   vec3 meadowMacro = texture2D(map, mUvY).rgb;
   ground = mix(ground, meadowMacro, 0.58);
-  // British Isle of Man Voronoi patchwork pastures + crisp hedgerow borders + Snaefell upland heather moorland (0 extra tris/textures)
-  vec2 fwCoord = vTerrainWorldPos.xz / 118.0;
-  fwCoord += 0.18 * vec2(sin(fwCoord.y * 1.9 + fwCoord.x * 0.7), cos(fwCoord.x * 1.7 - fwCoord.y * 0.8));
-  vec2 fCell = floor(fwCoord);
-  vec2 fFrac = fract(fwCoord);
-  float fD1 = 8.0;
-  float fD2 = 8.0;
-  float fId = 0.0;
-  for (int fj = -1; fj <= 1; fj++) {
-    for (int fi = -1; fi <= 1; fi++) {
-      vec2 fn = vec2(float(fi), float(fj));
-      vec2 fc = fCell + fn;
-      vec2 fh = fract(sin(vec2(dot(fc, vec2(127.1, 311.7)), dot(fc, vec2(269.5, 183.3)))) * 43758.5453);
-      vec2 fr = fn + 0.16 + 0.68 * fh - fFrac;
-      float fd = dot(fr, fr);
-      if (fd < fD1) {
-        fD2 = fD1;
-        fD1 = fd;
-        fId = fh.x;
-      } else if (fd < fD2) {
-        fD2 = fd;
-      }
-    }
-  }
-  float fEdge = sqrt(fD2) - sqrt(fD1);
-  // Distinct British countryside agricultural palette: deep emerald pasture, clover meadow, sunlit golden hayfield, warm olive field
-  vec3 pastureA = vec3(0.68, 0.88, 0.64);
-  vec3 pastureB = vec3(0.92, 1.02, 0.74);
-  vec3 pastureC = vec3(1.24, 1.08, 0.70);
-  vec3 pastureD = vec3(0.98, 0.90, 0.68);
-  vec3 fieldTint = fId < 0.28 ? pastureA : fId < 0.56 ? pastureB : fId < 0.80 ? pastureC : pastureD;
-  float finePatch = 0.5 + 0.5 * cos(vTerrainWorldPos.x * 0.031 - vTerrainWorldPos.z * 0.027);
-  fieldTint *= (0.94 + 0.12 * finePatch);
-  // Snaefell highland transition: above 110m fade farmland patchwork into wild purple-russet heather & bracken moorland
-  float moorNoise = 18.0 * sin(vTerrainWorldPos.x * 0.009 + vTerrainWorldPos.z * 0.007);
-  float moorMask = smoothstep(105.0, 200.0, vTerrainWorldPos.y + moorNoise);
-  float lowLandMask = (1.0 - moorMask) * (1.0 - steep) * smoothstep(2.0, 14.0, vTerrainWorldPos.y);
-  // Crisp dark-olive hedgerow / dry-stone field boundary bands in lowland pastures
-  float hedgeLine = (1.0 - smoothstep(0.018, 0.088, fEdge)) * lowLandMask;
-  vec3 moorTint = mix(vec3(0.78, 0.72, 0.58), vec3(0.66, 0.56, 0.56), finePatch);
-  vec3 finalTint = mix(fieldTint, moorTint, moorMask);
-  finalTint = mix(finalTint, vec3(0.32, 0.42, 0.28), hedgeLine * 0.72);
-  ground *= finalTint;
+  // Seamless multi-octave Manx rolling meadow & Snaefell heather moorland variation (0 sharp cell seams, 0 extra tris)
+  float broadSwell = 0.5 + 0.5 * sin(vTerrainWorldPos.x * 0.0085 + vTerrainWorldPos.z * 0.0068 + 1.4 * cos(vTerrainWorldPos.z * 0.0055 - vTerrainWorldPos.x * 0.0062));
+  float midMeadow = 0.5 + 0.5 * sin(vTerrainWorldPos.x * 0.021 - vTerrainWorldPos.z * 0.017 + 1.1 * sin(vTerrainWorldPos.z * 0.012 + vTerrainWorldPos.x * 0.011));
+  float fineClover = 0.5 + 0.5 * cos(vTerrainWorldPos.x * 0.043 + vTerrainWorldPos.z * 0.037);
+  vec3 lushValley = vec3(0.76, 0.92, 0.72);
+  vec3 sunlitPasture = vec3(1.06, 1.06, 0.82);
+  vec3 warmGrass = vec3(1.14, 1.04, 0.78);
+  vec3 lowlandTint = mix(lushValley, sunlitPasture, smoothstep(0.18, 0.82, broadSwell * 0.65 + midMeadow * 0.35));
+  lowlandTint = mix(lowlandTint, warmGrass, smoothstep(0.55, 0.95, midMeadow) * 0.35);
+  lowlandTint *= (0.94 + 0.12 * fineClover);
+  // Snaefell highland transition: smoothly blend into wild russet-heather & bracken moorland above 110m
+  float moorNoise = 22.0 * sin(vTerrainWorldPos.x * 0.008 + vTerrainWorldPos.z * 0.0065);
+  float moorMask = smoothstep(105.0, 205.0, vTerrainWorldPos.y + moorNoise);
+  vec3 moorTint = mix(vec3(0.80, 0.75, 0.60), vec3(0.68, 0.60, 0.58), midMeadow * 0.7 + fineClover * 0.3);
+  ground *= mix(lowlandTint, moorTint, moorMask);
   ground = mix(ground, texture2D(uRock, uvY).rgb, steep);
 #elif defined(SAKURA) || defined(VOLCANIC)
   ground = mix(ground, texture2D(uRock, uvY).rgb, steep);

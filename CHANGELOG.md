@@ -7,8 +7,8 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ## [Unreleased — v2.5.8 Staging] — 2027-01-02
 
-- **v3.7.0-W2「Living Landscapes」Wave 2（曼岛 TT 山海环道 `isle-of-man` 英伦 Voronoi 田埂拼布、干砌石墙与金雀花丛 · 移动端零增树零增灌木 · `src/render/terrain/TriplanarTerrainMaterial.ts`, `src/track/RegionalProps.ts`, `src/track/SceneryBuilder.ts`, `scripts/test_world_surfaces.ts`）**：
-  - **0 新增三角面/贴图的英伦田埂牧场拼布与 Snaefell 石楠苔原过渡（[TriplanarTerrainMaterial.ts](file:///e:/AI/google/neon-apex/src/render/terrain/TriplanarTerrainMaterial.ts)）**：在 `#ifdef MANX_MEADOW` 新增 118 m 尺度 Voronoi 田块着色（深翠牧场 / 三叶草绿地 / 日晒麦浪金黄 / 暖橄榄草场交替）与柔化树篱田埂暗带，并在海拔 105–200 m 自动淡入 Snaefell 紫褐石楠高地苔原，桌面与手机端同享且 0 几何/贴图开销；
+- **v3.7.0-W2「Living Landscapes」Wave 2（曼岛 TT 山海环道 `isle-of-man` 无缝草坡层次、Snaefell 石楠高地、干砌石墙与金雀花丛 · 移动端零增树零增灌木 · `src/render/terrain/TriplanarTerrainMaterial.ts`, `src/track/RegionalProps.ts`, `src/track/SceneryBuilder.ts`, `scripts/test_world_surfaces.ts`）**：
+  - **0 新增三角面/贴图的无缝连绵草坡与 Snaefell 石楠高地（[TriplanarTerrainMaterial.ts](file:///e:/AI/google/neon-apex/src/render/terrain/TriplanarTerrainMaterial.ts)）**：在 `#ifdef MANX_MEADOW` 采用连续多尺度有机草场渐变（深翠谷地草场 / 日晒牧草 / 暖绿坡面无任何拼块硬边）并在海拔 105–205 m 平滑过渡为 Snaefell 紫褐石楠苔原，桌面与手机端同享且 0 几何/贴图开销；
   - **1 DrawCall 合批曼岛干砌石墙（[RegionalProps.ts](file:///e:/AI/google/neon-apex/src/track/RegionalProps.ts) `buildManxRegionalProps`）**：复用 `shared-trim.webp` 英伦石墙贴图带与法线，沿道格拉斯/村镇及乡间路侧自然分段布设带收坡的 1.35 m 风化干砌石墙（独立确定性 RNG 保护原有 2,328 棵扫描树与 620 丛灌木坐标 100% 零漂移，严格避开全部农舍、弯道护栏与 Snaefell 高架段）；
   - **0 净增面数的曼岛金雀花丛（[SceneryBuilder.ts](file:///e:/AI/google/neon-apex/src/track/SceneryBuilder.ts)）**：将现有 620 丛 `shrub_04` 按空间噪声将约 30% 拆分为暖金黄曼岛金雀花（`0xe6b626`），零新增三角面点亮英伦乡道层次；
   - **全量门禁全绿**：[test_world_surfaces.ts](file:///e:/AI/google/neon-apex/scripts/test_world_surfaces.ts) 校验全部 620 丛绿灌木+金雀花、230 栋农舍、2,328–2,521 棵树与 `manx_drystone_walls` 零浮空/埋地/浸没，三端 `check:strip`（`38.12 MiB / 512 MB`）、Chrome 70 审计与 4 机位 `1600×900` 实机抓拍 0 报错通过。
