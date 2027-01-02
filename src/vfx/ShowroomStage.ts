@@ -54,7 +54,23 @@ export class ShowroomStage {
   private savedRim = { color: 0xffffff, intensity: 0.7, pos: new THREE.Vector3() };
   private savedPointIntensities: number[] = [];
 
-  constructor(private readonly host: ShowroomStageHost) {}
+  declare labRaceRenderParity?: boolean;
+  declare readonly setLabRaceRenderParity: (enabled: boolean) => void;
+
+  constructor(private readonly host: ShowroomStageHost) {
+    if (import.meta.env.DEV) {
+      // Only the pedestal is mounted at construction, before any cars or studio meshes.
+      const pedestal = host.showcaseGroup.children.slice();
+      let fill: number[] = [];
+      this.setLabRaceRenderParity = enabled => {
+        if (enabled === !!this.labRaceRenderParity || this.mode !== 'track') return;
+        this.labRaceRenderParity = enabled;
+        if (enabled) fill = host.studioPointLights.map(light => light.intensity);
+        host.studioPointLights.forEach((light, i) => { light.intensity = enabled ? 0 : fill[i]; });
+        pedestal.forEach(part => { part.visible = !enabled; });
+      };
+    }
+  }
 
   public getMode(): ShowroomBackdropMode {
     return this.mode;
@@ -77,6 +93,7 @@ export class ShowroomStage {
 
   public setMode(next: ShowroomBackdropMode): void {
     if (this.mode === next) return;
+    if (import.meta.env.DEV) this.setLabRaceRenderParity(false);
     if (this.mode === 'track') this.captureWorldState();
     this.clearStageMeshes();
     this.mode = 'track';

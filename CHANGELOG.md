@@ -7,6 +7,11 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ## [Unreleased — v2.5.8 Staging] — 2027-01-02
 
+- **NEON APEX LAB 3.1 — Track Inspector 赛道巡检与自由飞行升级（Gemini × GPT `gpt-6.3-astra` 联合审计与实施 · 仅 `DEV` 生效、三端生产 JS 逐字节零变动 · `src/dev/DevApexLab.ts`, `src/dev/tabs/SceneLightTab.ts`, `src/dev/FreeFlyCamera.ts`, `src/dev/TrackMap.ts`, `src/dev/LivePracticeHUD.ts`, `src/dev/LabI18n.ts`, `src/dev/LabSession.ts`, `src/dev/LabTypes.ts`, `src/game/GameEngine.ts`, `src/vfx/ShowroomStage.ts`）**：
+  - **修复 3 项 P0 缺陷**：① 切入「赛道检查」页签、切换赛道或操作小地图时自动进入 `track` 真「实景」并同步底栏状态（彻底修复选赛道后被重新扣回摄影棚的问题）；② 修复展车光照/路灯/隧道系数与车灯投影始终硬编码采样起点 `16 m` 的偏差，瞬移到任意进度（如地下高速隧道 `88%`）均按真实路段采样；③ 新增默认开启的「真实比赛渲染」模式（隐藏展台转盘、将 2 盏展厅补光点光源归零且不触发 Shader 重编译、切回真实比赛调色与阴影覆盖，退出自动无损恢复）；
+  - **一键「从此处落地试驾」与比赛内全能瞬移**：在赛道检查器任意位置一键落地 0 AI 自由试驾（`R` 复位至当前检查点、`F9` 返回原机位）；试驾 HUD 补齐 `1–5` 五档快跳、`[`/`]` ±5%（`Shift` ±1%）步进，以及**直接点击左下角小地图任意点瞬移**；
+  - **专业 2D 小地图 + 自由飞行相机（`F8`）+ 视口降噪**：[TrackMap.ts](file:///e:/AI/google/neon-apex/src/dev/TrackMap.ts) 等比例显示与连续拖拽、米级微调（`±10 / 100 / 500 m`）、自动提取隧道/跳台/加速带快捷书签、动态 14 条赛道标题、原地无损还原光照（天光滑块下限降至 `0.0`）；新增 [FreeFlyCamera.ts](file:///e:/AI/google/neon-apex/src/dev/FreeFlyCamera.ts)（`WASD + Q/E + Shift/Alt + 鼠标拖拽 + 滚轮调速`，支持一键把车瞬移至相机下方），进入「赛道检查」自动隐藏选车栏与 PI 卡片；
+  - **全量门禁全绿**：`tsc --noEmit`、33/33 自动化测试、三端 `check:strip`（0 DEV 泄漏，生产 JS 逐字节零变化）、Chrome 70 审计、三视口实测 0 报错、Ultra 压测稳锁 **S 级 · 164.9 FPS**。
 - **v3.7.0-W2「Living Landscapes」Wave 2（曼岛 TT 山海环道 `isle-of-man` 无缝草坡层次、Snaefell 石楠高地、干砌石墙与金雀花丛 · 移动端零增树零增灌木 · `src/render/terrain/TriplanarTerrainMaterial.ts`, `src/track/RegionalProps.ts`, `src/track/SceneryBuilder.ts`, `scripts/test_world_surfaces.ts`）**：
   - **0 新增三角面/贴图的无缝连绵草坡与 Snaefell 石楠/灰岩山体修复（[TriplanarTerrainMaterial.ts](file:///e:/AI/google/neon-apex/src/render/terrain/TriplanarTerrainMaterial.ts), [AerialPerspective.ts](file:///e:/AI/google/neon-apex/src/render/world/AerialPerspective.ts)）**：在 `#ifdef MANX_MEADOW` 采用连续多尺度有机草场渐变与 Snaefell 高地石楠过渡；修复旧版在 37 m 粗网格山体上混入 72% `faceWorld` 平面法线导致的 Snaefell 巨大三角形棱面割裂，并将曼岛崖壁贴图由误配的橘色横条纹怒江砂岩切换为旋转宏尺度 `basalt-rock` 曼岛风化灰岩（0 新增资产，手机端更轻）；
   - **1 DrawCall 合批曼岛干砌石墙（[RegionalProps.ts](file:///e:/AI/google/neon-apex/src/track/RegionalProps.ts) `buildManxRegionalProps`）**：复用 `shared-trim.webp` 英伦石墙贴图带与法线，沿道格拉斯/村镇及乡间路侧自然分段布设带收坡的 1.35 m 风化干砌石墙（独立确定性 RNG 保护原有 2,328 棵扫描树与 620 丛灌木坐标 100% 零漂移，严格避开全部农舍、弯道护栏与 Snaefell 高架段）；

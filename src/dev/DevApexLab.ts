@@ -16,6 +16,7 @@ import { HotspotOverlay, HotspotTarget } from './HotspotOverlay';
 import { lt } from './LabI18n';
 import { LabSession, LabSessionSnapshot } from './LabSession';
 import { DevHostContext } from './LabTypes';
+import { FreeFlyCamera } from './FreeFlyCamera';
 import { LivePracticeHUD } from './LivePracticeHUD';
 import { enhanceCollapsibleSections, enhancePrecisionSliders } from './PrecisionControls';
 import { PROVING_GROUND_TRACK, PROVING_GROUND_ZONES } from './ProvingGroundTrack';
@@ -102,10 +103,7 @@ body.devlab-open .app-shell-bar {
   font: 700 9.5px/1 ui-monospace, Consolas, monospace;
 }
 body.in-race #dev-apex-lab-pill,
-body:has(#settings-modal:not(.hidden)) #dev-apex-lab-pill,
-body:has(#achievements-modal:not(.hidden)) #dev-apex-lab-pill,
-body:has(#car-shop-modal:not(.hidden)) #dev-apex-lab-pill,
-body:has(#race-mods-popover:not(.hidden)) #dev-apex-lab-pill,
+#dev-apex-lab-pill[hidden],
 body.garage-open #dev-apex-lab-pill,
 body.dealership-open #dev-apex-lab-pill,
 body.shell-subpage #dev-apex-lab-pill,
@@ -118,7 +116,7 @@ body.devlab-driving #dev-apex-lab-pill {
 #dev-apex-lab-panel {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   position: fixed;
-  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0;
   z-index: 9500;
   display: flex;
   flex-direction: column;
@@ -897,6 +895,15 @@ body.devlab-driving #dev-apex-lab-pill {
   background: #070b12;
   display: block;
 }
+#dev-apex-lab-panel.inspecting .dlab-car-dock,
+#dev-apex-lab-panel.inspecting .dlab-perf-card { display: none; }
+.dlab-chart-canvas.dlab-track-map { height: auto; border: 0; cursor: crosshair; touch-action: none; }
+.dlab-track-readout { font: 11px/1.5 Consolas, monospace; color: #bae6fd; }
+.dlab-bookmarks { display: flex; flex-wrap: wrap; gap: 4px; }
+.dlab-bookmarks .dlab-btn { padding: 3px 7px; border-radius: 12px; font-size: 10px; }
+body.devlab-pg-free:not(.devlab-pg-drawer-open) #minimap-canvas {
+  pointer-events: auto; cursor: crosshair; touch-action: none;
+}
 .dlab-fft-canvas {
   width: 100%;
   height: 64px;
@@ -1302,7 +1309,7 @@ body.devlab-driving #dev-apex-lab-pill {
 /* ── 3D ForzaVista Hotspots ── */
 .dlab-hotspots {
   position: fixed;
-  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0;
   z-index: 9480;
   pointer-events: none;
 }
@@ -1342,7 +1349,7 @@ body.devlab-driving #dev-apex-lab-pill {
 /* ── Command Palette (Ctrl+K) & Shortcuts Modal ── */
 .dlab-modal-backdrop {
   position: fixed;
-  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0;
   z-index: 9800;
   background: rgba(4, 7, 13, 0.65);
   backdrop-filter: blur(6px);
@@ -1444,7 +1451,7 @@ body.devlab-driving #dev-apex-lab-pill {
 /* ── Proving Ground Free-Drive HUD & Live-Tune Drawer ── */
 #dev-apex-live-hud.dlab-pg-hud {
   position: fixed;
-  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0;
   z-index: 9520;
   pointer-events: none;
   font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -1568,6 +1575,17 @@ body.devlab-driving #dev-apex-lab-pill {
   margin-top: 4px;
 }
 
+.dlab-pg-hint {
+  position: fixed;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #bae6fd;
+  font-size: 11px;
+  padding: 3px 9px;
+  background: rgba(11,15,23,.8);
+  border-radius: 6px;
+}
 .dlab-pg-telemetry {
   position: fixed;
   top: 66px;
@@ -1671,6 +1689,32 @@ body.devlab-driving #dev-apex-lab-pill {
 }
 .dlab-live-nums b { color: #38bdf8; }
 
+@media (max-height: 540px), (max-width: 1420px) {
+  .dlab-pg-hint { display: none; }
+  body.devlab-pg-free #hud-overlay .hud-right-tools {
+    position: fixed !important;
+    /* Override TouchControls' inline placement only during free practice. */
+    top: calc(60px + env(safe-area-inset-top)) !important;
+    left: 50% !important;
+    right: auto !important;
+    transform: translateX(-50%) !important;
+    justify-content: center;
+  }
+  .dlab-pg-badge-wrap { display: none; }
+}
+@media (max-height: 540px), (pointer: coarse) {
+  body.devlab-pg-free .dlab-pg-telemetry { display: none; }
+  .dlab-pg-actions .dlab-btn { padding: 4px 6px; font-size: 10px; }
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  body.devlab-pg-free #hud-overlay .hud-right-tools {
+    top: calc(125px + env(safe-area-inset-top)) !important;
+    width: calc(100% - 24px) !important;
+  }
+  body.touch-mode.devlab-pg-free .hud-bottom-left,
+  body.touch-mode.devlab-pg-free .hud-bottom-right { top: calc(170px + env(safe-area-inset-top)); }
+  body.devlab-pg-free .dlab-pg-drawer { top: calc(125px + env(safe-area-inset-top)); }
+}
 @media (max-width: 1420px) {
   .dlab-metrics .dlab-m-mem { display: none; }
 }
@@ -1694,7 +1738,6 @@ body.devlab-driving #dev-apex-lab-pill {
   }
   .dlab-stage-bar > * { flex: none; }
   .dlab-stage-bar .dlab-btn { padding: 4px 6px; }
-  .dlab-pg-badge-wrap { display: none; }
   .dlab-pg-topbar { max-width: calc(100vw - 32px); }
 }
 @media (max-width: 900px), (pointer: coarse) {
@@ -1718,7 +1761,8 @@ body.devlab-driving #dev-apex-lab-pill {
 @media (max-width: 900px) {
   .dlab-sidebar { width: 300px; }
   .dlab-rail-toggle { left: 306px; }
-  .dlab-pg-zones { display: none; }
+  .dlab-pg-zones { flex-wrap: wrap; justify-content: center; }
+  .dlab-pg-zone { padding: 4px 5px; }
 
 }
 @media (max-width: 760px) {
@@ -1761,6 +1805,13 @@ export function mountDevApexLab(host: DevHostContext): () => void {
   pill.id = 'dev-apex-lab-pill';
   pill.type = 'button';
   document.body.appendChild(pill);
+  const overlays = Array.from(document.querySelectorAll(
+    '#settings-modal, #achievements-modal, #car-shop-modal, #race-mods-popover'
+  ));
+  const syncPill = () => { pill.hidden = overlays.some(el => !el.classList.contains('hidden')); };
+  const overlayObserver = new MutationObserver(syncPill);
+  overlays.forEach(el => overlayObserver.observe(el, { attributeFilter: ['class'] }));
+  syncPill();
 
   const root = document.createElement('div');
   root.id = 'dev-apex-lab-panel';
@@ -1779,12 +1830,43 @@ export function mountDevApexLab(host: DevHostContext): () => void {
   const vfxAudioTab = new VfxAudioStudioTab(host, redraw, (pose) => {
     vehicleTab.applyExternalPose(pose);
   });
-  const sceneTab = new SceneLightTab(host, redraw, (idx) => {
-    const mode = studioStage.getMode();
-    studioStage.setMode('track');
-    host.selectTrack(idx);
-    studioStage.setMode(mode);
+  const flight = new FreeFlyCamera(host, speed => {
+    const readout = document.getElementById('dlab-fly-speed');
+    if (readout) readout.textContent = Math.round(speed) + ' m/s';
   });
+  const inspect = (): void => {
+    const switching = studioStage.getMode() !== 'track';
+    studioStage.setMode('track');
+    if (switching) {
+      sceneTab.syncFromCurrentScene();
+      root.querySelectorAll<HTMLButtonElement>('[data-bg]').forEach(b =>
+        b.classList.toggle('active', b.dataset.bg === 'track'));
+    }
+    if (host.getShowcaseDistance() === undefined) host.teleportShowcaseT(sceneTab.trackT);
+    if (!!host.showroomStage.labRaceRenderParity !== sceneTab.parity) host.setLabRaceRenderParity(sceneTab.parity);
+  };
+  const toggleFlight = (): void => {
+    if (socketTab.busy) return;
+    if (flight.active) flight.stop();
+    else {
+      selectTab('scene');
+      flight.start();
+    }
+    renderShell();
+  };
+  const sceneTab: SceneLightTab = new SceneLightTab(host, redraw, inspect,
+    startT => startProvingGround(undefined, false, startT), flight, toggleFlight);
+  const changeBackdrop = (mode: StudioBackdropMode): void => {
+    pushUndoSnapshot();
+    if (mode === 'track' && activeTab === 'scene') inspect();
+    else {
+      flight.stop();
+      host.setLabRaceRenderParity(false);
+      studioStage.setMode(mode);
+    }
+    sceneTab.syncFromCurrentScene();
+    renderShell();
+  };
   const session = new LabSession(host, studioStage, vehicleTab, sceneTab);
   let entry: LabSessionSnapshot | null = null;
   let driving: LabSessionSnapshot | null = null;
@@ -1835,10 +1917,18 @@ export function mountDevApexLab(host: DevHostContext): () => void {
   let perfTagEl: HTMLElement | null = null;
 
   const selectTab = (next: LabTabId): void => {
-    if (activeTab === next) return;
+    if (activeTab === next) {
+      if (next === 'scene') inspect();
+      return;
+    }
     if (activeTab === 'socket') socketTab.clearWireframe();
     if (activeTab === 'vfx-audio') vfxAudioTab.dispose();
+    if (activeTab === 'scene') {
+      flight.stop();
+      host.setLabRaceRenderParity(false);
+    }
     activeTab = next;
+    if (next === 'scene') inspect();
   };
 
   // Capture the pre-edit scene, once per slider gesture (including typed and wheel edits).
@@ -1853,6 +1943,9 @@ export function mountDevApexLab(host: DevHostContext): () => void {
   for (const event of ['change', 'pointercancel', 'focusout']) {
     root.addEventListener(event, () => { editing = null; }, true);
   }
+  root.addEventListener('pointerdown', e => {
+    if (e.target instanceof HTMLCanvasElement && e.target.classList.contains('dlab-track-map')) pushUndoSnapshot();
+  }, true);
   root.addEventListener('click', e => {
     if (!(e.target instanceof Element) || !bodyEl?.contains(e.target)) return;
     if (e.target.closest('[data-audio-car]')) {
@@ -1860,7 +1953,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
       return;
     }
     if (activeTab !== 'vehicle' && activeTab !== 'scene') return;
-    if (e.target.closest('button:not([data-save]), canvas, .dlab-car-card')) pushUndoSnapshot();
+    if (e.target.closest('button:not([data-save]), .dlab-car-card')) pushUndoSnapshot();
   }, true);
 
   const comparison = new ComparisonBar(
@@ -1908,6 +2001,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
   const startProvingGround = (multipliers = dynoTab.getMultipliers(), useArena = true, startT?: number,
                               trackIndex = host.getSelectedTrackIndex(), trial?: Build): void => {
     if (host.getState() !== 'MENU' || !isOpen || socketTab.busy) return;
+    flight.stop();
     driving = session.capture();
     const loadout = structuredClone(trial?.visual ?? driving.pose.loadout);
     setOpen(false);
@@ -1931,9 +2025,10 @@ export function mountDevApexLab(host: DevHostContext): () => void {
     } else {
       const idx = trackIndex;
       const cfg = TRACK_CONFIGS[idx] ?? TRACK_CONFIGS[0];
+      // Keep the inspected spline (including reverse routes) when dropping at a precise t.
       host.launchFreePractice({
         loadout,
-        trackIndex: idx,
+        trackIndex: startT === undefined ? idx : undefined,
         startT: startT ?? 0.02,
         multipliers,
       });
@@ -1948,6 +2043,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
 
   const startLiveTestDrive = (multipliers: TuningMulState, label: string): void => {
     if (host.getState() !== 'MENU' || !isOpen || socketTab.busy) return;
+    flight.stop();
     driving = session.capture();
     setOpen(false);
     isLiveDriving = true;
@@ -2068,19 +2164,19 @@ export function mountDevApexLab(host: DevHostContext): () => void {
       },
       {
         id: 'bg-bay', category: 'cam', icon: '🔧', title: lt('stageBay'), keywords: 'backdrop bay garage tuning 工坊 车库',
-        run: () => { pushUndoSnapshot(); studioStage.setMode('bay'); sceneTab.syncFromCurrentScene(); renderShell(); },
+        run: () => changeBackdrop('bay'),
       },
       {
         id: 'bg-track', category: 'cam', icon: '🌃', title: lt('stageTrack'), keywords: 'backdrop track 实景',
-        run: () => { pushUndoSnapshot(); studioStage.setMode('track'); sceneTab.syncFromCurrentScene(); renderShell(); },
+        run: () => changeBackdrop('track'),
       },
       {
         id: 'bg-dark', category: 'cam', icon: '🎬', title: lt('stageDark'), keywords: 'backdrop dark studio 暗棚',
-        run: () => { pushUndoSnapshot(); studioStage.setMode('dark'); sceneTab.syncFromCurrentScene(); renderShell(); },
+        run: () => changeBackdrop('dark'),
       },
       {
         id: 'bg-light', category: 'cam', icon: '☀️', title: lt('stageLight'), keywords: 'backdrop light white studio 白棚',
-        run: () => { pushUndoSnapshot(); studioStage.setMode('light'); sceneTab.syncFromCurrentScene(); renderShell(); },
+        run: () => changeBackdrop('light'),
       },
       {
         id: 'act-zen', category: 'action', icon: '👁', title: lt('zenMode'), keywords: 'zen cinema hide ui 纯净模式 隐藏界面', hotkey: 'H',
@@ -2154,6 +2250,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
   };
 
   const renderShell = (): void => {
+    root.classList.toggle('inspecting', activeTab === 'scene');
     const autoSpin = host.cameraController.isMenuAutoRotate();
     const wheelSpin = vehicleTab.isWheelSpinning();
     const noBloom = sceneTab.isNoBloomSimActive();
@@ -2356,12 +2453,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
     root.querySelectorAll<HTMLButtonElement>('[data-bg]').forEach((b) => {
       b.addEventListener('click', () => {
         const next = b.dataset.bg as StudioBackdropMode;
-        if (next) {
-          pushUndoSnapshot();
-          studioStage.setMode(next);
-          sceneTab.syncFromCurrentScene();
-          renderShell();
-        }
+        if (next) changeBackdrop(next);
       });
     });
 
@@ -2401,7 +2493,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
     root.querySelectorAll<HTMLButtonElement>('.dlab-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
         const next = btn.dataset.tab as LabTabId;
-        if (next && next !== activeTab) {
+        if (next && (next !== activeTab || next === 'scene')) {
           selectTab(next);
           renderShell();
         }
@@ -2437,6 +2529,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
   };
 
   const syncStageHud = (): void => {
+    if (activeTab === 'scene') return;
     const selIdx = host.getSelectedCarIndex();
     const spec = CAR_SPECS[selIdx] ?? CAR_SPECS[0];
     const draft = vehicleTab.getDraftLoadout();
@@ -2572,6 +2665,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
       wheelBtn.textContent = ws ? lt('topWheelOn') : lt('topWheelOff');
     }
 
+    root.querySelector('#dlab-top-nobloom')?.classList.toggle('accent', sceneTab.isNoBloomSimActive());
     syncStageHud();
 
     // Upgrade inspector cards & sliders automatically after every tab render
@@ -2603,6 +2697,12 @@ export function mountDevApexLab(host: DevHostContext): () => void {
       if (activeTab === 'vfx-audio') vfxAudioTab.tick(simDt);
       vehicleTab.tick(simDt, vfxAudioTab.getForcedBoostIntensity());
     }
+    // Camera presets and auto-rotate explicitly release studioLocked.
+    if (flight.active && !host.cameraController.studioLocked) {
+      flight.stop();
+      redraw();
+    }
+    flight.tick(rawDt);
     socketTab.tick(rawDt);
     hotspots.tick(isOpen && !isZenMode && !palette.openState);
 
@@ -2622,7 +2722,10 @@ export function mountDevApexLab(host: DevHostContext): () => void {
     if (isOpen === open || (open && (host.getState() !== 'MENU' || isLiveDriving || !host.getPreview()))) return;
     if (open) {
       host.closeGarage();
-      entry ??= session.capture();
+      if (!entry) {
+        sceneTab.defaults = sceneTab.captureDefaults();
+        entry = session.capture();
+      }
     }
     document.getElementById('menu-overlay')?.toggleAttribute('inert', open);
     isOpen = open;
@@ -2639,6 +2742,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
       host.cameraController.setGarageFocus(true);
       host.cameraController.setMenuAutoRotate(false);
       if (driving) session.restore(driving);
+      else if (activeTab === 'scene') inspect();
       else studioStage.setMode('bay');
       syncStageCenterOffset();
       sceneTab.syncFromCurrentScene();
@@ -2655,6 +2759,9 @@ export function mountDevApexLab(host: DevHostContext): () => void {
       delete document.body.dataset.devlabTimescale;
       vfxAudioTab.dispose();
       socketTab.dispose();
+      flight.stop();
+      host.setLabRaceRenderParity(false);
+      host.restoreShowcaseDistance();
       studioStage.dispose();
       sceneTab.dispose();
       if (driving) {
@@ -2721,6 +2828,12 @@ export function mountDevApexLab(host: DevHostContext): () => void {
         if (!e.repeat) stopLiveTestDrive(true);
         return;
       }
+      if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        practiceHud.nudge((e.code === 'BracketLeft' ? -1 : 1) * (e.shiftKey ? 0.01 : 0.05));
+        return;
+      }
       const digit = /^Digit([1-5])$/.exec(e.code);
       if (digit && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
@@ -2757,6 +2870,12 @@ export function mountDevApexLab(host: DevHostContext): () => void {
     }
 
     if (typing) return;
+    if (e.code === 'F8') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) toggleFlight();
+      return;
+    }
 
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !e.shiftKey) {
       e.preventDefault();
@@ -2812,6 +2931,7 @@ export function mountDevApexLab(host: DevHostContext): () => void {
     unsubLang();
     window.removeEventListener('resize', onLabResize);
     window.removeEventListener('keydown', onKeyDown, true);
+    overlayObserver.disconnect();
     pill.remove();
     root.remove();
     zenChip.remove();

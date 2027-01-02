@@ -67,7 +67,10 @@ export interface DevHostContext {
   rebuildShowcase: () => void;
   getSelectedTrackIndex: () => number;
   selectTrack: (trackIndex: number) => void;
-  teleportShowcaseT: (tNorm: number) => void;
+  teleportShowcaseT: (tNorm: number, keepCamera?: boolean) => void;
+  getShowcaseDistance: () => number | undefined;
+  restoreShowcaseDistance: (distance?: number) => void;
+  setLabRaceRenderParity: (enabled: boolean) => void;
   applyTempGraphics: (override: GraphicsSettings) => void;
   restoreGraphics: () => void;
   getBaseExposure: () => number;

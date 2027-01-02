@@ -136,6 +136,7 @@ export class GameEngine {
   private raceIsStock = true;
   declare private drivePreview?: { route: RaceRouteDef; mech: VehicleMechanicalLoadout; restore?: () => void };
   declare private trialSetup?: VehicleMechanicalLoadout;
+  declare private labShowcaseS?: number;
   declare private labFrame?: (dt: number, now: number) => void;
   declare private previewGraphics?: GraphicsSettings;
   declare private testSpec?: (typeof CAR_SPECS)[number];
@@ -1187,10 +1188,12 @@ export class GameEngine {
           getSelectedCarIndex: () => this.selectedCarIndex,
           selectCar: (idx: number) => {
             if (this.state !== 'MENU') return;
+            if (this.showcaseCar) this.showcaseCar.root.position.y = 0.24;
             this.selectedCarIndex = idx;
             cosmeticManager.setActiveCarId(CAR_SPECS[idx].id);
             this.menuUI.selectCarExternal(idx);
             this.rebuildShowcaseCar();
+            if (this.showcaseCar && this.showroomStage.labRaceRenderParity) this.showcaseCar.root.position.y = 0;
             this.showcaseCar?.setLowQualityMode((this.previewGraphics ?? settingsManager.settings.graphics).qualityPreset === 'low');
             this.garageUI?.syncExternalCarChange();
           },
@@ -1205,18 +1208,26 @@ export class GameEngine {
             this.cameraController.snapMenuShowcase(this.showcaseOrigin, this.showcaseGroup.quaternion);
             this.sceneryBuild?.update(0, 0, this.cameraController.camera.position);
           },
-          teleportShowcaseT: (tNorm: number) => {
-            if (this.state !== 'MENU' || !this.spline) return;
-            const dist = clamp(tNorm, 0, 0.995) * this.spline.totalLength + 16;
-            const f = this.spline.getFrameAtDistance(dist);
-            this.showcaseOrigin.copy(f.pos).addScaledVector(f.up, 0.05);
-            this.showcaseGroup.position.copy(this.showcaseOrigin);
-            const basis = new THREE.Matrix4().makeBasis(f.right, f.up, f.tangent.clone().negate());
-            this.showcaseGroup.quaternion.setFromRotationMatrix(basis);
+          getShowcaseDistance: () => this.labShowcaseS,
+          restoreShowcaseDistance: distance => {
+            this.labShowcaseS = distance;
             this.studioLightsGroup.position.copy(this.showcaseOrigin);
             this.studioLightsGroup.quaternion.copy(this.showcaseGroup.quaternion);
-            this.cameraController.snapMenuShowcase(this.showcaseOrigin, this.showcaseGroup.quaternion);
-            this.sceneryBuild?.update(0, 0, this.cameraController.camera.position);
+            resetHeadlightSmoothing();
+          },
+          setLabRaceRenderParity: enabled => {
+            this.showroomStage.setLabRaceRenderParity(enabled);
+            if (this.showcaseCar) this.showcaseCar.root.position.y = this.showroomStage.labRaceRenderParity ? 0 : 0.24;
+            if (this.showroomStage.getMode() === 'track') this.updateShowcaseShadows();
+          },
+          teleportShowcaseT: (tNorm, keepCamera) => {
+            if (this.state !== 'MENU' || !this.spline) return;
+            this.labShowcaseS = clamp(tNorm, 0, 1) * this.spline.totalLength;
+            this.positionShowcaseOnTrack();
+            resetHeadlightSmoothing();
+            if (!keepCamera) this.cameraController.snapMenuShowcase(this.showcaseOrigin, this.showcaseGroup.quaternion);
+            this.updateShowcaseShadows();
+            this.sceneryBuild?.update(0, this.elapsed, this.cameraController.camera.position);
           },
           getGraphics: () => ({ ...(this.previewGraphics ?? settingsManager.settings.graphics) }),
           applyTempGraphics: override => {
@@ -1245,7 +1256,7 @@ export class GameEngine {
             this.audio.unlock();
             this.freePracticeActive = true;
             this.practiceTimeScale = 1;
-            this.practiceStartT = clamp(options.startT ?? 0.03, 0.005, 0.99);
+            this.practiceStartT = clamp(options.startT ?? 0.03, 0, 1);
             if (options.customTrack) {
               this.customPracticeCfg = options.customTrack;
               this.selectedRoute = buildForwardCircuitRoute(options.customTrack);
@@ -1265,11 +1276,13 @@ export class GameEngine {
           },
           teleportPlayerToT: (tNorm, initialSpeedKmh = 0) => {
             if (!this.freePracticeActive || !this.playerRacer || !this.spline) return;
-            const s = clamp(tNorm, 0, 0.995) * this.spline.totalLength;
-            this.practiceStartT = clamp(tNorm, 0, 0.995);
+            this.practiceStartT = clamp(tNorm, 0, 1);
+            const s = this.practiceStartT * this.spline.totalLength;
+            resetHeadlightSmoothing();
             this.playerRacer.placeAtDistance(this.spline, s, 0);
             this.playerRacer.speed = Math.max(0, initialSpeedKmh / 3.6);
-            this.playerRacer.poseRevision = (this.playerRacer.poseRevision ?? 0) + 1;
+            this.playerRacer.model.setHeadlightBeamFactor(isDaytimeTrack(this.spline.config.theme)
+              ? this.vehicleLighting.evaluateCachedTunnelHeadlightFactor(this.playerRacer.frame.t) : 1);
             this.particles.clear();
             this.skidMarks.clear();
             this.cameraController.resetSnap();
@@ -1716,7 +1729,8 @@ export class GameEngine {
       this.bloomPass.strength = bloom.strength;
       this.bloomPass.radius = bloom.radius;
     }
-    this.outputPass?.setLookProfile(resolveLookProfile(theme, this.state === 'MENU' || inShowroom));
+    this.outputPass?.setLookProfile(resolveLookProfile(theme,
+      import.meta.env.DEV && this.showroomStage.labRaceRenderParity ? false : this.state === 'MENU' || inShowroom));
   }
 
   private resetDrivingInputs(): void {
@@ -1851,11 +1865,16 @@ export class GameEngine {
       }
     } else if (this.showcaseCar) {
       const startOffset =
+        import.meta.env.DEV && this.labShowcaseS !== undefined ? this.labShowcaseS :
         this.selectedRoute.kind === 'sector'
           ? this.selectedRoute.startT * this.spline.totalLength + 16
           : 16;
       const tNorm = ((startOffset / Math.max(1, this.spline.totalLength)) % 1 + 1) % 1;
       const startFrame = this.spline.getFrameAtDistance(startOffset);
+      if (import.meta.env.DEV && this.labShowcaseS !== undefined) {
+        this.showcaseCar.setHeadlightBeamFactor(isDaytimeTrack(this.spline.config.theme)
+          ? this.vehicleLighting.evaluateCachedTunnelHeadlightFactor(tNorm) : 1);
+      }
       this.vehicleLighting.updateCar(
         this.showcaseCar.vehicleLighting,
         camera,
@@ -1904,7 +1923,8 @@ export class GameEngine {
         this.syncBloom(this.benchmarkGraphics ?? settingsManager.settings.graphics);
       }
       this.outputPass?.setLookProfile(
-        resolveLookProfile(this.spline?.config.theme ?? 'city', this.state === 'MENU' || inShowroom)
+        resolveLookProfile(this.spline?.config.theme ?? 'city',
+          import.meta.env.DEV && this.showroomStage.labRaceRenderParity ? false : this.state === 'MENU' || inShowroom)
       );
       this.composer.render();
     }
@@ -2008,6 +2028,7 @@ export class GameEngine {
 
   private positionShowcaseOnTrack(): void {
     const startOffset =
+      import.meta.env.DEV && this.labShowcaseS !== undefined ? this.labShowcaseS :
       this.selectedRoute.kind === 'sector'
         ? this.selectedRoute.startT * this.spline.totalLength + 16
         : 16;
@@ -2173,6 +2194,7 @@ export class GameEngine {
   }
 
   private loadRoute(route: RaceRouteDef): void {
+    if (import.meta.env.DEV) this.labShowcaseS = undefined;
     if (this.pendingRoute && this.pendingRoute.route.id !== route.id) this.cancelLobbyBuild();
     const build = this.pendingRoute;
     if (build) cancelAnimationFrame(build.frame);
@@ -2708,6 +2730,10 @@ export class GameEngine {
       CAR_SPECS[this.selectedCarIndex].id
     );
     frameDiagnostics.recordEvent('race_start', this.selectedRoute.id);
+    if (import.meta.env.DEV) {
+      this.labShowcaseS = undefined;
+      this.showroomStage.setLabRaceRenderParity(false);
+    }
     this.session = policy;
     const startCtrl = settingsManager.settings.controls;
     this.raceDifficultySnapshot = startCtrl.aiDifficulty ?? 'pro';
@@ -2779,7 +2805,7 @@ export class GameEngine {
       racer.speedAssist = Boolean(settingsManager.settings.controls.speedAssist);
       racer.nitroIntensity = settingsManager.settings.controls.nitroIntensity ?? 'standard';
       racer.disableLapFinish = true;
-      const startT = !isHudPreview && import.meta.env.DEV ? clamp(this.practiceStartT ?? 0.03, 0, 0.995) : 0.02;
+      const startT = !isHudPreview && import.meta.env.DEV ? clamp(this.practiceStartT ?? 0.03, 0, 1) : 0.02;
       const startS = startT * this.spline.totalLength;
       racer.placeAtDistance(this.spline, startS, 0);
       if (isHudPreview) racer.nitro = 80;
@@ -3562,6 +3588,10 @@ export class GameEngine {
   }
 
   private updateShowcaseShadows(): void {
+    if (import.meta.env.DEV && this.showroomStage.labRaceRenderParity) {
+      this.sunShadows.update(this.showcaseOrigin, this._streakPos.set(0, 0, -1).applyQuaternion(this.showcaseGroup.quaternion));
+      return;
+    }
     this.sunShadows.updateShowcase(this.showcaseOrigin);
   }
 

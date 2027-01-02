@@ -29,6 +29,9 @@ export class LabSession {
       ...h.getRoute(), carId: CAR_SPECS[h.getSelectedCarIndex()].id,
       pose: this.vehicle.snapshot(), time: h.getTime(), graphics: h.getGraphics(),
       backdrop: this.stage.getMode(), mood: this.lighting.mood, trackT: this.lighting.trackT,
+      distance: h.getShowcaseDistance(), defaults: this.lighting.defaults,
+      parity: this.lighting.parity, raceLook: !!h.showroomStage.labRaceRenderParity,
+      flying: this.lighting.flight.active,
       origin: h.showcaseOrigin.toArray(), basis: h.showcaseGroup.quaternion.toArray(),
       camera: {
         orbit: h.cameraController.captureOrbit(), position: cam.position.toArray(), target: h.cameraController.studioTarget.toArray(),
@@ -51,12 +54,15 @@ export class LabSession {
   restore(s: LabSessionSnapshot, exit = false, viewpoint = s): void {
     const h = this.host;
     if (h.getState() !== 'MENU') return;
+    this.lighting.flight.stop();
+    h.setLabRaceRenderParity(false);
     this.stage.setMode('track');
     h.restoreRoute(s.route, s.laps);
     h.selectCar(CAR_SPECS.findIndex(car => car.id === s.carId));
     h.showcaseOrigin.fromArray(s.origin);
     h.showcaseGroup.position.copy(h.showcaseOrigin);
     h.showcaseGroup.quaternion.fromArray(s.basis);
+    h.restoreShowcaseDistance(exit ? undefined : s.distance);
     h.showcaseGroup.visible = s.showcase;
     h.getPreview()!.root.visible = s.carVisible;
     if (exit) h.restoreGraphics();
@@ -80,6 +86,9 @@ export class LabSession {
       Object.values(h.getTrackWorldGroups()).forEach((g, i) => { if (g) g.visible = s.visible[i]; });
       this.lighting.mood = s.mood;
     } else this.lighting.mood = '';
+    this.lighting.defaults = s.defaults;
+    this.lighting.parity = s.parity;
+    h.setLabRaceRenderParity(!exit && s.raceLook);
     this.lighting.trackT = s.trackT;
     this.lighting.syncFromCurrentScene();
     // Only an explicit player save may supersede the loadout captured on entry.
@@ -109,5 +118,6 @@ export class LabSession {
     }
     cam.updateMatrixWorld();
     cam.updateProjectionMatrix();
+    if (!exit && s.flying) this.lighting.flight.start();
   }
 }

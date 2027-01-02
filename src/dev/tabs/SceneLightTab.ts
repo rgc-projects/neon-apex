@@ -1,6 +1,10 @@
 import { TRACK_CONFIGS } from '../../config/tracks';
 import { i18n } from '../../i18n/i18n';
 import { BloomMode, QualityPreset, settingsManager } from '../../settings/SettingsManager';
+import { evaluateTunnelEnvelopeAtDistance, getTunnelZonesInMeters } from '../../render/lighting/TunnelLighting';
+import { resolveLightingRegime } from '../../render/lighting/PhotometryResolver';
+import type { FreeFlyCamera } from '../FreeFlyCamera';
+import { inspectorMap, nearestTrackT, wrapTrackT } from '../TrackMap';
 import { lt } from '../LabI18n';
 import { DevHostContext } from '../LabTypes';
 
@@ -35,13 +39,30 @@ export class SceneLightTab {
   private envIntensity = 1.0;
   private keyIntensity = 2.05;
   private hemiIntensity = 1.48;
-  private dirtyGraphics = false;
-  private dirtyLights = false;
-  private minimapPoints: { x: number; y: number; t: number }[] = [];
-
   public mood = '';
-  constructor(private readonly host: DevHostContext, private readonly redraw: () => void, private readonly changeTrack: (index: number) => void) {
+  public parity = true;
+  public defaults: ReturnType<SceneLightTab['captureDefaults']>;
+
+  constructor(
+    private readonly host: DevHostContext,
+    private readonly redraw: () => void,
+    private readonly inspect: () => void,
+    private readonly drive: (startT: number) => void,
+    public readonly flight: FreeFlyCamera,
+    private readonly toggleFlight: () => void,
+  ) {
+    this.defaults = this.captureDefaults();
     this.syncFromCurrentScene();
+  }
+
+  public captureDefaults() {
+    const h = this.host;
+    return {
+      graphics: h.getGraphics(), exposure: h.renderer.toneMappingExposure,
+      environment: h.scene.environmentIntensity,
+      key: h.dirKeyLight.intensity, keyColor: h.dirKeyLight.color.clone(),
+      hemi: h.hemiLight.intensity, hemiColor: h.hemiLight.color.clone(),
+    };
   }
 
   public syncFromCurrentScene(): void {
@@ -51,6 +72,8 @@ export class SceneLightTab {
     this.envIntensity = this.host.scene.environmentIntensity;
     this.keyIntensity = this.host.dirKeyLight.intensity;
     this.hemiIntensity = this.host.hemiLight.intensity;
+    if (this.mood && !LIGHT_MOODS.some(m => m.id === this.mood && m.exposure === this.exposure &&
+        m.hemi === this.hemiIntensity && m.key === this.keyIntensity && m.env === this.envIntensity)) this.mood = '';
   }
 
   public isNoBloomSimActive(): boolean {
@@ -67,8 +90,7 @@ export class SceneLightTab {
   private applyGraphicsOverride(preset: QualityPreset, bloom: BloomMode): void {
     this.tempPreset = preset;
     this.tempBloom = bloom;
-    this.dirtyGraphics = true;
-    const base = { ...settingsManager.settings.graphics };
+    const base = { ...this.defaults.graphics };
     base.qualityPreset = preset;
     base.bloom = bloom;
     base.antiAliasing = preset === 'low' ? 'off' : preset === 'ultra' ? 'msaa4_smaa' : 'smaa';
@@ -77,69 +99,121 @@ export class SceneLightTab {
     this.host.renderer.toneMappingExposure = this.exposure;
   }
 
-  private drawMinimap(canvas: HTMLCanvasElement): void {
-    const ctx = canvas.getContext('2d');
+  private renderInspector(container: HTMLElement): void {
     const spline = this.host.getSpline();
-    if (!ctx || !spline) return;
-    const W = canvas.width;
-    const H = canvas.height;
-    const pad = 26;
+    if (!spline) return;
+    const sec = this.makeSection(lt('secMinimapTp'));
+    const row = (className: string) => {
+      const el = document.createElement('div');
+      el.className = className;
+      sec.appendChild(el);
+      return el;
+    };
+    const button = (parent: HTMLElement, text: string, action: () => void) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'dlab-btn';
+      b.textContent = text;
+      b.onclick = action;
+      parent.appendChild(b);
+      return b;
+    };
 
-    ctx.fillStyle = '#050914';
-    ctx.fillRect(0, 0, W, H);
+    const actions = row('dlab-grid-2');
+    const parity = button(actions, lt('raceParity'), () => {
+      this.parity = !this.host.showroomStage.labRaceRenderParity;
+      this.inspect();
+      this.redraw();
+    });
+    parity.id = 'dlab-parity';
+    parity.classList.toggle('active', !!this.host.showroomStage.labRaceRenderParity);
+    button(actions, (this.flight.active ? lt('flyHome') : lt('fly')) + ' · F8', this.toggleFlight);
+    if (this.flight.active) {
+      button(sec, lt('flyCar'), () => {
+        const { x, z } = this.host.cameraController.camera.position;
+        seek(nearestTrackT(spline, x, z));
+      });
+      const hint = row('dlab-track-readout');
+      hint.textContent = lt('flyHint') + ' · ';
+      const speed = document.createElement('b');
+      speed.id = 'dlab-fly-speed';
+      speed.textContent = Math.round(this.flight.baseSpeed) + ' m/s';
+      hint.appendChild(speed);
+    }
+    button(sec, lt('dropDrive'), () => {
+      this.inspect();
+      this.drive(this.trackT);
+    }).classList.add('primary-cta');
 
-    const { points } = spline.getMinimapOutline(8);
-    this.minimapPoints = points.map((p, idx) => ({
-      x: pad + p.x * (W - pad * 2),
-      y: pad + p.y * (H - pad * 2),
-      t: idx / Math.max(1, points.length),
-    }));
+    const canvas = document.createElement('canvas');
+    canvas.className = 'dlab-chart-canvas dlab-track-map';
+    canvas.width = 660;
+    canvas.height = 300;
+    sec.appendChild(canvas);
+    const marks = row('dlab-bookmarks');
+    const mark = (name: string, t: number) => {
+      button(marks, name + ' ' + Number((t * 100).toFixed(2)) + '%', () => seek(t));
+    };
+    mark(lt('mapStart'), 0);
+    spline.config.tunnelZones.forEach(({ tStart, tEnd }, i) => {
+      mark(lt('tunnelIn') + (i + 1), tStart);
+      mark(lt('tunnelMid') + (i + 1), (tStart + tEnd) / 2);
+      mark(lt('tunnelOut') + (i + 1), tEnd);
+    });
+    spline.config.jumpRamps.forEach((r, i) => mark(lt('ramp') + (i + 1), r.tStart));
+    spline.config.boostPads.forEach((p, i) => mark(lt('pad') + (i + 1), p.t));
 
-    if (this.minimapPoints.length > 2) {
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.24)';
-      ctx.lineWidth = 10;
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      this.minimapPoints.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-      ctx.closePath();
-      ctx.stroke();
-
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 3.2;
-      ctx.stroke();
-
-      // Current teleport dot
-      const idx = Math.min(
-        this.minimapPoints.length - 1,
-        Math.floor(this.trackT * this.minimapPoints.length)
-      );
-      const cur = this.minimapPoints[idx];
-      ctx.fillStyle = '#f43f5e';
-      ctx.beginPath();
-      ctx.arc(cur.x, cur.y, 9, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
+    const readout = row('dlab-track-readout');
+    const fmt = (v: number) => (v * 100).toFixed(3) + '%';
+    const slider = this.makeSlider(lt('lblTrackT'), this.trackT, 0, 0, 1, 0.00001, v => seek(v), fmt);
+    const input = slider.querySelector('input')!;
+    sec.appendChild(slider);
+    const nudges = row('dlab-grid-3');
+    for (const m of [-500, -100, -10, 10, 100, 500]) {
+      button(nudges, (m > 0 ? '+' : '') + m + 'm', () => seek(wrapTrackT(this.trackT + m / spline.totalLength)));
     }
 
-    // Telemetry readout at current spline t
-    const f = spline.getFrameAtDistance(this.trackT * spline.totalLength + 16);
-    const bankDeg = Math.round(Math.abs((Math.atan2(f.right.y, Math.hypot(f.right.x, f.right.z)) * 180) / Math.PI));
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '700 18px ui-monospace, Consolas, monospace';
-    ctx.fillText(
-      `t=${Math.round(this.trackT * 100)}% · Y=${f.pos.y.toFixed(1)}m · ${lt('bank')}=${bankDeg}° · W=${spline.config.roadWidth}m`,
-      14,
-      H - 10
-    );
+    const zones = getTunnelZonesInMeters(spline);
+    const regime = resolveLightingRegime(spline.config.theme);
+    const draw = inspectorMap(spline, canvas, t => seek(t));
+    const refresh = () => {
+      const s = this.trackT * spline.totalLength;
+      const f = spline.getFrameAtDistance(s);
+      const bank = f.bank * 180 / Math.PI;
+      const { presence } = evaluateTunnelEnvelopeAtDistance(s, zones, regime);
+      draw(f.pos);
+      input.value = String(this.trackT);
+      input.style.setProperty('--val-pct', this.trackT * 100 + '%');
+      slider.querySelector('b')!.textContent = fmt(this.trackT);
+      readout.textContent = `t=${fmt(this.trackT)} · ${s.toFixed(2)}m · Y=${f.pos.y.toFixed(2)}m · ${lt('bank')} ${bank >= 0 ? '+' : ''}${bank.toFixed(2)}°`
+        + (presence > 0 ? ` · tunnelPresence=${presence.toFixed(3)}` : '');
+      parity.classList.toggle('active', !!this.host.showroomStage.labRaceRenderParity);
+    };
+    const seek = (t: number) => {
+      const fromStudio = this.host.showroomStage.getMode() !== 'track';
+      this.inspect();
+      // Preserve pointer capture while refreshing sliders that showed the studio lights.
+      if (fromStudio) {
+        const values = [this.exposure, this.envIntensity, this.keyIntensity, this.hemiIntensity];
+        container.querySelectorAll<HTMLInputElement>('.dlab-light-sliders input').forEach((el, i) => {
+          el.value = String(values[i]);
+          el.style.setProperty('--val-pct', ((values[i] - Number(el.min)) / (Number(el.max) - Number(el.min))) * 100 + '%');
+          el.parentElement!.querySelector('b')!.textContent = values[i].toFixed(2);
+        });
+      }
+      this.trackT = t;
+      this.host.teleportShowcaseT(t, this.flight.active);
+      refresh();
+    };
+    refresh();
+    container.appendChild(sec);
   }
 
   public render(container: HTMLElement): void {
     const activeTrack = this.host.getSelectedTrackIndex();
     container.innerHTML = '';
 
-    // 1. 11 Track Themes Switcher
+    this.renderInspector(container);
     const secTr = this.makeSection(lt('secTrackSwitch'));
     const trGrid = document.createElement('div');
     trGrid.className = 'dlab-grid-2';
@@ -150,7 +224,11 @@ export class SceneLightTab {
       b.textContent = i18n.isZh ? tr.nameZh : tr.name;
       b.addEventListener('click', () => {
         this.trackT = 0;
-        this.changeTrack(idx);
+        this.flight.stop();
+        this.inspect();
+        this.host.selectTrack(idx);
+        this.defaults = { ...this.captureDefaults(), graphics: this.defaults.graphics };
+        this.host.teleportShowcaseT(0);
         this.mood = '';
         this.syncFromCurrentScene();
         this.redraw();
@@ -160,54 +238,6 @@ export class SceneLightTab {
     secTr.appendChild(trGrid);
     container.appendChild(secTr);
 
-    // 2. Clickable 2D Minimap Teleporter!
-    const secTp = this.makeSection(lt('secMinimapTp'));
-    const mapCanvas = document.createElement('canvas');
-    mapCanvas.className = 'dlab-chart-canvas';
-    mapCanvas.style.cursor = 'crosshair';
-    mapCanvas.width = 660;
-    mapCanvas.height = 240;
-    this.drawMinimap(mapCanvas);
-
-    mapCanvas.addEventListener('click', (ev) => {
-      if (this.minimapPoints.length === 0) return;
-      const rect = mapCanvas.getBoundingClientRect();
-      const mx = ((ev.clientX - rect.left) / rect.width) * mapCanvas.width;
-      const my = ((ev.clientY - rect.top) / rect.height) * mapCanvas.height;
-      let bestT = this.trackT;
-      let bestD = Infinity;
-      for (const p of this.minimapPoints) {
-        const d = (p.x - mx) * (p.x - mx) + (p.y - my) * (p.y - my);
-        if (d < bestD) {
-          bestD = d;
-          bestT = p.t;
-        }
-      }
-      this.trackT = bestT;
-      this.host.teleportShowcaseT(bestT);
-      this.redraw();
-    });
-    secTp.appendChild(mapCanvas);
-
-    const spline = this.host.getSpline();
-    const totalKm = spline ? (spline.totalLength / 1000).toFixed(2) : '0.00';
-    secTp.appendChild(
-      this.makeSlider(
-        lt('lblTrackT'),
-        this.trackT, 0,
-        0,
-        0.99,
-        0.01,
-        (v) => {
-          this.trackT = v;
-          this.host.teleportShowcaseT(v);
-          this.drawMinimap(mapCanvas);
-        },
-        (v) => `${Math.round(v * 100)}% (${(Number(totalKm) * v).toFixed(2)}km)`
-      )
-    );
-    container.appendChild(secTp);
-
     // 3. 6 One-Click Lighting & Mood Presets
     const secMood = this.makeSection(lt('secLightPresets'));
     const moodGrid = document.createElement('div');
@@ -215,10 +245,9 @@ export class SceneLightTab {
     for (const m of LIGHT_MOODS) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'dlab-btn';
+      b.className = 'dlab-btn' + (this.mood === m.id ? ' active' : '');
       b.textContent = lt(m.id);
       b.addEventListener('click', () => {
-        this.dirtyLights = true;
         this.mood = m.id;
         this.exposure = m.exposure;
         this.envIntensity = m.env;
@@ -238,7 +267,12 @@ export class SceneLightTab {
     container.appendChild(secMood);
 
     // 4. Quality, Bloom OFF & Sliders
+    const clearMood = () => {
+      this.mood = '';
+      moodGrid.querySelector('.active')?.classList.remove('active');
+    };
     const secLit = this.makeSection(lt('secQualityLight'));
+    secLit.classList.add('dlab-light-sliders');
     const qRow = document.createElement('div');
     qRow.className = 'dlab-grid-4';
     const presets: [QualityPreset, string, BloomMode][] = [
@@ -283,28 +317,28 @@ export class SceneLightTab {
     secLit.appendChild(
       this.makeSlider(lt('lblExposure'), this.exposure, 1.24, 0.6, 1.8, 0.02, (v) => {
         this.exposure = v;
-        this.dirtyLights = true;
+        clearMood();
         this.host.renderer.toneMappingExposure = v;
       }, (v) => v.toFixed(2))
     );
     secLit.appendChild(
       this.makeSlider(lt('lblEnvIntensity'), this.envIntensity, 1, 0.2, 2.2, 0.05, (v) => {
         this.envIntensity = v;
-        this.dirtyLights = true;
+        clearMood();
         this.host.scene.environmentIntensity = v;
       }, (v) => v.toFixed(2))
     );
     secLit.appendChild(
       this.makeSlider(lt('lblKeyLight'), this.keyIntensity, 2.05, 0.4, 3.6, 0.05, (v) => {
         this.keyIntensity = v;
-        this.dirtyLights = true;
+        clearMood();
         this.host.dirKeyLight.intensity = v;
       }, (v) => v.toFixed(2))
     );
     secLit.appendChild(
-      this.makeSlider(lt('lblHemiLight'), this.hemiIntensity, 1.48, 0.4, 2.6, 0.05, (v) => {
+      this.makeSlider(lt('lblHemiLight'), this.hemiIntensity, 1.48, 0, 2.6, 0.05, (v) => {
         this.hemiIntensity = v;
-        this.dirtyLights = true;
+        clearMood();
         this.host.hemiLight.intensity = v;
       }, (v) => v.toFixed(2))
     );
@@ -322,20 +356,17 @@ export class SceneLightTab {
   }
 
   public restoreDefaults(): void {
-    if (this.dirtyGraphics) {
-      this.host.restoreGraphics();
-      this.dirtyGraphics = false;
-    }
-    if (this.dirtyLights) {
-      this.host.renderer.toneMappingExposure = this.host.getBaseExposure();
-      this.host.scene.environmentIntensity = 1.0;
-      this.changeTrack(this.host.getSelectedTrackIndex());
-      this.dirtyLights = false;
-    }
-    if (this.trackT !== 0) {
-      this.trackT = 0;
-      this.host.teleportShowcaseT(0);
-    }
+    this.inspect();
+    const h = this.host;
+    const d = this.defaults;
+    h.applyTempGraphics(d.graphics);
+    h.renderer.toneMappingExposure = d.exposure;
+    h.scene.environmentIntensity = d.environment;
+    h.dirKeyLight.intensity = d.key;
+    h.dirKeyLight.color.copy(d.keyColor);
+    h.hemiLight.intensity = d.hemi;
+    h.hemiLight.color.copy(d.hemiColor);
+    this.mood = '';
     this.syncFromCurrentScene();
   }
 
@@ -384,7 +415,7 @@ export class SceneLightTab {
 
   public dispose(): void {
     this.trackT = 0;
-    this.dirtyGraphics = this.dirtyLights = false;
+    this.parity = true;
     this.mood = '';
   }
 }

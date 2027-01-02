@@ -6,11 +6,14 @@ import { cosmeticManager } from '../progression/CosmeticManager';
 import { BODY_KIT_OPTIONS, RIM_STYLE_OPTIONS, SPOILER_OPTIONS, UNDERGLOW_COLOR_OPTIONS, VehicleVisualLoadout } from '../progression/VehicleVisualLoadout';
 import { SteeringAssistMode } from '../settings/SettingsManager';
 import { KIT_PRESETS, KitPresetId, TUNING_SLIDERS, TuningMulState } from './PracticeTuning';
+import { pickHudTrackT, wrapTrackT } from './TrackMap';
 import { PracticeTimers } from './PracticeTimers';
 import { lt } from './LabI18n';
 import { DevHostContext } from './LabTypes';
 import { enhancePrecisionSliders } from './PrecisionControls';
 import { PROVING_GROUND_TRACK, PROVING_GROUND_ZONES } from './ProvingGroundTrack';
+
+const QUICK_STOPS = [0.02, 0.25, 0.5, 0.75, 0.9];
 
 /**
  * Proving Ground & Live Free-Drive Overlay:
@@ -22,7 +25,8 @@ export class LivePracticeHUD {
   private readonly root: HTMLDivElement;
   private isFreePractice = false;
   private isProvingGround = false;
-  private activeZoneId: string = 'drag';
+  private checkpoint = 0;
+  private readonly minimap = document.getElementById('minimap-canvas') as HTMLCanvasElement;
   private activePreset: KitPresetId | 'custom' = 'stock';
   private muls: TuningMulState = { ...KIT_PRESETS.stock };
   private drafts: Record<string, VehicleVisualLoadout> = {};
@@ -72,7 +76,8 @@ export class LivePracticeHUD {
     this.isFreePractice = opts.freePractice;
     this.isProvingGround = opts.provingGround;
     this.venueLabel = opts.label;
-    this.activeZoneId = PROVING_GROUND_ZONES.find(z => z.t === opts.startT)?.id ?? 'drag';
+    this.checkpoint = opts.startT ?? (this.isProvingGround ? PROVING_GROUND_ZONES[0].t : QUICK_STOPS[0]);
+    if (this.isFreePractice) this.minimap.addEventListener('click', this.pickMap);
     this.drawerOpen = false;
     this.drafts = { [CAR_SPECS[this.host.getSelectedCarIndex()].id]: structuredClone(opts.loadout) };
     this.muls = { ...opts.multipliers };
@@ -86,6 +91,7 @@ export class LivePracticeHUD {
   }
 
   public hide(): void {
+    this.minimap.removeEventListener('click', this.pickMap);
     this.drafts = {};
     this.isFreePractice = false;
     this.root.replaceChildren();
@@ -104,34 +110,34 @@ export class LivePracticeHUD {
     this.render();
   }
 
-  public teleportZoneByIndex(idx: number): void {
+  private readonly pickMap = (event: MouseEvent): void => {
+    const spline = this.host.getSpline();
+    if (!spline || this.drawerOpen) return;
+    this.jump(pickHudTrackT(spline, this.minimap, event, this.host.getRoute().route));
+  };
+
+  private jump(t: number): void {
     if (!this.isFreePractice) return;
-    if (this.isProvingGround) {
-      const zone = PROVING_GROUND_ZONES[idx];
-      if (!zone) return;
-      this.activeZoneId = zone.id;
-      this.host.teleportPlayerToT(zone.t, 0);
-      this.resetKinematics();
-      this.render();
-    } else {
-      const stops = [0.02, 0.25, 0.5, 0.75, 0.9];
-      const t = stops[idx];
-      if (t !== undefined) {
-        this.host.teleportPlayerToT(t, 0);
-        this.resetKinematics();
-      }
-    }
+    this.checkpoint = t;
+    this.host.teleportPlayerToT(t, 0);
+    this.resetKinematics();
+    this.root.querySelectorAll<HTMLButtonElement>('[data-pg-t]').forEach(b =>
+      b.classList.toggle('active', Number(b.dataset.pgT) === t));
+  }
+
+  public teleportZoneByIndex(idx: number): void {
+    const t = this.isProvingGround ? PROVING_GROUND_ZONES[idx]?.t : QUICK_STOPS[idx];
+    if (t !== undefined) this.jump(t);
+  }
+
+  public nudge(delta: number): void {
+    const player = this.host.getPlayerRacer();
+    const spline = this.host.getSpline();
+    if (player && spline) this.jump(wrapTrackT(player.s / spline.totalLength + delta));
   }
 
   public resetCurrentZone(): void {
-    if (!this.isFreePractice) return;
-    if (this.isProvingGround) {
-      const z = PROVING_GROUND_ZONES.find((item) => item.id === this.activeZoneId) ?? PROVING_GROUND_ZONES[0];
-      this.host.teleportPlayerToT(z.t, 0);
-    } else {
-      this.host.teleportPlayerToT(0.02, 0);
-    }
-    this.resetKinematics();
+    this.jump(this.checkpoint);
   }
 
   public refreshLanguage(): void {
@@ -139,7 +145,8 @@ export class LivePracticeHUD {
   }
 
   private draft(id: string): VehicleVisualLoadout {
-    return this.drafts[id] ??= { ...cosmeticManager.getLoadout(id) };
+    if (!this.drafts[id]) this.drafts[id] = { ...cosmeticManager.getLoadout(id) };
+    return this.drafts[id];
   }
 
   private invalidateTimers(): void {
@@ -322,15 +329,15 @@ export class LivePracticeHUD {
       ? this.isProvingGround
         ? PROVING_GROUND_ZONES.map(
             (z) => `
-            <button class="dlab-pg-zone ${this.activeZoneId === z.id ? 'active' : ''}" data-pg-zone="${z.id}" title="${i18n.isZh ? z.descZh : z.descEn}" type="button">
+            <button class="dlab-pg-zone ${this.checkpoint === z.t ? 'active' : ''}" data-pg-zone="${z.id}" data-pg-t="${z.t}" title="${i18n.isZh ? z.descZh : z.descEn}" type="button">
               <span>${z.icon}</span><span>${i18n.isZh ? z.nameZh : z.nameEn}</span><kbd>${z.hotkey}</kbd>
             </button>`
           ).join('')
-        : [0.02, 0.25, 0.5, 0.75]
+        : QUICK_STOPS
             .map(
               (t, idx) => `
-            <button class="dlab-pg-zone" data-pg-t="${t}" type="button">
-              <span>T${idx + 1}</span><span>${Math.round(t * 100)}%</span>
+            <button class="dlab-pg-zone ${this.checkpoint === t ? 'active' : ''}" data-pg-t="${t}" type="button">
+              <kbd>${idx + 1}</kbd><span>${Math.round(t * 100)}%</span>
             </button>`
             )
             .join('')
@@ -443,6 +450,7 @@ export class LivePracticeHUD {
         </div>
       </div>
 
+      ${this.isFreePractice ? `<div class="dlab-pg-hint">${lt('pgTeleportHint')}</div>` : ''}
       ${drawerHtml}
 
       <div class="dlab-pg-telemetry ${this.telemetryOpen ? '' : 'compact'}">
@@ -493,32 +501,18 @@ export class LivePracticeHUD {
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>('[data-pg-zone]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const z = PROVING_GROUND_ZONES.find((item) => item.id === b.dataset.pgZone);
-        if (!z) return;
-        this.activeZoneId = z.id;
-        this.host.teleportPlayerToT(z.t, 0);
-        this.resetKinematics();
-        this.render();
-      });
-    });
-
-    this.root.querySelectorAll<HTMLButtonElement>('[data-pg-t]').forEach((b) => {
-      b.addEventListener('click', () => {
-        this.host.teleportPlayerToT(Number(b.dataset.pgT ?? '0.02'), 0);
-        this.resetKinematics();
-      });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-pg-t]').forEach(b => {
+      b.addEventListener('click', () => this.jump(Number(b.dataset.pgT)));
     });
 
     this.root.querySelector('#dlab-pg-venue-arena')?.addEventListener('click', () => {
       this.isProvingGround = true;
-      this.activeZoneId = 'drag';
+      this.checkpoint = PROVING_GROUND_ZONES[0].t;
       this.venueLabel = i18n.isZh ? PROVING_GROUND_TRACK.nameZh : PROVING_GROUND_TRACK.name;
       this.host.launchFreePractice({
         loadout,
         customTrack: PROVING_GROUND_TRACK,
-        startT: PROVING_GROUND_ZONES[0].t,
+        startT: this.checkpoint,
         multipliers: this.muls,
       });
       this.resetKinematics();
@@ -531,11 +525,12 @@ export class LivePracticeHUD {
         const cfg = TRACK_CONFIGS[idx];
         if (!cfg) return;
         this.isProvingGround = false;
+        this.checkpoint = QUICK_STOPS[0];
         this.venueLabel = i18n.isZh ? cfg.nameZh : cfg.name;
         this.host.launchFreePractice({
           loadout,
           trackIndex: idx,
-          startT: 0.02,
+          startT: this.checkpoint,
           multipliers: this.muls,
         });
         this.resetKinematics();
