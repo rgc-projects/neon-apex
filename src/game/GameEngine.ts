@@ -437,6 +437,7 @@ export class GameEngine {
           );
           this.showroomStage.setMode(lostMode);
           if (this.showroomStage.getMode() === lostMode) this.renderer.toneMappingExposure = lostExposure;
+          this.syncVehicleDaylightPaint();
           // Clear contextLost BEFORE precompileScene() while `recovering` still gates the main rAF loop!
           this.recovery.markContextReadyForPrecompile();
           this.sceneCompiled = false;
@@ -496,6 +497,7 @@ export class GameEngine {
       }),
       getBaseExposure: () => this.baseExposure,
       getTrackEnvironment: () => this.worldLighting.environment,
+      onModeSettled: () => this.syncVehicleDaylightPaint(),
     });
 
     // Begin decoding all locally bundled vehicle GLBs offline on startup
@@ -1218,6 +1220,7 @@ export class GameEngine {
           setLabRaceRenderParity: enabled => {
             this.showroomStage.setLabRaceRenderParity(enabled);
             if (this.showcaseCar) this.showcaseCar.root.position.y = this.showroomStage.labRaceRenderParity ? 0 : 0.24;
+            this.syncVehicleDaylightPaint();
             if (this.showroomStage.getMode() === 'track') this.updateShowcaseShadows();
           },
           teleportShowcaseT: (tNorm, keepCamera) => {
@@ -1300,6 +1303,7 @@ export class GameEngine {
             const pack = cosmeticManager.getPackById(loadout.packId);
             const nextModel = new CarModel(nextSpec, undefined, undefined, true);
             nextModel.applyVisualLoadout(loadout, pack);
+            nextModel.setDaylightPaint(isDaytimeTrack(this.spline.config.theme));
             nextModel.setLowQualityMode(settingsManager.settings.graphics.qualityPreset === 'low');
             nextModel.setAnalyticalHeadlightsActive(!getHardwareCapabilities().entryMobile);
             nextModel.setHeadlightBeamFactor(
@@ -2015,6 +2019,19 @@ export class GameEngine {
     }
   }
 
+  private syncVehicleDaylightPaint(): void {
+    const daylight = this.spline ? isDaytimeTrack(this.spline.config.theme) : false;
+    for (const racer of this.racers) racer.model.setDaylightPaint(daylight);
+    const showcaseDaylight = Boolean(
+      import.meta.env.DEV &&
+      daylight &&
+      this.showroomStage.getMode() === 'track' &&
+      this.showroomStage.labRaceRenderParity
+    );
+    for (const model of this.showcaseCars.values()) model.setDaylightPaint(showcaseDaylight);
+    this.showcaseCar?.setDaylightPaint(showcaseDaylight);
+  }
+
   private rebuildShowcaseCar(): void {
     const next = this.getShowcaseCar(CAR_SPECS[this.selectedCarIndex]);
     if (next !== this.showcaseCar) {
@@ -2024,6 +2041,7 @@ export class GameEngine {
       this.showcaseGroup.add(next.root);
     }
     this.applyEquippedCosmeticToShowcase();
+    this.syncVehicleDaylightPaint();
   }
 
   private positionShowcaseOnTrack(): void {
@@ -2273,6 +2291,7 @@ export class GameEngine {
     this.hud.configureTrack(this.spline, route);
     this.hud.setHyperZonesVisible(this.enableHyperNitro);
     this.positionShowcaseOnTrack();
+    this.syncVehicleDaylightPaint();
     this.updateShowcaseShadows();
     this.sceneCompiled = false;
     // startRace warms the hidden effects and race grid together before countdown.
@@ -2641,6 +2660,7 @@ export class GameEngine {
       const profile = AI_PROFILES[i % AI_PROFILES.length];
       const spec = CAR_SPECS[i % CAR_SPECS.length];
       const model = new CarModel(spec, i === 5 ? undefined : profile.overridePrimary, profile.overrideNeon, false);
+      model.setDaylightPaint(isDaytimeTrack(spline.config.theme));
       model.setLowQualityMode(graphics.qualityPreset === 'low');
       this.scene.add(model.root);
       const racer = new RacerPhysics({ id: 'bench-' + i, name: profile.name, spec, model,
@@ -2912,6 +2932,7 @@ export class GameEngine {
       });
     }
 
+    this.syncVehicleDaylightPaint();
     this.state = isFreeSolo ? 'RACING' : 'COUNTDOWN';
     this.countdownTimer = isFreeSolo ? 0 : 3.2;
     this.lastCountdownStage = -1;

@@ -24,6 +24,20 @@ const finishes: Record<PaintFinish, readonly [number, number, number, number, nu
   'brushed-titanium': [5, .95, .32, 1.65, .32, .24],
 };
 
+// Daylight two-channel IBL reflection gains: [base specular radiance, clearcoat sky reflection].
+// Active only on the 5 daytime tracks; night, dusk, and showroom strictly use (1, 1).
+export const DAYLIGHT_PAINT_IBL: Record<PaintFinish, readonly [number, number]> = {
+  stock: [0.84, 0.55],
+  metallic: [0.82, 0.60],
+  satin: [0.94, 0.82],
+  matte: [1.00, 1.00],
+  iridescent: [0.88, 0.65],
+  chrome: [0.96, 0.90],
+  'forged-carbon': [0.94, 0.75],
+  'candy-flake': [0.86, 0.60],
+  'brushed-titanium': [0.93, 0.85],
+};
+
 const declarations = /* glsl */ `
 varying vec3 vChassisPos;
 varying vec3 vLongAxis;
@@ -181,7 +195,19 @@ material.roughness = min(1.0, sqrt(roughnessFactor * roughnessFactor + variance)
 `;
 
 function filterSpecular(fragment: string): string {
-  return fragment.replace('#include <lights_physical_fragment>', filteredPaint)
+  return fragment
+    .replace('#include <common>', '#include <common>\nuniform vec2 uPaintIBL;')
+    .replace('#include <lights_physical_fragment>', filteredPaint)
+    .replace(
+      '#include <lights_fragment_maps>',
+      `#include <lights_fragment_maps>
+      #if defined(USE_ENVMAP) && defined(RE_IndirectSpecular)
+        radiance *= uPaintIBL.x;
+        #ifdef USE_CLEARCOAT
+          clearcoatRadiance *= uPaintIBL.y;
+        #endif
+      #endif`
+    )
     // Hue-preserving highlight shoulder (>0.78 Y) prevents pearl-white & silver paint from clipping to
     // chalky flat white under midday sun or dusk rim while leaving dark/saturated paints 100% untouched.
     .replace(
@@ -200,14 +226,38 @@ function filterSpecular(fragment: string): string {
 }
 
 export class ChassisPaint {
+  private activeFinish: PaintFinish = 'stock';
+  private daylight = false;
+  private readonly paintIBL = { value: new THREE.Vector2(1, 1) };
+
+  private refreshPaintIBL(): void {
+    const u = this.paintIBL.value;
+    if (!this.daylight) {
+      u.set(1, 1);
+      return;
+    }
+    const gain = DAYLIGHT_PAINT_IBL[this.activeFinish] ?? DAYLIGHT_PAINT_IBL.stock;
+    u.set(gain[0], gain[1]);
+  }
+
+  setDaylight(enabled: boolean): void {
+    this.daylight = enabled;
+    this.refreshPaintIBL();
+  }
+
+  getDaylightIBL(): readonly [number, number] {
+    return [this.paintIBL.value.x, this.paintIBL.value.y];
+  }
+
   installTrim(
     mat: THREE.MeshStandardMaterial,
     lighting?: VehicleLightingUniforms,
     enableDynamicLighting = false
   ): void {
     const useDyn = Boolean(enableDynamicLighting && lighting);
-    mat.customProgramCacheKey = () => (useDyn ? 'neon-apex-paint-trim-v2_vlight' : 'neon-apex-paint-trim-v1');
+    mat.customProgramCacheKey = () => (useDyn ? 'neon-apex-paint-trim-v3_vlight' : 'neon-apex-paint-trim-v2');
     mat.onBeforeCompile = shader => {
+      shader.uniforms.uPaintIBL = this.paintIBL;
       let frag = filterSpecular(shader.fragmentShader);
       if (useDyn && lighting) {
         Object.assign(shader.uniforms, lighting);
@@ -240,10 +290,11 @@ export class ChassisPaint {
     if (carId === 'drift-k') u.apexDoor.value.set(-.23,.63,.245);
     if (carId === 'eclipse-evo') u.apexDoor.value.set(-.34,.62,.205);
     // Batched body, preserved GLB nodes and wing parts have different local origins.
-    mat.customProgramCacheKey = () => (useDyn ? 'neon-apex-chassis-paint-v3_vlight' : 'neon-apex-chassis-paint-v2');
+    mat.customProgramCacheKey = () => (useDyn ? 'neon-apex-chassis-paint-v4_vlight' : 'neon-apex-chassis-paint-v3');
     mat.onBeforeRender = () => { u.apexInverse.value.copy(chassis.matrixWorld).invert(); };
     mat.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, u);
+      shader.uniforms.uPaintIBL = this.paintIBL;
       if (useDyn && lighting) Object.assign(shader.uniforms, lighting);
       shader.vertexShader = `uniform mat4 apexInverse;
         varying vec3 vChassisPos; varying vec3 vLongAxis;
@@ -274,6 +325,7 @@ export class ChassisPaint {
 
   setFinish(finish: PaintFinish, mat: THREE.MeshStandardMaterial, trim: boolean): void {
     const [effect, metalness, roughness, env, coat, coatRough] = finishes[finish] ?? finishes.stock;
+    this.activeFinish = finish;
     this.uniforms.apexFinish.value = effect;
     mat.metalness = metalness - (trim && effect < 2 ? .06 : 0);
     mat.roughness = roughness + (trim && effect < 2 ? .04 : 0);
@@ -283,5 +335,6 @@ export class ChassisPaint {
       mat.clearcoat = Math.max(.00001, trim && finish === 'stock' ? .9 : coat);
       mat.clearcoatRoughness = trim && finish === 'stock' ? .08 : coatRough;
     }
+    this.refreshPaintIBL();
   }
 }

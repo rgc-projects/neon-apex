@@ -24,6 +24,7 @@ export interface ShowroomStageHost {
   };
   getBaseExposure: () => number;
   getTrackEnvironment?: () => THREE.Texture | null;
+  onModeSettled?: (mode: ShowroomBackdropMode) => void;
 }
 
 /**
@@ -93,24 +94,28 @@ export class ShowroomStage {
 
   public setMode(next: ShowroomBackdropMode): void {
     if (this.mode === next) return;
-    if (import.meta.env.DEV) this.setLabRaceRenderParity(false);
-    if (this.mode === 'track') this.captureWorldState();
-    this.clearStageMeshes();
-    this.mode = 'track';
-    if (next === 'track') {
-      this.restoreWorldState();
-      return;
-    }
     try {
-      this.buildStudio(next);
-      for (const group of Object.values(this.host.getTrackWorldGroups())) {
-        if (group) group.visible = false;
-      }
-      this.mode = next;
-    } catch (error) {
+      if (import.meta.env.DEV) this.setLabRaceRenderParity(false);
+      if (this.mode === 'track') this.captureWorldState();
       this.clearStageMeshes();
-      this.restoreWorldState();
-      console.warn('Showroom unavailable; restored track', error);
+      this.mode = 'track';
+      if (next === 'track') {
+        this.restoreWorldState();
+        return;
+      }
+      try {
+        this.buildStudio(next);
+        for (const group of Object.values(this.host.getTrackWorldGroups())) {
+          if (group) group.visible = false;
+        }
+        this.mode = next;
+      } catch (error) {
+        this.clearStageMeshes();
+        this.restoreWorldState();
+        console.warn('Showroom unavailable; restored track', error);
+      }
+    } finally {
+      this.host.onModeSettled?.(this.mode);
     }
   }
 

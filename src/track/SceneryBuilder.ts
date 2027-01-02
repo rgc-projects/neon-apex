@@ -1823,11 +1823,11 @@ export function* buildRedrockCanyonWorld(spline: TrackSpline, group: THREE.Group
   disposables.push(cactus, cactusMat);
   yield;
   const boulders = scatter(spline, land, rand, 'rock', 30, 4, 11, 16, 76);
-  const cliffs = scatter(spline, land, rand, 'rock', 64, 20, 56, 85, 265);
+  // Preserve legacy RNG consumption so downstream sage placement stays bit-identical.
+  void scatter(spline, land, rand, 'rock', 64, 20, 56, 85, 265);
   const sage = scatter(spline, land, rand, 'shrub', 280, 1.3, 2.8, 8, 83);
   yield;
   void kits.mount('boulder_01', boulders, land.aerial, 'near', 0xffb080);
-  void kits.mount('mountainside', cliffs, land.aerial, 'mid', 0xffa070);
   void kits.mount('shrub_04', sage, land.aerial, 'detail', 0xffffff, undefined, { leafTint: 0xa09661 });
 }
 

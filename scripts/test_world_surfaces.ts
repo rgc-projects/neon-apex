@@ -893,7 +893,12 @@ function auditDaytime(spline: TrackSpline, world: THREE.Group, mounts: Mount[]) 
         `solar_gate ${gt} (${spline.config.isReverseVariant ? 'reverse' : 'forward'}) missing ceremonial obelisk pair (L=${left}, R=${right})`);
     }
   }
-  if (theme === 'canyon') assert.ok(counts.cacti > 0 && counts['mountainside/mid'] > 0);
+  if (theme === 'canyon') {
+    assert.equal(counts.cacti, 300);
+    assert.equal(counts['boulder_01/near'], 30);
+    assert.equal(counts['shrub_04/detail'], 280);
+    assert.equal(mounts.some(m => m.name === 'mountainside'), false, 'canyon must not mount dark cliff scans');
+  }
   if (theme === 'sakura') {
     assert.equal(mounts.filter(m => m.name === 'island_tree_01' && m.tier === 'near').length, 3);
     const totalTrees = (counts['island_tree_01/near'] ?? 0) + (counts['island_tree_01/mid'] ?? 0);

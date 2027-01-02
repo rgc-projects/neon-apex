@@ -220,6 +220,10 @@ export class CarModel {
     this.paint.setFinish(finish, this.secondaryPaintMat, true);
   }
 
+  public setDaylightPaint(enabled: boolean): void {
+    this.paint.setDaylight(enabled);
+  }
+
   public setRimColor(rgb: number | null): void {
     this.rimMat.color.setHex(rgb ?? this.defaultRimHex);
     const isDark = rgb !== null && ((rgb >> 16) & 0xff) + ((rgb >> 8) & 0xff) + (rgb & 0xff) < 160;

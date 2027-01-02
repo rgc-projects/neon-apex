@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { ShowroomStage } from '../src/vfx/ShowroomStage';
+import { ChassisPaint, DAYLIGHT_PAINT_IBL } from '../src/vehicle/ChassisPaint';
+import type { PaintFinish } from '../src/progression/VehicleVisualLoadout';
 
 // No GPU required: use real scene objects, and supply the PMREM targets directly.
 const track = new THREE.Group(), scenery = new THREE.Group();
@@ -9,11 +11,13 @@ const scene = new THREE.Scene(), showcaseGroup = new THREE.Group();
 const env = new THREE.Texture();
 scene.environment = env;
 const renderer = { toneMappingExposure: 1.3 } as THREE.WebGLRenderer;
+const settledModes: string[] = [];
 const stage = new ShowroomStage({
   scene, renderer, showcaseGroup, hemiLight: new THREE.HemisphereLight(),
   dirKeyLight: new THREE.DirectionalLight(), dirRimLight: new THREE.DirectionalLight(),
   getTrackWorldGroups: () => ({ track, scenery, destructibles: null }),
   studioPointLights: [], getBaseExposure: () => 1.3,
+  onModeSettled: (m) => { settledModes.push(m); },
 });
 let releases = 0;
 function seed() {
@@ -77,4 +81,63 @@ stage.dispose();
 stage.dispose();
 checkTrack(restored);
 assert.equal(releases, 6);
-console.log('[PASS] showroom rollback, white cyclorama, visibility, refreshed track environment, 6/6 RT disposals');
+assert.deepEqual(settledModes, ['bay', 'track', 'track', 'dark', 'track', 'light', 'track']);
+
+// Verify ChassisPaint two-channel daylight IBL injection, all 9 finishes, shared primary/trim uniform,
+// independent cars, and zero shader recompilation across repeated day/night/showroom/finish transitions.
+const allFinishes = Object.keys(DAYLIGHT_PAINT_IBL) as PaintFinish[];
+assert.equal(allFinishes.length, 9);
+for (const desktop of [true, false]) {
+  const paintA = new ChassisPaint();
+  const paintB = new ChassisPaint();
+  const chassis = new THREE.Group();
+  const makeMat = () => (desktop ? new THREE.MeshPhysicalMaterial({ clearcoat: 1.0 }) : new THREE.MeshStandardMaterial());
+  const mainMat = makeMat();
+  const trimMat = makeMat();
+  paintA.install(mainMat, chassis, 'phantom-x');
+  paintA.installTrim(trimMat);
+  const compile = (mat: THREE.MeshStandardMaterial) => {
+    const shader = {
+      uniforms: {} as Record<string, { value: unknown }>,
+      vertexShader: '#include <begin_vertex>',
+      fragmentShader: '#include <common>\n#include <normal_fragment_maps>\n#include <lights_physical_fragment>\n#include <lights_fragment_maps>\n#include <lights_fragment_end>\n#include <opaque_fragment>',
+    };
+    mat.onBeforeCompile(shader as unknown as Parameters<typeof mat.onBeforeCompile>[0], {} as THREE.WebGLRenderer);
+    assert.ok(shader.fragmentShader.includes('uniform vec2 uPaintIBL;'));
+    assert.ok(shader.fragmentShader.includes('radiance *= uPaintIBL.x;'));
+    assert.ok(shader.fragmentShader.includes('clearcoatRadiance *= uPaintIBL.y;'));
+    return shader.uniforms.uPaintIBL as { value: THREE.Vector2 };
+  };
+  const uMain = compile(mainMat);
+  const uTrim = compile(trimMat);
+  assert.equal(uMain, uTrim, 'primary and trim paint must share the same per-car uPaintIBL uniform');
+
+  const otherMat = makeMat();
+  paintB.install(otherMat, chassis, 'valkyrie-gt');
+  const uOther = compile(otherMat);
+  assert.notEqual(uMain, uOther, 'distinct cars must own independent uPaintIBL uniforms');
+
+  const vMain = mainMat.version, vTrim = trimMat.version;
+  const kMain = mainMat.customProgramCacheKey(), kTrim = trimMat.customProgramCacheKey();
+  for (const daylight of [false, true, false, true, false]) {
+    paintA.setDaylight(daylight);
+    for (const finish of allFinishes) {
+      paintA.setFinish(finish, mainMat, false);
+      paintA.setFinish(finish, trimMat, true);
+      const expected = daylight ? DAYLIGHT_PAINT_IBL[finish] : [1, 1];
+      assert.deepEqual(paintA.getDaylightIBL(), expected);
+      assert.deepEqual([uMain.value.x, uMain.value.y], expected);
+      assert.deepEqual(paintB.getDaylightIBL(), [1, 1]);
+      assert.equal(mainMat.version, vMain);
+      assert.equal(trimMat.version, vTrim);
+      assert.equal(mainMat.customProgramCacheKey(), kMain);
+      assert.equal(trimMat.customProgramCacheKey(), kTrim);
+      if (desktop) assert.ok((mainMat as THREE.MeshPhysicalMaterial).clearcoat > 0);
+    }
+  }
+  mainMat.dispose();
+  trimMat.dispose();
+  otherMat.dispose();
+}
+
+console.log('[PASS] showroom rollback, white cyclorama, visibility, refreshed track environment, 6/6 RT disposals & 9-finish daylight paint IBL');
