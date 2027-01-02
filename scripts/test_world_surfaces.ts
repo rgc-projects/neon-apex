@@ -1412,7 +1412,8 @@ function auditTwilight(spline: TrackSpline, world: THREE.Group, mounts: Mount[],
       }
     }
     const cedar = name.startsWith('sugi_');
-    if (!cedar && name !== 'ikaho_inns') return;
+    const lantern = name === 'touge_toro_stone';
+    if (!cedar && name !== 'ikaho_inns' && !lantern) return;
     if (cedar) {
       assert.equal(o.geometry.index!.count / 3, 158);
       assert.equal(o.castShadow, name.startsWith('sugi_near'));
@@ -1424,7 +1425,10 @@ function auditTwilight(spline: TrackSpline, world: THREE.Group, mounts: Mount[],
       o.getMatrixAt(i, m);
       p.setFromMatrixPosition(m);
       size.setFromMatrixScale(m);
-      if (cedar) {
+      if (lantern) {
+        checkRoad(p, 1.4);
+        ground(p, 0.15, 0.9);
+      } else if (cedar) {
         checkRoad(p, size.x * 0.34);
         ground(p, 0.12, size.x * 0.31);
         if (theme === 'mountain' || theme === 'akina') {
@@ -1460,11 +1464,19 @@ function auditTwilight(spline: TrackSpline, world: THREE.Group, mounts: Mount[],
   console.log('[Twilight raycast]', theme, spline.config.isReverseVariant ? 'reverse' : 'forward', counts, errors);
   assert.deepEqual(errors, { floating: 0, buried: 0, road: 0, submerged: 0 });
   if (!bay) {
-    assert.equal(counts.cedars, theme === 'akina' ? 1650 : theme === 'island' ? 660 : 520);
+    if (theme === 'island') {
+      assert.equal(counts.cedars, 660);
+    } else if (theme === 'akina') {
+      assert.ok(counts.cedars >= 3000 && counts.cedars <= 3350, `akina cedar count ${counts.cedars} out of [3000, 3350]`);
+      assert.ok((counts.touge_toro_stone ?? 0) >= 16, `akina touge lanterns too low: ${counts.touge_toro_stone}`);
+    } else {
+      assert.ok(counts.cedars >= 1000 && counts.cedars <= 1200, `mountain cedar count ${counts.cedars} out of [1000, 1200]`);
+      assert.ok((counts.touge_toro_stone ?? 0) >= 8, `mountain touge lanterns too low: ${counts.touge_toro_stone}`);
+    }
     assert.equal(counts.pass_torii, theme === 'akina' ? 9 : 4);
     assert.equal(counts.nemaki, counts.pass_torii * 2);
     assert.ok(counts.shrub_04 && counts.boulder_01 && counts.mountainside);
-    if (theme !== 'mountain') assert.ok(counts.island_tree_01);
+    assert.ok(counts.island_tree_01);
   }
   if (theme === 'akina') {
     assert.equal(counts.ikaho_inns, 160);

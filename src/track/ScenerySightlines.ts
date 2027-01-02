@@ -49,7 +49,7 @@ export class ScenerySightlines {
     for (const tt of landmarkTs) {
       const center = spline.getFrameAtDistance(forwardT(spline, tt) * trackLen).pos;
       const pts: { x: number; z: number }[] = [];
-      for (let si = 0; si < spline.sampleCount; si += 2) {
+      for (let si = 0; si < spline.sampleCount; si++) {
         const tf = forwardT(spline, si / spline.sampleCount);
         const delta = Math.abs(tt - tf);
         const along = Math.min(delta, 1 - delta) * trackLen;

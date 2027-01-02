@@ -1,17 +1,263 @@
 import * as THREE from 'three';
-import { plantCedars } from '../render/assets/ConiferBuilder';
+import { mountCedarForest, plantCedars } from '../render/assets/ConiferBuilder';
 import type { EnvironmentKitLoader } from '../render/assets/EnvironmentKitLoader';
 import type { SceneryLOD } from '../render/world/SceneryLOD';
 import type { WaterMaterial } from '../render/world/WaterMaterial';
+import { lerp } from '../utils/math';
+import {
+  generateCedarClusters,
+  OccupancyHash,
+  tintTerrainUnderGroves,
+  tryGroundBroadleaf,
+  tryGroundRock,
+  type GroveAnchor,
+} from './BiomeDressing';
 import type { TrackSpline } from './TrackSpline';
 import { scatter, WorldResources } from './DaytimeTerrain';
 import { buildTwilightTerrain, haruna, TwilightSurface } from './TwilightTerrain';
 import { summit, torii } from './TwilightLandmarks';
 import { bridgeTowers, harbor, lighthouse } from './BayLandmarks';
-import { createPlaneSampler } from './PilotRoadside';
+import { createPlaneSampler, forwardT } from './PilotRoadside';
+import { buildTougeLanterns } from './RegionalProps';
+import { ScenerySightlines } from './ScenerySightlines';
 
 type WorldArgs = [spline: TrackSpline, group: THREE.Group, resources: WorldResources, rand: () => number,
   floor: number, lod: SceneryLOD, kits: EnvironmentKitLoader, full: boolean];
+
+const MOUNTAIN_TORII = [0.06, 0.34, 0.68, 0.90] as const;
+const AKINA_TORII = [0.072, 0.155, 0.248, 0.352, 0.472, 0.682, 0.778, 0.875, 0.986] as const;
+
+/**
+ * Wave 3 (NEON APEX v3.7 Living Landscapes): Continuous nocturnal Japanese touge ecosystem
+ * for `mountain` (akina-touge) and `akina` (super-akina).
+ * - Continuous valley-to-midslope cedar forest massing (158 tris/tree, mobile-scaled, 0 hilltop Mohawks)
+ * - Contour-aligned autumn maple pockets near torii, switchbacks & Ikaho/Haruna landmarks
+ * - Glowing nocturnal stone Tōrō lanterns flanking torii approaches
+ * - Symmetric bidirectional torii sight-corridors & Lake Haruna vista protection
+ */
+function* buildTougeEcosystem(land: TwilightSurface, ...[spline, group, resources, rand, , lod, kits, full]: WorldArgs) {
+  const akina = spline.config.theme === 'akina';
+  const toriiTs = akina ? AKINA_TORII : MOUNTAIN_TORII;
+  lod.addTerrain(land.geometry);
+
+  // 1. Protect bidirectional torii corridors, Lake Haruna vista, and summit landmark pads
+  const sightlines = new ScenerySightlines();
+  sightlines.addSplineCorridors(
+    spline,
+    toriiTs,
+    akina ? 56 : 66,
+    spline.halfWidth + (akina ? 27 : 31),
+    4
+  );
+  if (akina) {
+    sightlines.addExclusionDisk(haruna.x, haruna.z, haruna.radius + 32);
+    sightlines.addExclusionDisk(land.tower.x, land.tower.z, 26);
+    sightlines.addExclusionDisk(land.tea.x, land.tea.z, 30);
+    // Keep cross-lake vista fans open along the eastern/southern Lake Haruna approaches
+    sightlines.addVistaFan(spline, 0.66, 0.80, haruna.x, haruna.z, 46, 1600, 9);
+  }
+
+  const occupancy = new OccupancyHash(22);
+  const groveAnchors: GroveAnchor[] = [];
+  const cedars: THREE.Matrix4[] = [];
+
+  // 2. Roadside framing nocturnal cedars (11m..68m) — sets immediate touge enclosure & open vista windows
+  const roadsideTarget = akina ? (full ? 980 : 480) : (full ? 380 : 200);
+  for (let k = 0; k < roadsideTarget * 32 && cedars.length < roadsideTarget; k++) {
+    const t = rand();
+    const f = spline.samples[Math.floor(forwardT(spline, t) * spline.sampleCount) % spline.sampleCount];
+    let d = (spline.halfWidth + 10.5 + rand() ** 1.35 * (akina ? 62 : 52)) * (rand() < 0.5 ? -1 : 1);
+
+    if (!akina) {
+      // Mountain pass: dense pine corridor at 0.30..0.38 vs open outer valley window at 0.70..0.80
+      if (t >= 0.30 && t <= 0.38 && Math.abs(d) > spline.halfWidth + 48) {
+        d = Math.sign(d) * (spline.halfWidth + 11 + rand() * 38);
+      } else if (t >= 0.70 && t <= 0.80) {
+        const outerSign = f.curvature >= 0 ? -1 : 1;
+        if (Math.sign(d) === outerSign && Math.abs(d) < spline.halfWidth + 50) {
+          d = -outerSign * (spline.halfWidth + 14 + rand() * 68);
+        }
+      }
+    } else {
+      // Super Akina: open backlit hairpin skyline at 0.42..0.48 + Lake Haruna lakeside window
+      if (t >= 0.42 && t <= 0.48) {
+        const outerSign = f.curvature >= 0 ? -1 : 1;
+        if (Math.sign(d) === outerSign && Math.abs(d) < spline.halfWidth + 46) {
+          d = -outerSign * (spline.halfWidth + 16 + rand() * 82);
+        }
+      }
+      const candX = f.pos.x + f.flatRight.x * d;
+      const candZ = f.pos.z + f.flatRight.z * d;
+      const lakeDx = haruna.x - f.pos.x, lakeDz = haruna.z - f.pos.z;
+      const lakeDist = Math.hypot(candX - haruna.x, candZ - haruna.z);
+      if (lakeDist < haruna.radius + 120 && ((candX - f.pos.x) * lakeDx + (candZ - f.pos.z) * lakeDz) > 0 &&
+          Math.abs(d) < spline.halfWidth + 56) {
+        d = -d;
+      }
+    }
+
+    const x = f.pos.x + f.flatRight.x * d;
+    const z = f.pos.z + f.flatRight.z * d;
+    const h = 16.5 + rand() * 17.5;
+    const w = h * (0.78 + rand() * 0.28);
+    const clearR = w * 0.34;
+    const ground = land.sample(x, z);
+    if (!ground || ground.slope > 1.15 || !land.clear(x, z, clearR) || !sightlines.allows(x, z, clearR)) continue;
+    if (!occupancy.accepts(x, z, 4.6)) continue;
+
+    occupancy.add(x, z, 4.2);
+    cedars.push(
+      new THREE.Matrix4()
+        .makeRotationY(rand() * Math.PI * 2)
+        .scale(new THREE.Vector3(w, h, w))
+        .setPosition(x, ground.y - 0.1, z)
+    );
+  }
+  yield;
+
+  // 3. Continuous lower-to-midslope hillside cedar clusters (climbs volcanic flanks organically, 0 bald cones!)
+  const bands: [number, number][] = akina
+    ? [[0.0, 0.1], [0.1, 0.2], [0.2, 0.3], [0.3, 0.4], [0.4, 0.5], [0.5, 0.6], [0.6, 0.7], [0.7, 0.8], [0.8, 0.9], [0.9, 1.0]]
+    : [[0.0, 0.167], [0.167, 0.333], [0.333, 0.5], [0.5, 0.667], [0.667, 0.833], [0.833, 1.0]];
+  const hillsideTarget = akina ? (full ? 2320 : 1020) : (full ? 770 : 360);
+  const hillsideCedars = generateCedarClusters(
+    spline,
+    land,
+    sightlines,
+    occupancy,
+    rand,
+    {
+      targetCount: hillsideTarget,
+      nearDist: akina ? 24 : 22,
+      farDist: akina ? 335 : 210,
+      minHeight: akina ? 17 : 16,
+      maxHeight: akina ? 35 : 33,
+      treeLineStart: akina ? 420 : 210,
+      treeLineEnd: akina ? 560 : 295,
+      maxSlope: 1.15,
+      clusterMin: akina ? 11 : 8,
+      clusterMax: akina ? 26 : 20,
+      majorRadius: akina ? 64 : 46,
+      minorRadius: akina ? 30 : 22,
+      gladeThreshold: akina ? 0.14 : 0.18,
+      tBands: bands,
+    },
+    groveAnchors
+  );
+  cedars.push(...hillsideCedars);
+
+  const nearCedars: THREE.Matrix4[] = [];
+  const midCedars: THREE.Matrix4[] = [];
+  for (let i = 0; i < cedars.length; i++) {
+    if (i % 3 === 0) nearCedars.push(cedars[i]);
+    else midCedars.push(cedars[i]);
+  }
+  mountCedarForest(nearCedars, midCedars, group, resources, land.aerial, lod, kits, rand);
+  yield;
+
+  // 4. Contour-aligned nocturnal autumn maple pockets (island_tree_01) near torii shoulders & scenic bends
+  const mapleTarget = akina ? (full ? 220 : 120) : (full ? 84 : 44);
+  const maples: THREE.Matrix4[] = [];
+  const mapleOccupancy = new OccupancyHash(18);
+  const placeMaplePocket = (ax: number, az: number, count: number, spread: number) => {
+    let placed = 0;
+    for (let k = 0; k < count * 5 && placed < count && maples.length < mapleTarget; k++) {
+      const a = rand() * Math.PI * 2;
+      const r = placed === 0 ? 0 : Math.sqrt(rand()) * spread;
+      const x = ax + Math.cos(a) * r;
+      const z = az + Math.sin(a) * r;
+      if (!mapleOccupancy.accepts(x, z, 6.2)) continue;
+      const size = lerp(11.5, 18.5, rand());
+      const m = tryGroundBroadleaf(land, sightlines, x, z, size, rand() * Math.PI * 2, 0.85, true);
+      if (!m) continue;
+      mapleOccupancy.add(x, z, 5.5);
+      maples.push(m);
+      placed++;
+    }
+    if (placed >= 2) {
+      const g = land.sample(ax, az);
+      if (g) groveAnchors.push({ x: ax, y: g.y, z: az, radius: spread * 0.9, kind: 'sakura' });
+    }
+  };
+
+  // Seed scenic autumn maple groves flanking each torii shoulder (just beyond the sight corridor)
+  for (const tt of toriiTs) {
+    const f = spline.getFrameAtDistance(forwardT(spline, tt) * spline.totalLength);
+    for (const side of [-1, 1] as const) {
+      const dist = spline.halfWidth + (akina ? 36 : 40) + rand() * 24;
+      placeMaplePocket(
+        f.pos.x + f.flatRight.x * side * dist,
+        f.pos.z + f.flatRight.z * side * dist,
+        akina ? 7 : 6,
+        24
+      );
+    }
+  }
+  // Fill remaining autumn maple pockets organically along the touge bends
+  for (let attempt = 0; attempt < mapleTarget * 8 && maples.length < mapleTarget; attempt++) {
+    const t = rand();
+    const f = spline.samples[Math.floor(forwardT(spline, t) * spline.sampleCount) % spline.sampleCount];
+    const side = rand() < 0.5 ? -1 : 1;
+    const dist = spline.halfWidth + lerp(16, akina ? 98 : 82, rand() ** 1.15);
+    placeMaplePocket(
+      f.pos.x + f.flatRight.x * side * dist,
+      f.pos.z + f.flatRight.z * side * dist,
+      4 + Math.floor(rand() * 5),
+      22
+    );
+  }
+  yield;
+
+  // 5. Mobile-lean understory shrubs, boulders & distant volcanic crags
+  const shrubTarget = akina ? (full ? 520 : 280) : (full ? 160 : 90);
+  const shrubs = scatter(spline, land, rand, 'shrub', shrubTarget, 1.6, 3.7, 8, 67);
+  const boulderTarget = akina ? (full ? 68 : 36) : (full ? 32 : 18);
+  const rocks: THREE.Matrix4[] = [];
+  for (let k = 0; k < boulderTarget * 16 && rocks.length < boulderTarget; k++) {
+    const f = spline.samples[Math.floor(rand() * spline.sampleCount)];
+    const side = rand() < 0.5 ? -1 : 1;
+    const dist = spline.halfWidth + lerp(12, 88, rand() ** 1.1);
+    const m = tryGroundRock(land, sightlines, f.pos.x + f.flatRight.x * side * dist,
+      f.pos.z + f.flatRight.z * side * dist, lerp(4, 11.5, rand()), rand() * Math.PI * 2, 0.40);
+    if (m) rocks.push(m);
+  }
+  const cliffTarget = akina ? (full ? 24 : 14) : (full ? 10 : 6);
+  const cliffs: THREE.Matrix4[] = [];
+  for (let k = 0; k < cliffTarget * 28 && cliffs.length < cliffTarget; k++) {
+    const f = spline.samples[Math.floor(rand() * spline.sampleCount)];
+    const side = rand() < 0.5 ? -1 : 1;
+    const dist = spline.halfWidth + lerp(120, 365, rand());
+    const m = tryGroundRock(land, sightlines, f.pos.x + f.flatRight.x * side * dist,
+      f.pos.z + f.flatRight.z * side * dist, lerp(24, 46, rand()), rand() * Math.PI * 2, 0.36);
+    if (m) cliffs.push(m);
+  }
+
+  // Mount dual nocturnal autumn maple tints (deep maple crimson + warm amber)
+  const mapleTints = akina ? [0xc8341e, 0xe88624] : [0xc2341e, 0xdf7e24];
+  for (const [index, tint] of mapleTints.entries()) {
+    const subset = maples.filter((_, i) => i % 2 === index);
+    if (subset.length > 0) {
+      void kits.mount('island_tree_01', subset, land.aerial, 'near',
+        0xffffff, undefined, { leafTint: tint, barkTint: 0x725444, translucency: 0.34, translucencyColor: 0xffa858 });
+    }
+  }
+  void kits.mount('shrub_04', shrubs, land.aerial, 'detail', 0xffffff, undefined, { leafTint: 0x52723c });
+  void kits.mount('boulder_01', rocks, land.aerial, 'near', 0x8c949c);
+  void kits.mount('mountainside', cliffs, land.aerial, 'mid', 0x7d8090);
+
+  // 6. Glowing stone Tōrō lanterns flanking torii approaches & Ikaho summit tea terrace
+  const extraLanternSites: { x: number; z: number; yaw: number }[] = [];
+  if (akina) {
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.55;
+      extraLanternSites.push({ x: land.tea.x + Math.cos(a) * 20, z: land.tea.z + Math.sin(a) * 20, yaw: a });
+    }
+  }
+  buildTougeLanterns(spline, land, land.aerial, toriiTs, extraLanternSites, group, resources, rand);
+
+  // 7. Build-time forest-floor vertex tinting under cedar & maple groves (0 extra draw calls)
+  tintTerrainUnderGroves(land.geometry, groveAnchors);
+}
 
 function* forest(land: TwilightSurface, ...[spline, group, resources, rand, , lod, kits]: WorldArgs) {
   const akina = spline.config.theme === 'akina', island = spline.config.theme === 'island';
@@ -46,18 +292,18 @@ export function* buildSuperAkinaWorld(...args: [...WorldArgs, WaterMaterial]) {
   lake.position.set(haruna.x, haruna.y, haruna.z);
   group.add(lake);
   resources.push(basin);
-  torii(spline, group, resources, land, [0.072, 0.155, 0.248, 0.352, 0.472, 0.682, 0.778, 0.875, 0.986]);
+  torii(spline, group, resources, land, [...AKINA_TORII]);
   summit(group, resources, land, rand);
   yield;
-  yield* forest(land, spline, group, resources, rand, floor, lod, kits, full);
+  yield* buildTougeEcosystem(land, spline, group, resources, rand, floor, lod, kits, full);
 }
 
 export function* buildRealisticMountainPass(...args: WorldArgs) {
   const [spline, group, resources, , floor, , , full] = args;
   const land = yield* buildTwilightTerrain('mountain', spline, group, resources, floor, full);
-  torii(spline, group, resources, land, [0.06, 0.34, 0.68, 0.90]);
+  torii(spline, group, resources, land, [...MOUNTAIN_TORII]);
   yield;
-  yield* forest(land, ...args);
+  yield* buildTougeEcosystem(land, ...args);
 }
 
 export function* buildGrandIslandWorld(...args: [...WorldArgs, THREE.Object3D[]]) {

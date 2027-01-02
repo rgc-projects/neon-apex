@@ -298,3 +298,134 @@ export function buildManxRegionalProps(
   }
   return { wallSegments };
 }
+
+/**
+ * Wave 3: Nocturnal Japanese stone lanterns (Tōrō) with warm glowing paper fireboxes (hibukuro)
+ * flanking touge pass torii approaches and the Ikaho summit pavilion (2 tiny static DrawCalls, 0 KB new assets).
+ */
+export function buildTougeLanterns(
+  spline: TrackSpline,
+  surface: BiomeSurface,
+  aerial: AerialPerspectiveConfig,
+  toriiTs: readonly number[],
+  extraSites: readonly { x: number; z: number; yaw: number }[],
+  group: THREE.Group,
+  resources: WorldResources,
+  rand: () => number
+): { lanternCount: number } {
+  const trimTex = loadWorldTexture('shared-trim', { repeatX: 2, repeatY: 1, anisotropy: 4 });
+  const trimNorm = loadWorldTexture('shared-trim-norm', { repeatX: 2, repeatY: 1, anisotropy: 4 });
+  const stoneMat = new THREE.MeshStandardMaterial({
+    map: trimTex,
+    normalMap: trimNorm,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    color: 0x767c7a,
+    roughness: 0.92,
+    metalness: 0.04,
+    vertexColors: true,
+  });
+  applyAerialPerspective(stoneMat, aerial);
+  const glowMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(0xffb454).multiplyScalar(2.35),
+  });
+  resources.push(trimTex, trimNorm, stoneMat, glowMat);
+
+  // Carved stone Tōrō outer frame (base extends -0.58m underground for clean slope grounding)
+  const stoneParts: THREE.BufferGeometry[] = [];
+  const addStone = (geo: THREE.BufferGeometry, y: number, r: number, gCol: number, b: number) => {
+    geo.translate(0, y, 0);
+    const nonIdx = geo.index ? geo.toNonIndexed() : geo;
+    if (nonIdx !== geo) geo.dispose();
+    const count = nonIdx.getAttribute('position').count;
+    const col = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      col[i * 3] = r; col[i * 3 + 1] = gCol; col[i * 3 + 2] = b;
+    }
+    nonIdx.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    stoneParts.push(nonIdx);
+  };
+  addStone(new THREE.BoxGeometry(1.22, 1.05, 1.22), -0.055, 0.68, 0.72, 0.66);      // Kiso base plinth (-0.58..0.47)
+  addStone(new THREE.CylinderGeometry(0.25, 0.31, 1.32, 8), 1.10, 0.78, 0.80, 0.77); // Sao shaft
+  addStone(new THREE.BoxGeometry(1.02, 0.26, 1.02), 1.84, 0.76, 0.79, 0.74);         // Chūdai platform
+  // 4 thin stone corner mullions framing the glowing paper firebox
+  for (const sx of [-0.27, 0.27]) {
+    for (const sz of [-0.27, 0.27]) {
+      const post = new THREE.BoxGeometry(0.10, 0.62, 0.10);
+      post.translate(sx, 0, sz);
+      addStone(post, 2.26, 0.74, 0.76, 0.72);
+    }
+  }
+  addStone(new THREE.ConeGeometry(1.04, 0.56, 4).rotateY(Math.PI * 0.25), 2.84, 0.65, 0.70, 0.64); // Kasa mossy roof
+  addStone(new THREE.SphereGeometry(0.17, 6, 5), 3.18, 0.74, 0.76, 0.72);            // Hōju lotus jewel
+
+  const stoneGeo = mergeGeometries(stoneParts, false);
+  stoneParts.forEach(g => g.dispose());
+  const glowGeo = new THREE.BoxGeometry(0.46, 0.54, 0.46);
+  glowGeo.translate(0, 2.26, 0);
+
+  const candidates: { x: number; z: number; yaw: number }[] = [...extraSites];
+  const trackLen = spline.totalLength;
+  const alongOffsets = toriiTs.length <= 5 ? [-30, 30] : [-28, 28];
+
+  for (const tt of toriiTs) {
+    const baseS = forwardT(spline, tt) * trackLen;
+    for (const ds of alongOffsets) {
+      const s = ((baseS + ds) % trackLen + trackLen) % trackLen;
+      const f = spline.getFrameAtDistance(s);
+      const yaw = Math.atan2(f.tangent.x, f.tangent.z);
+      for (const side of [-1, 1] as const) {
+        // First pass: prefer uphill/road-level terraces (g.y >= road.y - 1.2) so glowing hibukuro sits above guardrails!
+        let picked: { x: number; z: number; yaw: number } | null = null;
+        for (const dist of [12, 16, 20, 26, 32, 38]) {
+          const x = f.pos.x + f.flatRight.x * side * (spline.halfWidth + dist);
+          const z = f.pos.z + f.flatRight.z * side * (spline.halfWidth + dist);
+          const g = surface.sample(x, z);
+          if (!g || g.slope > 0.52 || !surface.clear(x, z, 1.8)) continue;
+          if (g.y >= f.pos.y - 1.2) {
+            picked = { x, z, yaw };
+            break;
+          }
+          if (!picked) picked = { x, z, yaw };
+        }
+        if (picked) candidates.push(picked);
+      }
+    }
+  }
+
+  const matrices: THREE.Matrix4[] = [];
+  const dummy = new THREE.Object3D();
+  for (const c of candidates) {
+    const g = surface.sample(c.x, c.z);
+    if (!g || g.slope > 0.52 || !surface.clear(c.x, c.z, 1.8)) continue;
+    // Prevent duplicate overlap between adjacent hairpin candidates
+    if (matrices.some(m => (m.elements[12] - c.x) ** 2 + (m.elements[14] - c.z) ** 2 < 8 * 8)) continue;
+    const scale = 1.05 + rand() * 0.18;
+    dummy.position.set(c.x, g.y - 0.04, c.z);
+    dummy.rotation.set(0, c.yaw, 0);
+    dummy.scale.setScalar(scale);
+    dummy.updateMatrix();
+    matrices.push(dummy.matrix.clone());
+  }
+
+  if (stoneGeo && matrices.length > 0) {
+    const stoneInst = new THREE.InstancedMesh(stoneGeo, stoneMat, matrices.length);
+    stoneInst.name = 'touge_toro_stone';
+    stoneInst.castShadow = true;
+    stoneInst.receiveShadow = true;
+    const glowInst = new THREE.InstancedMesh(glowGeo, glowMat, matrices.length);
+    glowInst.name = 'touge_toro_glow';
+    glowInst.castShadow = false;
+    glowInst.receiveShadow = false;
+    matrices.forEach((m, i) => {
+      stoneInst.setMatrixAt(i, m);
+      glowInst.setMatrixAt(i, m);
+    });
+    group.add(stoneInst, glowInst);
+    resources.push(stoneGeo, glowGeo);
+  } else {
+    stoneGeo?.dispose();
+    glowGeo.dispose();
+  }
+
+  return { lanternCount: matrices.length };
+}

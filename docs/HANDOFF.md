@@ -1,7 +1,7 @@
 # NEON APEX — 项目交接手册与阶段工作总结（Project Handoff & Summary）
 
 > **更新日期**：2027-01-02
-> **当前分支与状态**：`main`（`v2.5.8-staging`：v3.0–v3.6.4 全 14 图物理光影与外景封版就绪；**v3.7.0「Living Landscapes」Wave 1 樱吹雪 + Wave 2 曼岛 TT + NEON APEX LAB 3.1 Track Inspector 已落地**，待审阅后推进 Wave 3–4）
+> **当前分支与状态**：`main`（`v2.5.8-staging`：v3.0–v3.6.4 全 14 图物理光影与外景封版就绪；**v3.7.0「Living Landscapes」Wave 1 樱吹雪 + Wave 2 曼岛 TT + Wave 3 双夜道（`akina-touge` / `super-akina`）+ NEON APEX LAB 3.1 Track Inspector 已落地**，下一步推进 Wave 4 `apex-island`）
 > **当前发布基线版本**：`v2.5.7`（Android `versionCode = 28` / Windows `2.5.7.0`；`v2.5.8-staging` 待正式发版时统一升版本号）。
 
 ---
