@@ -718,7 +718,8 @@ function auditManx(spline: TrackSpline, group: THREE.Group, trees: THREE.Matrix4
     if (ground <= waterY + 1.5) problems.submerged++;
   }
   console.log('[Manx raycast]', spline.config.isReverseVariant ? 'reverse' : 'forward',
-    { cottages: walls.count, trees: trees.length, shrubs: shrubs.length, ...problems });
+    { cottages: walls.count, trees: trees.length, shrubs: shrubs.length, dryStoneWalls: Boolean(group.getObjectByName('manx_drystone_walls')), ...problems });
+  assert.ok(group.getObjectByName('manx_drystone_walls'), 'manx_drystone_walls must be mounted');
   assert.deepEqual(problems, { buriedOver05m: 0, floating: 0, submerged: 0 });
 }
 
@@ -1797,7 +1798,7 @@ for (const theme of ['nujiang', 'manx', 'canyon', 'dune', 'sakura'] as const) {
     const world = new THREE.Group(), lod = new SceneryLOD();
     const kits = new EnvironmentKitLoader(world, lod, () => true, true);
     const instances: Record<string, THREE.Matrix4[]> = {};
-    kits.mount = async (name, matrices) => { instances[name] = matrices; };
+    kits.mount = async (name, matrices) => { (instances[name] ??= []).push(...matrices); };
     const rand = createSeededRandom(cfg.id.length * 9137 + 109);
     const resources: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[] = [];
     if (theme === 'canyon' || theme === 'dune' || theme === 'sakura') {

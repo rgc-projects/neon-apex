@@ -15,7 +15,7 @@ import {
   tryGroundBroadleaf,
   tryGroundRock,
 } from './BiomeDressing';
-import { buildSakuraRegionalProps } from './RegionalProps';
+import { buildManxRegionalProps, buildSakuraRegionalProps } from './RegionalProps';
 import { ScenerySightlines } from './ScenerySightlines';
 import { batchLandmark, fujiGeometry, mistTexture, palmGeometry, saguaroGeometry, sandstone, vertexTint } from './DaytimeLandmarks';
 import { finishBuild } from './BuildSteps';
@@ -1029,6 +1029,10 @@ export function* buildIsleOfManWorld(
   // Keep only a small instanced stand-in during decode. It never enters the
   // long-lived LOD registry and is retired atomically with the first tree mount.
   const { trees, shrubs } = manxPlantings(spline, rand, sampleSurface, waterY, sites);
+  // Wave 2: Traditional Manx dry-stone roadside walls (isolated RNG preserves 100% of existing tree/shrub positions)
+  buildManxRegionalProps(
+    spline, sampleSurface, waterY, sites, viaductFactorAt, stoneWallMat, group, disposables, createSeededRandom(0x4d414e58)
+  );
   const fallbackGeo = new THREE.ConeGeometry(0.34, 1, 5).translate(0, 0.5, 0);
   const fallbackMat = new THREE.MeshLambertMaterial({ color: 0x35522b });
   const fallback = new THREE.InstancedMesh(fallbackGeo, fallbackMat, trees.length);
@@ -1043,7 +1047,23 @@ export function* buildIsleOfManWorld(
     group.remove(fallback);
     fallback.dispose();
   });
-  void kits.mount('shrub_04', shrubs, manxAerial, 'detail', 0xffffff);
+  // Wave 2: Zero-extra-triangle Golden Manx Gorse blossom split (~30% clustered warm yellow Ulex bushes)
+  const greenShrubs: THREE.Matrix4[] = [];
+  const gorseShrubs: THREE.Matrix4[] = [];
+  for (const m of shrubs) {
+    const sx = m.elements[12], sz = m.elements[14];
+    const gorsePatch = 0.5 + 0.5 * Math.sin(sx * 0.011 + sz * 0.009 + 1.3 * Math.cos(sz * 0.007 - sx * 0.008));
+    if (gorsePatch > 0.68) gorseShrubs.push(m);
+    else greenShrubs.push(m);
+  }
+  void kits.mount('shrub_04', greenShrubs, manxAerial, 'detail', 0xffffff);
+  if (gorseShrubs.length > 0) {
+    void kits.mount('shrub_04', gorseShrubs, manxAerial, 'detail', 0xffffff, undefined, {
+      leafTint: 0xe6b626,
+      translucency: 0.24,
+      translucencyColor: 0xffe478,
+    });
+  }
 }
 
 /**

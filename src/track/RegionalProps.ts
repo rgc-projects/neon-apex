@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { applyAerialPerspective, type AerialPerspectiveConfig } from '../render/world/AerialPerspective';
-import { loadWorldTexture } from '../render/world/WorldMaterialLibrary';
+import { loadWorldTexture, remapGeometryUvBand } from '../render/world/WorldMaterialLibrary';
 import type { WorldResources } from './DaytimeTerrain';
 import type { BiomeSurface } from './BiomeDressing';
 import type { ScenerySightlines } from './ScenerySightlines';
@@ -199,4 +199,102 @@ export function buildSakuraRegionalProps(
   }
 
   return { wallCount, lanternCount: lanternMatrices.length };
+}
+
+/**
+ * Wave 2: Batched traditional Manx weathered dry-stone roadside walls (1 static DrawCall, 0 KB new assets).
+ * Strictly skirts Snaefell viaduct (viaductFactor < 0.15), cottages/landmarks, and water, burying cleanly
+ * below every sampled terrain point along each curved countryside segment.
+ */
+export function buildManxRegionalProps(
+  spline: TrackSpline,
+  sampleSurface: (x: number, z: number) => { y: number; slope: number } | null,
+  waterY: number,
+  sites: readonly { x: number; z: number; radius: number }[],
+  viaductFactorAt: (sampleIndex: number) => number,
+  stoneWallMat: THREE.Material,
+  group: THREE.Group,
+  resources: WorldResources,
+  rand: () => number
+): { wallSegments: number } {
+  const wallGeos: THREE.BufferGeometry[] = [];
+  const stepDist = 68; // Authentic Isle of Man TT roadside dry-stone walls with natural field-gate gaps
+  const totalSteps = Math.floor(spline.totalLength / stepDist);
+  let wallSegments = 0;
+
+  for (let i = 0; i < totalSteps; i++) {
+    const baseS = (i + 0.12 + rand() * 0.34) * stepDist;
+    const baseIdx = Math.floor((baseS / spline.totalLength) * spline.sampleCount) % spline.sampleCount;
+    const tf = forwardT(spline, spline.samples[baseIdx].t);
+    // Keep Snaefell mountain climb / viaduct & immediate Douglas start/finish grandstand zone open
+    if ((tf >= 0.56 && tf <= 0.915) || tf < 0.009 || tf > 0.990) continue;
+    if (viaductFactorAt(baseIdx) > 0.12) continue;
+
+    // Place cleanly along road verges (in front of cottage lawns, strictly outside guardrails!)
+    for (const side of [-1, 1] as const) {
+      if (rand() > 0.70) continue;
+      const segLen = 22 + rand() * 18;
+      const offset = side * (spline.halfWidth + 5.2 + rand() * 2.8);
+      const f = spline.getFrameAtDistance(baseS);
+      const cx = f.pos.x + f.flatRight.x * offset;
+      const cz = f.pos.z + f.flatRight.z * offset;
+      const halfSpan = segLen * 0.5;
+      const yaw = Math.atan2(f.tangent.x, f.tangent.z);
+      const sinY = Math.sin(yaw), cosY = Math.cos(yaw);
+
+      // Verify road clearance & zero cottage/landmark overlap
+      if (spline.minHorizontalDistanceToTrack(cx, cz) < spline.halfWidth + 4.4) continue;
+      if (sites.some(o => (cx - o.x) ** 2 + (cz - o.z) ** 2 < (o.radius + 3.0) ** 2)) continue;
+
+      let lowY = Infinity, highY = -Infinity;
+      let valid = true;
+      for (const lz of [-halfSpan, -halfSpan * 0.5, 0, halfSpan * 0.5, halfSpan]) {
+        const px = cx + lz * sinY;
+        const pz = cz + lz * cosY;
+        if (spline.minHorizontalDistanceToTrack(px, pz) < spline.halfWidth + 4.0) { valid = false; break; }
+        const hit = sampleSurface(px, pz);
+        if (!hit || hit.y <= waterY + 2.0 || hit.slope > 0.42) { valid = false; break; }
+        lowY = Math.min(lowY, hit.y);
+        highY = Math.max(highY, hit.y);
+      }
+      if (!valid || highY - lowY > 2.2) continue;
+
+      const topY = highY + 1.35 + rand() * 0.25;
+      const botY = lowY - 0.85;
+      const totalH = topY - botY;
+
+      const box = new THREE.BoxGeometry(0.92, totalH, segLen, 1, 1, 3);
+      // Slight trapezoidal dry-stone batter (wider base, narrower weathered stone coping)
+      const bp = box.getAttribute('position');
+      for (let vi = 0; vi < bp.count; vi++) {
+        const u = (bp.getY(vi) + totalH * 0.5) / totalH;
+        bp.setX(vi, bp.getX(vi) * (1.16 - 0.28 * u));
+      }
+      // Map directly to Band 2 (British dry-stone masonry) of shared-trim.webp
+      remapGeometryUvBand(box, 0.18, 0.375, Math.max(1.5, segLen / 6.5), 0.012);
+      box.computeVertexNormals();
+      const mat4 = new THREE.Matrix4()
+        .makeRotationY(yaw)
+        .setPosition(cx, (topY + botY) * 0.5, cz);
+      box.applyMatrix4(mat4);
+      const nonIdx = box.index ? box.toNonIndexed() : box;
+      if (nonIdx !== box) box.dispose();
+      wallGeos.push(nonIdx);
+      wallSegments++;
+    }
+  }
+
+  if (wallGeos.length > 0) {
+    const merged = mergeGeometries(wallGeos, false);
+    wallGeos.forEach(g => g.dispose());
+    if (merged) {
+      const mesh = new THREE.Mesh(merged, stoneWallMat);
+      mesh.name = 'manx_drystone_walls';
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      resources.push(merged);
+    }
+  }
+  return { wallSegments };
 }
