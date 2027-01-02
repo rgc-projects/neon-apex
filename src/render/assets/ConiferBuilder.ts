@@ -79,6 +79,50 @@ function cedarGeometry() {
   return geometry;
 }
 
+/**
+ * Mount pre-computed cedar instance matrices into spatially bucketed near/mid LOD InstancedMeshes.
+ * Shared across v3.7 natural biomes (Sakura, Akina, Super-Akina, Apex-Island, Aurora-Fjord).
+ */
+export function mountCedarForest(
+  nearMatrices: THREE.Matrix4[],
+  midMatrices: THREE.Matrix4[],
+  group: THREE.Group,
+  resources: WorldResources,
+  aerial: TwilightSurface['aerial'],
+  lod: SceneryLOD,
+  kits: EnvironmentKitLoader,
+  rand: () => number,
+  options?: { arctic?: boolean; tintScale?: [number, number, number]; cellSize?: number }
+): void {
+  if (nearMatrices.length === 0 && midMatrices.length === 0) return;
+  const arctic = options?.arctic ?? false;
+  const [tr, tg, tb] = options?.tintScale ?? [1, 1, 1];
+  const cellSize = options?.cellSize ?? 225;
+  const geo = cedarGeometry(), map = boughAtlas(arctic);
+  const mat = new THREE.MeshStandardMaterial({ map, side: THREE.DoubleSide, roughness: 0.82, alphaTest: 0.28 });
+  const depth = new THREE.MeshDepthMaterial({
+    map, alphaTest: mat.alphaTest, side: THREE.DoubleSide, depthPacking: THREE.RGBADepthPacking,
+  });
+  applyAerialPerspective(mat, aerial);
+  kits.registerFoliage(mat, depth);
+  resources.push(geo, map, mat, depth);
+
+  for (const [tier, matrices] of [['near', nearMatrices], ['mid', midMatrices]] as const) {
+    if (matrices.length === 0) continue;
+    const colors = matrices.map(() =>
+      new THREE.Color().setRGB((0.7 + rand() * 0.4) * tr, (0.78 + rand() * 0.36) * tg, (0.84 + rand() * 0.38) * tb)
+    );
+    const { meshes } = buildSpatialInstancedBuckets(geo, mat, matrices, {
+      parent: group, namePrefix: 'sugi_' + tier, cellSize, colors, boundsPadding: 1.2,
+    });
+    for (const mesh of meshes) {
+      mesh.visible = false;
+      if (tier === 'near') { mesh.castShadow = true; mesh.customDepthMaterial = depth; }
+    }
+    lod.addInstancedBuckets(meshes, tier);
+  }
+}
+
 export function plantCedars(spline: TrackSpline, group: THREE.Group, resources: WorldResources,
   land: Pick<TwilightSurface, 'aerial' | 'sample' | 'clear'>, lod: SceneryLOD, kits: EnvironmentKitLoader, rand: () => number, count: number) {
   const arctic = spline.config.theme === 'fjord';

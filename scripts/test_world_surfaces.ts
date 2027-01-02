@@ -807,13 +807,14 @@ function auditDaytime(spline: TrackSpline, world: THREE.Group, mounts: Mount[]) 
   world.traverse(o => {
     const name = o.name;
     if (o instanceof THREE.InstancedMesh) {
-      const cactus = name.startsWith('saguaro_'), palm = name.startsWith('date_palm_');
-      if (!cactus && !palm && name !== 'obelisk_pedestal') return;
+      const cactus = name.startsWith('saguaro_'), palm = name.startsWith('date_palm_'), cedar = name.startsWith('sugi_');
+      const lantern = name === 'sakura_toro_lanterns';
+      if (!cactus && !palm && !cedar && !lantern && name !== 'obelisk_pedestal') return;
       for (let i = 0; i < o.count; i++) {
         o.getMatrixAt(i, m);
         p.setFromMatrixPosition(m);
         size.setFromMatrixScale(m);
-        if (!cactus && !palm) {
+        if (name === 'obelisk_pedestal') {
           obeliskCoords.push(p.clone());
           const pedH = 5.5 * size.y;
           p.y -= 2.75 * size.y;
@@ -827,6 +828,12 @@ function auditDaytime(spline: TrackSpline, world: THREE.Group, mounts: Mount[]) 
           }
           count('obelisks');
           checkSite(p, 4.6, 0.42 * pedH);
+        } else if (cedar) {
+          count('cedars');
+          checkSite(p, size.x * 0.34, 0.16);
+        } else if (lantern) {
+          count('lanterns');
+          checkSite(p, 1.2, 0.25);
         } else {
           count(cactus ? 'cacti' : 'palms');
           checkSite(p, palm ? 0.7 * size.y : size.x * 0.5, 0.11);
@@ -886,7 +893,12 @@ function auditDaytime(spline: TrackSpline, world: THREE.Group, mounts: Mount[]) 
     }
   }
   if (theme === 'canyon') assert.ok(counts.cacti > 0 && counts['mountainside/mid'] > 0);
-  if (theme === 'sakura') assert.equal(mounts.filter(m => m.name === 'island_tree_01' && m.tier === 'near').length, 2);
+  if (theme === 'sakura') {
+    assert.equal(mounts.filter(m => m.name === 'island_tree_01' && m.tier === 'near').length, 2);
+    assert.ok((counts.cedars ?? 0) >= 1200, `sakura cedar forest count ${counts.cedars ?? 0} < 1200`);
+    assert.ok((counts['mountainside/mid'] ?? 0) >= 16, `sakura mountainside outcrops ${counts['mountainside/mid'] ?? 0} < 16`);
+    assert.ok((counts.lanterns ?? 0) >= 10, `sakura toro lanterns ${counts.lanterns ?? 0} < 10`);
+  }
   if (theme !== 'dune') assert.ok(counts['shrub_04/detail'] > 0);
   assert.deepEqual(errors, { floating: 0, buried: 0, road: 0, submerged: 0 });
 }

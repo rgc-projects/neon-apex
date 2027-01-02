@@ -7,6 +7,19 @@ import { buildSuperAkinaWorld, buildRealisticMountainPass, buildGrandIslandWorld
 import { kasagi } from './TwilightLandmarks';
 export { buildSuperAkinaWorld, buildRealisticMountainPass, buildGrandIslandWorld, buildRealisticSuspensionBridge };
 import { buildDaytimeTerrain, lake, oasis, pools, scatter, WorldResources } from './DaytimeTerrain';
+import { mountCedarForest } from '../render/assets/ConiferBuilder';
+import {
+  generateCedarClusters,
+  generateRidgeSilhouettes,
+  GroveAnchor,
+  OccupancyHash,
+  sampleContourTangent,
+  tintTerrainUnderGroves,
+  tryGroundBroadleaf,
+  tryGroundRock,
+} from './BiomeDressing';
+import { buildSakuraRegionalProps } from './RegionalProps';
+import { ScenerySightlines } from './ScenerySightlines';
 import { batchLandmark, fujiGeometry, mistTexture, palmGeometry, saguaroGeometry, sandstone, vertexTint } from './DaytimeLandmarks';
 import { finishBuild } from './BuildSteps';
 import { TriplanarTerrainMaterial } from '../render/terrain/TriplanarTerrainMaterial';
@@ -2399,26 +2412,230 @@ export function* buildSakuraCloudlineWorld(spline: TrackSpline, group: THREE.Gro
   animatedUpdaters.push(updatePetals);
   yield;
 
-  const trees = scatter(spline, land, rand, 'tree', 410, 15, 21, 15, 74);
-  const shrubs = scatter(spline, land, rand, 'shrub', 340, 1.6, 3.4, 8, 66);
-  const rocks = scatter(spline, land, rand, 'rock', 27, 3, 10, 17, 93);
+  // 8. Wave 1 3A Yoshino × Hakone Living Landscape Ecosystem (0 MB new assets, full sightline protection)
+  // Protect all 3 mountain torii, lake torii vista, summit pagoda frame, and Mount Fuji snow-peak corridor.
+  const sightlines = new ScenerySightlines()
+    .addSplineCorridors(spline, [0.022, 0.525, 0.835], 56, spline.halfWidth + 22)
+    .addExclusionDisk(60, -1205, 24)
+    .addExclusionDisk(lake.x + 105, lake.z + 25, 26)
+    .addVistaFan(spline, 0.45, 0.60, 60, -1205, 26, 620, 7)
+    .addVistaFan(spline, 0.47, 0.62, -260, -2680, 95, 2400, 7)
+    .addVistaFan(spline, 0.74, 0.88, lake.x + 105, lake.z + 25, 36, 900, 6);
+
+  const occupancy = new OccupancyHash(22);
+  const groveAnchors: GroveAnchor[] = [];
+
+  // 8a. Geology first: mossy mountain cliff outcrops (mountainside) anchor steep ridges before trees grow around them
+  const cliffs: THREE.Matrix4[] = [];
+  const cliffTarget = fullTerrain ? 30 : 16;
+  for (let i = 0; i < cliffTarget * 80 && cliffs.length < cliffTarget; i++) {
+    const f = spline.samples[Math.floor(rand() * spline.sampleCount)];
+    const side = rand() < 0.5 ? -1 : 1;
+    const dist = spline.halfWidth + lerp(58, 310, rand());
+    const x = f.pos.x + f.flatRight.x * side * dist;
+    const z = f.pos.z + f.flatRight.z * side * dist;
+    const g = land.sample(x, z);
+    if (!g || g.slope < 0.08 || g.slope > 0.36) continue;
+    const size = lerp(20, 44, rand());
+    if (!occupancy.accepts(x, z, size * 0.45)) continue;
+    const mat = tryGroundRock(land, sightlines, x, z, size, rand() * Math.PI * 2, 0.36);
+    if (!mat) continue;
+    occupancy.add(x, z, size * 0.45);
+    cliffs.push(mat);
+    groveAnchors.push({ x, y: g.y, z, radius: size * 0.85, kind: 'rock' });
+  }
+
+  // 8b. Deep emerald Japanese cedar (Sugi) forest carpeting hillsides & breaking bald conical skylines
+  // Note: Sakura track climbs to ~134m (summit pagoda) with surrounding peaks up to ~205m,
+  // so treeline sits cleanly above the upper-pass slopes (178m..235m) to keep climbing hills lush!
+  const cedarBudget = fullTerrain ? 2600 : 880;
+  const nearCedarTarget = Math.round(cedarBudget * 0.18);
+  const slopeCedarTarget = Math.round(cedarBudget * 0.56);
+  const ridgeCedarTarget = cedarBudget - nearCedarTarget - slopeCedarTarget;
+
+  const nearCedars = generateCedarClusters(spline, land, sightlines, occupancy, rand, {
+    targetCount: nearCedarTarget,
+    nearDist: 30,
+    farDist: 105,
+    minHeight: 16,
+    maxHeight: 26,
+    treeLineStart: 174,
+    treeLineEnd: 228,
+    maxSlope: 1.08,
+    clusterMin: 6,
+    clusterMax: 14,
+    majorRadius: 36,
+    minorRadius: 18,
+    gladeThreshold: 0.18,
+  }, groveAnchors);
+
+  const slopeCedars = generateCedarClusters(spline, land, sightlines, occupancy, rand, {
+    targetCount: slopeCedarTarget,
+    nearDist: 82,
+    farDist: 330,
+    minHeight: 19,
+    maxHeight: 34,
+    treeLineStart: 180,
+    treeLineEnd: 238,
+    maxSlope: 1.18,
+    clusterMin: 11,
+    clusterMax: 26,
+    majorRadius: 62,
+    minorRadius: 28,
+    gladeThreshold: 0.14,
+  }, groveAnchors);
+
+  const ridgeCedars = generateRidgeSilhouettes(spline, land, sightlines, occupancy, rand, {
+    targetCount: ridgeCedarTarget,
+    nearDist: 95,
+    farDist: 460,
+    minHeight: 15,
+    maxHeight: 31,
+    minProminence: 2.0,
+    maxSlope: 1.20,
+    treeLineEnd: 240,
+  }, groveAnchors);
+
+  mountCedarForest(
+    nearCedars,
+    [...slopeCedars, ...ridgeCedars],
+    group,
+    disposables,
+    land.aerial,
+    sceneryLod,
+    kits,
+    rand,
+    { tintScale: [0.88, 1.04, 0.90], cellSize: 220 }
+  );
   yield;
-  // Deep sakura pink accents concentrated near the summit pagoda & mountain torii; soft Yoshino blush along lake & passes.
+
+  // 8c. Cohesive Yoshino Sakura parent-child flower families (75% dominant pink per grove, framed against dark cedars)
   const deepSakura: THREE.Matrix4[] = [];
   const paleSakura: THREE.Matrix4[] = [];
-  for (let i = 0; i < trees.length; i++) {
-    const tx = trees[i].elements[12], tz = trees[i].elements[14];
-    const nearPagoda = Math.hypot(tx - 60, tz + 1205) < 320;
-    const nearLake = Math.hypot(tx - lake.x, tz - lake.z) < lake.radius + 170;
-    if (nearPagoda || (!nearLake && i % 2 === 0)) deepSakura.push(trees[i]);
-    else paleSakura.push(trees[i]);
+  const sakuraTarget = 430;
+  const sakuraSpots: { x: number; z: number }[] = [];
+  const sakuraBands: readonly [number, number][] = [
+    [0.00, 0.14], // Start cherry avenue & first curve
+    [0.14, 0.38], // Lower & mid switchback slopes
+    [0.38, 0.50], // Alpine climb
+    [0.54, 0.74], // West descent
+    [0.74, 0.98], // Lakeside & return valley
+  ];
+
+  for (let attempt = 0; attempt < 460 && deepSakura.length + paleSakura.length < sakuraTarget; attempt++) {
+    const [ba, bb] = sakuraBands[attempt % sakuraBands.length];
+    const tNorm = forwardT(spline, ba + rand() * (bb - ba));
+    const f = spline.samples[Math.floor(tNorm * spline.sampleCount) % spline.sampleCount];
+    const side = rand() < 0.5 ? -1 : 1;
+    const dist = spline.halfWidth + lerp(16, 138, rand() ** 1.18);
+    const ax = f.pos.x + f.flatRight.x * side * dist;
+    const az = f.pos.z + f.flatRight.z * side * dist;
+    const ag = land.sample(ax, az);
+    if (!ag || ag.slope > 0.52 || ag.y > 195) continue;
+    if (!land.clear(ax, az, 10) || !sightlines.allows(ax, az, 10)) continue;
+
+    const nearPagoda = Math.hypot(ax - 60, az + 1205) < 340;
+    const nearLake = Math.hypot(ax - lake.x, az - lake.z) < lake.radius + 190;
+    const groveDominantDeep = nearPagoda ? true : nearLake ? false : rand() < 0.52;
+    const [tx, tz] = sampleContourTangent(land, ax, az);
+    const nx = -tz, nz = tx;
+    const want = Math.min(sakuraTarget - (deepSakura.length + paleSakura.length), 4 + Math.floor(rand() * 6));
+    let placed = 0;
+
+    for (let k = 0; k < want * 4 && placed < want; k++) {
+      const isMother = placed === 0;
+      const a = rand() * Math.PI * 2;
+      const r = isMother ? 0 : Math.sqrt(rand());
+      const u = Math.cos(a) * r * 30;
+      const v = Math.sin(a) * r * 14;
+      const x = ax + tx * u + nx * v;
+      const z = az + tz * u + nz * v;
+      const size = isMother ? lerp(17.5, 21.5, rand()) : lerp(12.5, 18.5, rand());
+      if (!occupancy.accepts(x, z, 5.2)) continue;
+      if (sakuraSpots.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < 8.5 ** 2)) continue;
+      const mat = tryGroundBroadleaf(land, sightlines, x, z, size, rand() * Math.PI * 2, 0.54);
+      if (!mat) continue;
+
+      occupancy.add(x, z, 4.6);
+      sakuraSpots.push({ x, z });
+      const isDeep = rand() < 0.75 ? groveDominantDeep : !groveDominantDeep;
+      (isDeep ? deepSakura : paleSakura).push(mat);
+      placed++;
+    }
+    if (placed >= 2) {
+      groveAnchors.push({ x: ax, y: ag.y, z: az, radius: 32, kind: 'sakura' });
+    }
   }
+  // Fallback fill if any strict contour pocket ran slightly short
+  if (deepSakura.length + paleSakura.length < 360) {
+    const extra = scatter(spline, land, rand, 'tree', 410 - (deepSakura.length + paleSakura.length), 15, 21, 15, 86);
+    for (let i = 0; i < extra.length; i++) {
+      const ex = extra[i].elements[12], ez = extra[i].elements[14];
+      if (!sightlines.allows(ex, ez, 9)) continue;
+      (i % 2 === 0 ? deepSakura : paleSakura).push(extra[i]);
+    }
+  }
+
+  // 8d. Weathered mossy boulders + understory shrubs clustered around sakura/cedar grove edges
+  const rocks: THREE.Matrix4[] = [];
+  const rockTarget = 42;
+  for (let i = 0; i < rockTarget * 28 && rocks.length < rockTarget; i++) {
+    let x: number, z: number;
+    if (sakuraSpots.length > 0 && rand() < 0.45) {
+      const sp = sakuraSpots[Math.floor(rand() * sakuraSpots.length)];
+      const a = rand() * Math.PI * 2, d = 5 + rand() * 14;
+      x = sp.x + Math.cos(a) * d; z = sp.z + Math.sin(a) * d;
+    } else {
+      const f = spline.samples[Math.floor(rand() * spline.sampleCount)];
+      const dist = (spline.halfWidth + lerp(16, 110, rand())) * (rand() < 0.5 ? -1 : 1);
+      x = f.pos.x + f.flatRight.x * dist; z = f.pos.z + f.flatRight.z * dist;
+    }
+    const size = lerp(3.4, 10.5, rand());
+    const mat = tryGroundRock(land, sightlines, x, z, size, rand() * Math.PI * 2, 0.35);
+    if (!mat) continue;
+    rocks.push(mat);
+  }
+
+  // Understory shrubs clustered at sakura/cedar grove edges & boulder feet
+  const shrubs: THREE.Matrix4[] = [];
+  const shrubTarget = 460;
+  for (let i = 0; i < shrubTarget * 18 && shrubs.length < shrubTarget; i++) {
+    let x: number, z: number;
+    if (sakuraSpots.length > 0 && rand() < 0.62) {
+      const sp = sakuraSpots[Math.floor(rand() * sakuraSpots.length)];
+      const a = rand() * Math.PI * 2, d = 4.5 + rand() * 15;
+      x = sp.x + Math.cos(a) * d; z = sp.z + Math.sin(a) * d;
+    } else {
+      const f = spline.samples[Math.floor(rand() * spline.sampleCount)];
+      const dist = (spline.halfWidth + lerp(8, 82, rand())) * (rand() < 0.5 ? -1 : 1);
+      x = f.pos.x + f.flatRight.x * dist; z = f.pos.z + f.flatRight.z * dist;
+    }
+    const size = lerp(1.6, 3.6, rand());
+    if (!land.clear(x, z, size * 0.8)) continue;
+    const g = land.sample(x, z);
+    if (!g || g.slope > 0.54) continue;
+    shrubs.push(
+      new THREE.Matrix4()
+        .makeRotationY(rand() * Math.PI * 2)
+        .scale(new THREE.Vector3(size, size, size))
+        .setPosition(x, g.y - 0.06, z)
+    );
+  }
+
+  // 8d. Build-time forest-floor vertex tinting + batched regional Ishigaki stone walls & Tōrō stone lanterns
+  tintTerrainUnderGroves(land.geometry, groveAnchors);
+  buildSakuraRegionalProps(spline, land, sightlines, land.aerial, group, disposables, rand);
+  yield;
+
   void kits.mount('island_tree_01', deepSakura, land.aerial, 'near', 0xffffff,
     undefined, { leafTint: 0xff81b3, barkTint: 0x83564f, translucency: 0.34, translucencyColor: 0xffcdc4 });
   void kits.mount('island_tree_01', paleSakura, land.aerial, 'near', 0xffffff,
     undefined, { leafTint: 0xffd2df, barkTint: 0x83564f, translucency: 0.34, translucencyColor: 0xffcdc4 });
-  void kits.mount('shrub_04', shrubs, land.aerial, 'detail', 0xffffff, undefined, { leafTint: 0x79ad51 });
-  void kits.mount('boulder_01', rocks, land.aerial, 'near', 0xb2c69e);
+  void kits.mount('shrub_04', shrubs, land.aerial, 'detail', 0xffffff, undefined, { leafTint: 0x6f9e4c });
+  void kits.mount('boulder_01', rocks, land.aerial, 'near', 0xbfc8b4);
+  if (cliffs.length > 0) {
+    void kits.mount('mountainside', cliffs, land.aerial, 'mid', 0xc4ccb8);
+  }
 }
 
 /**

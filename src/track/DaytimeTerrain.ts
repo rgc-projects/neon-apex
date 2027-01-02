@@ -152,7 +152,7 @@ export function* buildDaytimeTerrain(theme: Biome, spline: TrackSpline, group: T
     }
     return true;
   }
-  return { material, aerial, sample, height, clear, cx, cz };
+  return { geometry: geo, material, aerial, sample, height, clear, cx, cz };
 }
 
 export type DaytimeSurface = ReturnType<typeof buildDaytimeTerrain> extends Generator<void, infer S> ? S : never;

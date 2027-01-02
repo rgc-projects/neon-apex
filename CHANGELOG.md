@@ -5,6 +5,13 @@ Version numbers stay synchronized across Web (`package.json`), Android (`android
 
 ---
 
+## [Unreleased — v2.5.8 Staging] — 2027-01-02
+
+- **v3.7.0-W1「Living Landscapes」Wave 1 样板验收（樱吹雪·云海盘山道 `sakura-cloudline` 3A 生态重塑 + 跨图通用生态框架 · 0 MB 新增二进制资产 · `src/track/ScenerySightlines.ts`, `src/track/BiomeDressing.ts`, `src/track/RegionalProps.ts`, `src/render/assets/ConiferBuilder.ts`, `src/track/DaytimeTerrain.ts`, `src/track/SceneryBuilder.ts`, `scripts/test_world_surfaces.ts`）**：
+  - **跨图可复用 v3.7 生态引擎（0 MB 新增外部包体）**：新增通用地标视廊与扇形取景保护器 [ScenerySightlines.ts](file:///e:/AI/google/neon-apex/src/track/ScenerySightlines.ts)、生态分布与 O(1) 间距/等高线林带/九点岩体接地/构建期树下林地顶点染色模块 [BiomeDressing.ts](file:///e:/AI/google/neon-apex/src/track/BiomeDressing.ts)、以及基于 `shared-trim.webp` 合批的日式地域小品模块 [RegionalProps.ts](file:///e:/AI/google/neon-apex/src/track/RegionalProps.ts)；并从 [ConiferBuilder.ts](file:///e:/AI/google/neon-apex/src/render/assets/ConiferBuilder.ts) 导出共享空间分桶杉林挂载接口 `mountCedarForest()`（其余赛道零改动）；
+  - **樱吹雪·云海盘山道（`sakura-cloudline`）吉野山×箱根多层次生态样板**：彻底告别“秃山孤树”，以「深绿日本杉林海（2,406–2,441 棵程序化 `sugi` 杉，158 面/棵，沿近坡/山坡/山脊剪影覆盖至 134m 垭口上方，低端机自动降档至 880 棵）+ 430 棵吉野樱母子树簇（75% 同色系主色调集群）+ 30 处苔藓山岩露头 + 42 处苔石与 460 处林缘灌木 + 构建期林下暗湿苔藓顶点染色 + 合批日式石垣挡墙与 21–22 座 6 段式石灯笼（1 DrawCall）」重塑全景山体层次，同时严格锁定 3 座山道鸟居、湖岸鸟居、五重塔与富士山取景视廊；
+  - **严格冻结核心光影与物理 + 全量门禁全绿**：全局光影、太阳阴影、沥青材质、路灯、标线/道牙/护栏与 `cars.ts / CarPhysics.ts` 零改动；扩展 `test_world_surfaces.ts` 覆盖杉林、石灯笼与山岩数量及零浮空/埋地/穿路/浸没审计，33/33 单测、三端 `check:strip`（`38.12 MiB / 512 MB`）、Chrome 70 审计与 4 机位 `1600×900` 实机抓拍 0 报错通过。
+
 ## [Unreleased — v2.5.8 Staging] — 2027-01-01
 
 - **v3.6.4 全 14 图 3A 联合终审 P0 修复 + 5 项高性价比 P1 视觉精修（Gemini × GPT `gpt-6.3-astra` 全图 16 机位联合验收闭环 · `src/track/TrackBuilder.ts`, `src/track/SceneryBuilder.ts`, `src/render/terrain/TriplanarTerrainMaterial.ts`, `src/vfx/ParticleSystem.ts`, `src/utils/textures.ts`, `scripts/test_streetlight_flicker.ts`）**：
