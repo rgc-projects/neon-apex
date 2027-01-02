@@ -896,7 +896,8 @@ function auditDaytime(spline: TrackSpline, world: THREE.Group, mounts: Mount[]) 
   if (theme === 'sakura') {
     assert.equal(mounts.filter(m => m.name === 'island_tree_01' && m.tier === 'near').length, 2);
     assert.ok((counts.cedars ?? 0) >= 1200, `sakura cedar forest count ${counts.cedars ?? 0} < 1200`);
-    assert.ok((counts['mountainside/mid'] ?? 0) >= 16, `sakura mountainside outcrops ${counts['mountainside/mid'] ?? 0} < 16`);
+    assert.equal(counts['mountainside/mid'] ?? 0, 0, 'sakura should not mount dark mountainside cliff chunks');
+    assert.ok((counts['boulder_01/near'] ?? 0) <= 24, `sakura boulders ${counts['boulder_01/near']} > 24 mobile cap`);
     assert.ok((counts.lanterns ?? 0) >= 10, `sakura toro lanterns ${counts.lanterns ?? 0} < 10`);
   }
   if (theme !== 'dune') assert.ok(counts['shrub_04/detail'] > 0);

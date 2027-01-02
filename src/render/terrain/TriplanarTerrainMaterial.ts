@@ -160,9 +160,14 @@ vec3 ground = texture2D(map, uvY).rgb;
 #elif defined(SAKURA)
   float grass = dot(surface, vec3(0.25, 0.65, 0.1));
   float hillVar = 0.5 + 0.5 * sin(vTerrainWorldPos.x * 0.011 + vTerrainWorldPos.z * 0.009 + 1.2 * cos(vTerrainWorldPos.z * 0.007 - vTerrainWorldPos.x * 0.008));
-  vec3 deepMoss = vec3(0.30, 0.44, 0.22);
-  vec3 warmOlive = vec3(0.45, 0.54, 0.29);
-  vec3 meadow = mix(deepMoss, warmOlive, hillVar) * (0.14 + grass * 0.82);
+  float scrubPatch = 0.5 + 0.5 * sin(vTerrainWorldPos.x * 0.027 - vTerrainWorldPos.z * 0.023 + 1.4 * sin(vTerrainWorldPos.z * 0.015 + vTerrainWorldPos.x * 0.013));
+  float highland = smoothstep(55.0, 165.0, vTerrainWorldPos.y + 18.0 * (hillVar - 0.5));
+  vec3 cedarFloor = vec3(0.21, 0.34, 0.18);
+  vec3 warmOlive = vec3(0.38, 0.48, 0.25);
+  vec3 susukiHigh = vec3(0.49, 0.53, 0.31);
+  vec3 meadow = mix(cedarFloor, warmOlive, smoothstep(0.22, 0.78, hillVar * 0.65 + scrubPatch * 0.35));
+  meadow = mix(meadow, susukiHigh, highland * (0.45 + 0.55 * scrubPatch) * 0.62);
+  meadow *= (0.14 + grass * 0.84);
   vec3 slate = surface * vec3(0.44, 0.50, 0.48);
   surface = mix(meadow, slate, steep);
 #endif
